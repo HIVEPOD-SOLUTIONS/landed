@@ -5,5 +5,8 @@
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
-  "dependencies": { "@stellar/stellar-sdk": "17.5.0" }
+  "dependencies": {
+    "@hono/node-server": "^1.19.20",
+    "@stellar/stellar-sdk": "17.5.0"
+  }
 }

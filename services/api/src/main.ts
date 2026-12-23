@@ -1,8 +1,10 @@
 import { serve } from "@hono/node-server";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import { LandedChain, REPO_ROOT, STATE_DIR, i128, loadState } from "@landed/shared";
+import { LandedChain, REPO_ROOT, STATE_DIR, i128, loadState , installCrashGuard} from "@landed/shared";
 import { createApi } from "./app.js";
+
+installCrashGuard("api");
 
 const s = loadState();
 mkdirSync(STATE_DIR, { recursive: true });

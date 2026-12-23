@@ -1,8 +1,10 @@
 import { serve } from "@hono/node-server";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import { LandedChain, STATE_DIR, attestorPort, collectQuorum, loadState, rawPublicKey, slotsToHex, type AttestationJson, type BankTransfer } from "@landed/shared";
+import { LandedChain, STATE_DIR, attestorPort, collectQuorum, loadState, rawPublicKey, slotsToHex, type AttestationJson, type BankTransfer , installCrashGuard} from "@landed/shared";
 import { createProvider } from "./agent.js";
+
+installCrashGuard("provider");
 
 const which = (process.env.PROVIDER_ID ?? process.argv[2] ?? "").toUpperCase();
 if (which !== "A" && which !== "B") {

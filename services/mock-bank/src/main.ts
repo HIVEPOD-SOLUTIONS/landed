@@ -1,8 +1,10 @@
 import { serve } from "@hono/node-server";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import { DEFAULT_PORTS, STATE_DIR, tryLoadState } from "@landed/shared";
+import { DEFAULT_PORTS, STATE_DIR, tryLoadState , installCrashGuard} from "@landed/shared";
 import { createBank } from "./app.js";
+
+installCrashGuard("bank");
 
 mkdirSync(STATE_DIR, { recursive: true });
 const port = Number(process.env.BANK_PORT ?? tryLoadState()?.ports.bank ?? DEFAULT_PORTS.bank);

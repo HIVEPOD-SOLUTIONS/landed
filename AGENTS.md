@@ -53,4 +53,6 @@ npm run upgrade          # upgrade the deployed contract IN PLACE (timelocked); 
 - The contract's invariants are checked after every call in `check_invariants` (test.rs). Keep that test green.
 - Provider agents write their intent to SQLite **before** calling the bank. Do not reorder that.
 - `node:sqlite` is imported only through `packages/shared/src/sqlite.ts`.
+- **`LANDED_STATE_DIR` sticks to your shell.** If you exported it for another deployment (for example `.landed-circle`), `npm run demo` will run against that one. `unset LANDED_STATE_DIR` to use the default `.landed`.
+- Keep `@hono/node-server` at 1.19 or newer: 1.13.7 crashed the whole process when a client hung up on a slow POST that never read its body (`packages/shared/test/http-abort.test.ts` guards this).
 - Killing a provider in the demo stops its agent only. It never touches the contract.

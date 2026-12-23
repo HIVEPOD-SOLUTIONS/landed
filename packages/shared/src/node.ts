@@ -111,6 +111,15 @@ export function newKeyPair(): KeyPair {
   return { secret: kp.secret(), public: kp.publicKey() };
 }
 
+/**
+ * A service must not die because of one bad request or one failed background call.
+ * Log it loudly and keep serving. (Used by every service's main.)
+ */
+export function installCrashGuard(name: string): void {
+  process.on("uncaughtException", (e) => console.error(`[${name}] uncaught error (kept running): ${e instanceof Error ? e.stack ?? e.message : e}`));
+  process.on("unhandledRejection", (e) => console.error(`[${name}] unhandled rejection (kept running): ${e instanceof Error ? e.stack ?? e.message : e}`));
+}
+
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 export function rpcServer(url = TESTNET_RPC): rpc.Server {

@@ -1,5 +1,7 @@
-import { LandedChain, attestorPort, collectQuorum, collectQuorumMany, fundingFromJson, loadState, rawPublicKey, strayFromJson, type FundingJson, type StrayJson } from "@landed/shared";
+import { LandedChain, attestorPort, collectQuorum, collectQuorumMany, fundingFromJson, loadState, rawPublicKey, strayFromJson, type FundingJson, type StrayJson , installCrashGuard} from "@landed/shared";
 import { createKeeper } from "./keeper.js";
+
+installCrashGuard("keeper");
 
 const s = loadState();
 const which = process.env.KEEPER ?? "1";
@@ -28,7 +30,7 @@ const keeper = createKeeper({
     return chain.fundFromDeposit(kp.secret, Buffer.from(id, "hex"), fundingFromJson(q.message), q.signatures);
   },
   sweepStrays: async () => {
-    const list = await collectQuorumMany<StrayJson>({ urls: attestorUrls, path: "/attest/strays", body: {}, listField: "strays", itemField: "stray", keys: attestorKeys, threshold: s.attestorThreshold });
+    const list = await collectQuorumMany<StrayJson>({ urls: attestorUrls, path: "/attest/strays", body: {}, listField: "strays", itemField: "stray", keys: attestorKeys, threshold: s.attestorThreshold, timeoutMs: 40_000 });
     let n = 0;
     for (const x of list) {
       try {
