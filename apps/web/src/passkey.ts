@@ -1,10 +1,10 @@
 // Browser side of passkey confirmation (WebAuthn, ES256).
 //
-// NOT YET TRIED WITH A PHYSICAL AUTHENTICATOR. The conversions below (SPKI to the
-// 65-byte point, DER to raw low-s) are unit tested, and the contract that checks
-// the signature is tested and was exercised on testnet with a software
-// authenticator that produces the same bytes. What has not been run is the
-// navigator.credentials call on a real device.
+// TESTED WITH A VIRTUAL AUTHENTICATOR, NOT YET A PHYSICAL ONE. The conversions
+// below (SPKI to the 65-byte point, DER to raw low-s) are unit tested, the contract
+// that checks the signature is tested, and `npm run ui-tour` runs this exact code
+// in a real Chrome against Chrome's software WebAuthn authenticator, confirming a
+// payout on testnet. What has not been run is a physical fingerprint/face sensor.
 
 import { assertionFromWebAuthn, fromBase64Url, passkeySignatureScVal, spkiToUncompressed, toBase64Url } from "@landed/shared-browser";
 

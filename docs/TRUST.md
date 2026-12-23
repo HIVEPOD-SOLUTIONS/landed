@@ -17,7 +17,7 @@ Landed v1 is a **testnet** prototype. This page lists, without softening, who ca
 
 - **Dispute bonds.** A disputer's bond is held by the contract and goes to the provider if the arbiter rejects the dispute. The arbiter is trusted, so a corrupt or mistaken arbiter can cost an honest disputer their bond. If the arbiter never answers, the bond is returned.
 - **Mock T-bill collateral.** Its value comes from a **mock oracle** that an admin sets by hand (in the demo, refreshed by the API). A real deployment would need a real, audited price feed. A wrong oracle price at reserve time could let a provider post too little collateral; it cannot change what a live payout owes, because the price is fixed into the payout when it is created.
-- **Passkey accounts and sponsored fees.** The passkey smart account is unaudited, has one key, no recovery, and does not check the relying-party id or origin. The sponsored-fee endpoint has no rate limiting, so a public deployment could be drained of the sponsor's XLM. It sponsors `confirm_received` only. The browser passkey code has not been run on a physical authenticator.
+- **Passkey accounts and sponsored fees.** The passkey smart account is unaudited, has one key, no recovery, and does not check the relying-party id or origin. The sponsored-fee endpoint has no rate limiting, so a public deployment could be drained of the sponsor's XLM. It sponsors `confirm_received` only. The browser passkey code has been run in Chrome against a virtual authenticator (`npm run ui-tour`) but not on a physical fingerprint or face sensor.
 
 ### Deposit addresses widen the attestors' job
 

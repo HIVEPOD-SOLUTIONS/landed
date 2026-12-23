@@ -204,7 +204,7 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
                 {passkeyBusy ? "Creating a passkey…" : passkey ? "The recipient, with a passkey" : "Create a recipient passkey"}
               </button>
             </div>
-            <p className="hint">The recipient confirms with a fingerprint or face scan and needs no XLM: a sponsor pays the network fee. <strong>Experimental: not yet tried with a physical authenticator.</strong></p>
+            <p className="hint">The recipient confirms with a fingerprint or face scan and needs no XLM: a sponsor pays the network fee. <strong>Experimental: tested with a virtual authenticator, not yet with a physical sensor.</strong></p>
           </fieldset>
         )}
 

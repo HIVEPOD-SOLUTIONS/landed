@@ -368,7 +368,7 @@ function PasskeyConfirm({ snap }: { snap: PayoutSnapshot }) {
       <div className="actions">
         <button className="btn primary" disabled={busy !== null} onClick={confirm}>{busy ?? "Confirm with passkey"}</button>
       </div>
-      <p className="hint">Experimental: not yet tried with a physical authenticator.</p>
+      <p className="hint">Experimental: tested with a virtual authenticator in Chrome, not yet with a physical sensor.</p>
       {done && <Notice kind="ok">{done}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
     </section>

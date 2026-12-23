@@ -100,7 +100,7 @@ A sender can also pay from an ordinary wallet. The payout gets a one-time `W…`
 - **Several attestors.** The contract holds a set of attestor keys and a threshold; every receipt, funding and refund message must carry that many valid signatures. The demo runs 2-of-3, and a scenario stops one attestor and still settles.
 - **Dispute bonds.** A disputer posts a bond (5% in the demo): returned if the dispute is upheld or the arbiter is silent, paid to the provider if it is rejected.
 - **Mock T-bill collateral.** A provider can post an oracle-valued, 95%-haircut mock T-bill instead of USDC. Penalties are then paid in the same token. A stale price blocks new reserves but never a failover or refund.
-- **Passkey confirmation with sponsored fees (experimental).** A recipient with no XLM can confirm with a passkey smart account while a sponsor pays the fee. Proven on testnet with a software authenticator; the browser's WebAuthn calls have not been run on a physical device.
+- **Passkey confirmation with sponsored fees (experimental).** A recipient with no XLM can confirm with a passkey smart account while a sponsor pays the fee. Proven on testnet end to end through the real web app in Chrome with a virtual (software) WebAuthn authenticator (`npm run ui-tour`); not yet tried with a physical fingerprint or face sensor.
 - **Not built:** CCTP deposits and a real provider sandbox, which need outside services I could not reach. See [DECISIONS.md](DECISIONS.md).
 
 ### Upgrading without redeploying
