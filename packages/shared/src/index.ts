@@ -11,3 +11,4 @@ export * from "./deposit.js";
 export * from "./quorum.js";
 export * from "./passkey.js";
 export * from "./passkey-node.js";
+export * from "./submit.js";

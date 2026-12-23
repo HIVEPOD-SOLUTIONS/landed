@@ -19,6 +19,7 @@ import {
   type Transaction,
 } from "@stellar/stellar-sdk";
 import { addr, bytes, i128, u32, u64 } from "./encoding.js";
+import { submitAndConfirm } from "./submit.js";
 import { FRIENDBOT, NETWORK_PASSPHRASE, TESTNET_RPC } from "./constants.js";
 import { LandedChain, rulesScVal } from "./chain.js";
 import type { Rules } from "./types.js";
@@ -144,11 +145,8 @@ export async function friendbot(publicKey: string, server = rpcServer()): Promis
 }
 
 async function sendPrepared(server: rpc.Server, tx: Transaction, what: string): Promise<{ hash: string; ledger: number }> {
-  const sent = await server.sendTransaction(tx);
-  if (sent.status === "ERROR") throw new Error(`${what}: send failed ${sent.errorResult?.toXDR("base64")}`);
-  const done = await server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 1000 });
-  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`${what}: ${sent.hash} ended ${done.status}`);
-  return { hash: sent.hash, ledger: done.ledger };
+  const done = await submitAndConfirm(server, tx, what);
+  return { hash: done.hash, ledger: done.ledger };
 }
 
 /** Submit classic operations (trustlines, payments) signed by `secret`. */
@@ -183,11 +181,8 @@ export async function submitSoroban(
     .build();
   const prepared = await server.prepareTransaction(tx);
   prepared.sign(kp);
-  const sent = await server.sendTransaction(prepared);
-  if (sent.status === "ERROR") throw new Error(`${what}: send failed ${sent.errorResult?.toXDR("base64")}`);
-  const done = await server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 1000 });
-  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`${what}: ${sent.hash} ended ${done.status}`);
-  return { hash: sent.hash, ledger: done.ledger, returnValue: (done as rpc.Api.GetSuccessfulTransactionResponse).returnValue };
+  const done = await submitAndConfirm(server, prepared, what);
+  return { hash: done.hash, ledger: done.ledger, returnValue: done.response.returnValue };
 }
 
 export function wasmPath(name = "landed"): string {

@@ -16,6 +16,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { addr, bytes, i128, quoteScVal, attestationScVal, structScVal, sym, u32, u64, unhex, hex } from "./encoding.js";
 import { fundingScVal, strayScVal } from "./encoding.js";
+import { SubmitError, submitAndConfirm } from "./submit.js";
 import type { Attestation, Funding, PayoutView, ProviderView, Quote, Rules, Status, Stray, Totals } from "./types.js";
 
 export interface PayoutRequestInput {
@@ -278,13 +279,13 @@ export class LandedChain {
 
   private async sendAndWait(envelopeXdr: string, what: string): Promise<TxResult> {
     const tx = TransactionBuilder.fromXDR(envelopeXdr, this.passphrase);
-    const sent = await this.server.sendTransaction(tx);
-    if (sent.status === "ERROR") throw new ChainError(what, `send failed: ${sent.errorResult?.toXDR("base64")}`);
-    const done = await this.server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 1000 });
-    if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-      throw new ChainError(what, `transaction ${sent.hash} ended ${done.status}`);
+    try {
+      const done = await submitAndConfirm(this.server, tx, what);
+      return { hash: done.hash, ledger: done.ledger };
+    } catch (e) {
+      if (e instanceof SubmitError) throw new ChainError(what, e.message);
+      throw e;
     }
-    return { hash: sent.hash, ledger: done.ledger };
   }
 
   // ----- Typed wrappers for each contract function --------------------------------
