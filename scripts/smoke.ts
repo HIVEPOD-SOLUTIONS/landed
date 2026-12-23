@@ -4,7 +4,7 @@
 // create a payout, press "Kill provider A" through the demo API, and wait for
 // provider B to take over and the payout to settle. Exits non-zero on failure.
 
-import { loadState } from "@landed/shared";
+import { loadState } from "@fallbackpay/shared";
 import { Driver, runScenario } from "./scenarios.js";
 
 const s = loadState();

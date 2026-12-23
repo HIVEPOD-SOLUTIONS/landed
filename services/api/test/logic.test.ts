@@ -60,7 +60,7 @@ describe("plain-words text", () => {
 });
 
 describe("transaction relay allowlist", () => {
-  it("allows calls to Landed and the demo token, and the demo trustline", () => {
+  it("allows calls to Fallback Pay and the demo token, and the demo trustline", () => {
     expect(transactionAllowed(txWith(new Contract(CONTRACT).call("confirm_received")), args).ok).toBe(true);
     expect(transactionAllowed(txWith(new Contract(TOKEN).call("balance")), args).ok).toBe(true);
     expect(transactionAllowed(txWith(Operation.changeTrust({ asset: new Asset("tUSDC", issuer) })), args).ok).toBe(true);

@@ -6,7 +6,7 @@
 // Running two keepers is safe: a call that has already been done by the other
 // one fails with a contract error that we treat as success.
 
-import { ChainError, isAlreadyDone, type PayoutView } from "@landed/shared";
+import { ChainError, isAlreadyDone, type PayoutView } from "@fallbackpay/shared";
 
 export type KeeperAction = "fail_over" | "refund_expired" | "finalize" | "resolve_timeout" | "cancel_unfunded";
 

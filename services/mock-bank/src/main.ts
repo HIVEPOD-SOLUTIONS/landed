@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import { DEFAULT_PORTS, STATE_DIR, tryLoadState , installCrashGuard} from "@landed/shared";
+import { DEFAULT_PORTS, STATE_DIR, tryLoadState , installCrashGuard} from "@fallbackpay/shared";
 import { createBank } from "./app.js";
 
 installCrashGuard("bank");

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
-import { attestationToJson, transferReference, type BankTransfer, type PayoutView } from "@landed/shared";
+import { attestationToJson, transferReference, type BankTransfer, type PayoutView } from "@fallbackpay/shared";
 import { createProvider, type ProviderDeps } from "../src/agent.js";
 import { createBank } from "../../mock-bank/src/app.js";
 import { createAttestor } from "../../attestor/src/app.js";

@@ -1,10 +1,10 @@
-// Starts every Landed service as a child process and tears them down together.
+// Starts every Fallback Pay service as a child process and tears them down together.
 // Used by `npm run demo` and by `npm run evidence`.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, createWriteStream } from "node:fs";
 import { join } from "node:path";
-import { REPO_ROOT, STATE_DIR, loadState, sleep, type LandedState } from "@landed/shared";
+import { REPO_ROOT, STATE_DIR, loadState, sleep, type LandedState } from "@fallbackpay/shared";
 
 export interface Stack {
   state: LandedState;

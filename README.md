@@ -1,14 +1,14 @@
-# Landed
+# Fallback Pay
 
 **A payout network where the money still arrives when a provider fails.**
 
-> **Testnet only. Simulated bank. No real money.** Built for Stellar Hacks: Full Orbit. "Landed" is a working name and has not been checked for conflicts.
+> **Testnet only. Simulated bank. No real money.** Built for Stellar Hacks: Full Orbit.
 
 ## What it does
 
 Stablecoins cross borders in seconds, but the last step does not. When USDC has to become naira in a bank account, the sender depends on one payout provider. If that provider is slow, offline, or its transfer bounces, the sender waits, opens a support ticket and may get a refund days later. The recipient still has no money.
 
-Landed gives each payout a **deadline, a main provider and a backup chosen in advance**.
+Fallback Pay gives each payout a **deadline, a main provider and a backup chosen in advance**.
 
 1. The sender's USDC is locked in a Stellar (Soroban) contract. The contract, not an app, holds it.
 2. The main provider pays the naira and a quorum of **attestors** (2 of 3 in the demo) check the bank and sign a receipt. Delivery is proven on chain.
@@ -19,7 +19,7 @@ Landed gives each payout a **deadline, a main provider and a backup chosen in ad
 
 ### Who it is for
 
-| User | Needs | Uses Landed through |
+| User | Needs | Uses Fallback Pay through |
 |---|---|---|
 | **Integrator** (wallet, remittance or payroll app) | Fewer failed payouts and support tickets | The API |
 | **Provider** (licensed company holding naira) | More payout volume, quick USDC settlement | Provider agent and API |
@@ -116,7 +116,7 @@ A sender can also pay from an ordinary wallet. The payout gets a one-time `W…`
 Everything below ran on **Stellar testnet** against the shipped contract. The bank and exchange rate are simulated; every contract call and token movement is real.
 
 <!-- evidence:start -->
-- **Landed contract:** [`CD47GZ7Z4KOJSXSGCOPWGHYW75ZPSILDN2WKISY2RJM3PKHARRMX2RZQ`](https://stellar.expert/explorer/testnet/contract/CD47GZ7Z4KOJSXSGCOPWGHYW75ZPSILDN2WKISY2RJM3PKHARRMX2RZQ) (WASM SHA-256 `5f3730071878…`, 2-of-3 attestors)
+- **Fallback Pay contract:** [`CD47GZ7Z4KOJSXSGCOPWGHYW75ZPSILDN2WKISY2RJM3PKHARRMX2RZQ`](https://stellar.expert/explorer/testnet/contract/CD47GZ7Z4KOJSXSGCOPWGHYW75ZPSILDN2WKISY2RJM3PKHARRMX2RZQ) (WASM SHA-256 `5f3730071878…`, 2-of-3 attestors)
 - **Token contract (tUSDC, self-issued):** [`CD2ZRDDYDOQ3MOXL2UDFODSVEXGZQ2FIDY2TU4GDPV4BQSO7IZBCD7CK`](https://stellar.expert/explorer/testnet/contract/CD2ZRDDYDOQ3MOXL2UDFODSVEXGZQ2FIDY2TU4GDPV4BQSO7IZBCD7CK)
 - **Mock T-bill (mTBILL) token:** [`CCSVAV3ATD7KELBYC35U54H6YFFUP5DZAS7VCOUDTXUTFZWC2KSD3R32`](https://stellar.expert/explorer/testnet/contract/CCSVAV3ATD7KELBYC35U54H6YFFUP5DZAS7VCOUDTXUTFZWC2KSD3R32) with mock oracle [`CB5J3R7F232AWI4RUYANW6IHPT5BM7YN4FAF3V4FZJDIPD2BUCW2WGJ7`](https://stellar.expert/explorer/testnet/contract/CB5J3R7F232AWI4RUYANW6IHPT5BM7YN4FAF3V4FZJDIPD2BUCW2WGJ7)
 
@@ -202,11 +202,11 @@ The committed `artifacts/landed.wasm` is reproducible (SHA-256 `b129071c…c6080
 - **The Circle-USDC instance uses small payouts (5 USDC)** because the faucet limits how much USDC a wallet can hold. It is not the one-command path: it needs the manual faucet step, and the web demo wallet's "Get test tokens" button only works with the self-issued token.
 - **Not built:** P2 CCTP deposits and a real provider sandbox (they need Circle's cross-chain infrastructure and a licensed partner's credentials). Everything else in the PRD's P0, P1 and P2 lists was built; passkeys are experimental (see above).
 - Penalties, windows and the 100% reserve are untested assumptions. A bank transfer stuck as "pending" costs the provider a penalty; that may be too harsh.
-- Still needed: interview five people about failed payouts, and confirm the "Landed" name is free.
+- Still needed: interview five people about failed payouts. (Name check done 23 Dec 2026: no GitHub repo, npm package or common domain found under "Fallback Pay"; the trademark register was not searched.)
 
 ## Comparison with similar projects
 
-**OpenAnchor** (`ezekiel6262/openanchor`) is the closest project found. It is a SEP-24/38 anchor with cash agents, bonded escrow, disputes and timeout refunds, and it is more complete as a consumer product. Landed's difference is narrow and deliberate: in OpenAnchor each trade has **one** agent, and if that agent never pays the user is refunded after the deadline; the escrow contract (`open_trade`, `accept`, `mark_sent`, `release`, `refund_after_deadline`, `freeze`, `resolve`) has no backup or reassignment. In Landed the backup is chosen and quoted up front, takes over automatically, and is paid from the first provider's penalty, so the payment still arrives. Checked against OpenAnchor's repository on 22 December 2026. A search of the DoraHacks builds for "off-ramp", "payout" and "anchor" on 23 December found no build whose description mentions a backup provider or automatic failover; the nearest is AnchorVault, whose repository I read: it is a liquidity pool that funds off-ramp anchors with credit lines and has no per-payout deadline or backup. See [DECISIONS.md](DECISIONS.md).
+**OpenAnchor** (`ezekiel6262/openanchor`) is the closest project found. It is a SEP-24/38 anchor with cash agents, bonded escrow, disputes and timeout refunds, and it is more complete as a consumer product. Fallback Pay's difference is narrow and deliberate: in OpenAnchor each trade has **one** agent, and if that agent never pays the user is refunded after the deadline; the escrow contract (`open_trade`, `accept`, `mark_sent`, `release`, `refund_after_deadline`, `freeze`, `resolve`) has no backup or reassignment. In Fallback Pay the backup is chosen and quoted up front, takes over automatically, and is paid from the first provider's penalty, so the payment still arrives. Checked against OpenAnchor's repository on 22 December 2026. A search of the DoraHacks builds for "off-ramp", "payout" and "anchor" on 23 December found no build whose description mentions a backup provider or automatic failover; the nearest is AnchorVault, whose repository I read: it is a liquidity pool that funds off-ramp anchors with credit lines and has no per-payout deadline or backup. See [DECISIONS.md](DECISIONS.md).
 
 ## License
 

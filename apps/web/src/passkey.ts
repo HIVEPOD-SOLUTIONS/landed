@@ -6,7 +6,7 @@
 // in a real Chrome against Chrome's software WebAuthn authenticator, confirming a
 // payout on testnet. What has not been run is a physical fingerprint/face sensor.
 
-import { assertionFromWebAuthn, fromBase64Url, passkeySignatureScVal, spkiToUncompressed, toBase64Url } from "@landed/shared-browser";
+import { assertionFromWebAuthn, fromBase64Url, passkeySignatureScVal, spkiToUncompressed, toBase64Url } from "@fallbackpay/shared-browser";
 
 const KEY = "landed.passkey.v1";
 
@@ -38,8 +38,8 @@ export function savePasskey(p: StoredPasskey): void {
 export async function createPasskey(): Promise<{ credentialId: string; publicKeyHex: string }> {
   const cred = (await navigator.credentials.create({
     publicKey: {
-      rp: { name: "Landed (testnet demo)", id: location.hostname },
-      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "recipient@landed.demo", displayName: "Landed recipient" },
+      rp: { name: "Fallback Pay (testnet demo)", id: location.hostname },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "recipient@fallbackpay.demo", displayName: "Fallback Pay recipient" },
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       pubKeyCredParams: [{ type: "public-key", alg: -7 }], // ES256 / P-256
       authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },

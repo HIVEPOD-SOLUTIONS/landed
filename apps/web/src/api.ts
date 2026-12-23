@@ -1,4 +1,4 @@
-// Typed client for the Landed API. Money is an integer string everywhere.
+// Typed client for the Fallback Pay API. Money is an integer string everywhere.
 
 export interface DemoInfo {
   demo_mode: boolean;
@@ -108,7 +108,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   try {
     res = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
   } catch {
-    throw new ApiFailure("Cannot reach the Landed API. Is the demo running?", 0, null);
+    throw new ApiFailure("Cannot reach the Fallback Pay API. Is the demo running?", 0, null);
   }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiFailure(json?.message ?? json?.error ?? `Request failed (${res.status})`, res.status, json);

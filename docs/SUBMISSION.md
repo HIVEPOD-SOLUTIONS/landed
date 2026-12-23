@@ -4,35 +4,35 @@ Everything here is true of the code in this repository. Items marked **OWNER** a
 
 ## Name and one line
 
-**Landed**: a payout network where the money still arrives when a provider fails.
+**Fallback Pay**: USDC payouts with a pre-chosen backup provider, so the money still arrives when a provider fails.
 
-*(OWNER: "Landed" is a working name and has not been checked for conflicts.)*
+*(Name checked 23 December 2026: no GitHub repo, npm package or .com/.io/.app/.xyz/.finance domain was found under "Fallback Pay", unlike the earlier working name, which clashes with a real company. A trademark search was not done.)*
 
 ## Short description (about 280 characters)
 
-Landed locks a sender's USDC in a Stellar contract and gives every payout a deadline, a main provider and a pre-chosen backup. If the main provider misses the deadline, the backup takes over automatically and is paid from the first provider's penalty. If both fail, the sender is refunded.
+Fallback Pay locks a sender's USDC in a Stellar contract and gives each payout a deadline and a backup provider, chosen and signed up front. If the main provider misses the deadline, the backup takes over on its own and is paid from the first provider's penalty. If both fail, the sender is refunded.
 
 ## Full description
 
 ### The problem
-Stablecoins cross borders in seconds, but the last step does not. When USDC has to become naira in a bank account, the sender depends on one payout provider. If that provider is slow, offline or its transfer bounces, the sender waits, opens a support ticket and may get a refund days later. The recipient still has no money.
+Stablecoins cross borders in seconds. The last step, turning USDC into naira in a bank account, still depends on one payout provider. When that provider is slow, offline or bounces the transfer, the sender waits, files a ticket and may be refunded days later. The recipient has no money.
 
-### What Landed does
-Each payout gets a **deadline, a main provider and a backup chosen in advance**, both bound by signed quotes.
+### What Fallback Pay does
+Each payout gets a **deadline, a main provider and a backup**, both bound by signed quotes before any money moves.
 
 1. The sender's USDC goes into a Soroban contract. The contract, not an app, holds it.
-2. The main provider pays the naira. A quorum of independent **attestors** (2 of 3 in the demo) checks the bank and signs a receipt. Delivery is proven on chain.
-3. If the main provider misses the deadline, **anyone** can trigger the handover. The backup takes over and is paid extra out of the first provider's deposit (a 2% late penalty).
+2. The main provider pays the naira. A quorum of independent **attestors** (2 of 3 in the demo) checks the bank and signs a receipt, so delivery is proven on chain.
+3. If the deadline passes, **anyone** can trigger the handover. The backup takes over and is paid extra from the first provider's deposit (a 2% late penalty).
 4. If both fail, the sender gets everything back plus both penalties.
-5. A wrong bank account refunds the sender and penalises nobody. A false delivery claim can be disputed (with a bond) and decided by an arbiter.
+5. A wrong bank account refunds the sender and penalises nobody. A false delivery claim can be disputed with a bond and is decided by an arbiter.
 
 > **The provider failed. The payment didn't.**
 
 ### Who it is for
-Wallet, remittance and payroll apps (integrators) who lose users to failed payouts; licensed payout providers who want more volume and fast USDC settlement; and the senders and recipients behind them.
+Wallet, remittance and payroll apps that lose users to failed payouts; licensed payout providers who want more volume and fast USDC settlement; and the senders and recipients behind them.
 
 ### What is different
-Other Stellar anchor and escrow projects (OpenAnchor and others) refund the sender after a failure. Landed's backup is **quoted and signed up front and takes over automatically**, so the payment still arrives. A review of the DoraHacks builds for "off-ramp", "payout" and "anchor" (titles and blurbs) found none that describes this. The nearest, AnchorVault, funds off-ramp anchors from liquidity pools and has no per-payout deadline or backup; see `DECISIONS.md` for the full note and its limits.
+Other Stellar anchor and escrow projects (OpenAnchor and others) refund the sender after a failure. Here the backup is **quoted and signed up front and takes over automatically**, so the payment still arrives. A review of the titles and blurbs of DoraHacks builds for "off-ramp", "payout" and "anchor" found none that describes this. The nearest, AnchorVault, funds off-ramp anchors from liquidity pools and has no per-payout deadline or backup (`DECISIONS.md` has the note and its limits).
 
 ## Two-minute demo script (for the video)
 
@@ -40,7 +40,7 @@ Run `npm install && npm run demo`, then open http://localhost:4000. Total about 
 
 | Time | Do | Say |
 |---|---|---|
-| 0:00 | Show the Send page | "Landed sends USDC to a bank account. Testnet, simulated bank." |
+| 0:00 | Show the Send page | "Fallback Pay sends USDC to a bank account. Testnet, simulated bank." |
 | 0:10 | Press **Get test tokens**, then **Get quote** | "Two providers were asked for signed quotes. Provider A pays first, B is ready as backup, and both pay the same naira." |
 | 0:25 | **Send payout**; the live page opens | "The money is now locked in the contract. Provider A has 45 seconds." |
 | 0:35 | Press **Kill provider A** (marked *Demo*) | "I just took Provider A offline." |

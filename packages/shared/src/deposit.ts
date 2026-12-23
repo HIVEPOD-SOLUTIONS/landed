@@ -1,5 +1,5 @@
 // Deposit addresses (Protocol 30, CAP-84): a contract address plus a 64-bit id,
-// shown as a `W...` strkey. A plain token transfer to it does NOT run the Landed
+// shown as a `W...` strkey. A plain token transfer to it does NOT run the Fallback Pay
 // contract. The id only appears in the token's transfer event as `to_muxed_id`,
 // so an attestor has to watch the token and sign `funded_v1`.
 

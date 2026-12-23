@@ -287,7 +287,7 @@ export interface UpgradeResult {
 }
 
 /**
- * Upgrade a deployed Landed contract in place, through its timelock:
+ * Upgrade a deployed Fallback Pay contract in place, through its timelock:
  * upload the new WASM, announce it (`propose_upgrade`), wait out the delay, then
  * `execute_upgrade`. The contract address, its payouts, deposits and balances stay.
  * Afterwards it checks the new code can still read the stored data.

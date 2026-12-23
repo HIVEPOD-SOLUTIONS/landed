@@ -1,5 +1,5 @@
 {
-  "name": "landed",
+  "name": "fallback-pay",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -22,7 +22,7 @@
     "test:ts": "vitest run",
     "test": "npm run test:contract && npm run test:ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
-    "build:web": "npm run build --workspace @landed/web",
+    "build:web": "npm run build --workspace @fallbackpay/web",
     "smoke": "tsx scripts/smoke.ts",
     "upgrade": "tsx scripts/upgrade.ts",
     "ui-tour": "tsx scripts/ui-tour.ts"

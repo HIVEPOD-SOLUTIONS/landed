@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { LandedChain, attestorPort, loadState, u64, type BankTransfer , installCrashGuard} from "@landed/shared";
+import { LandedChain, attestorPort, loadState, u64, type BankTransfer , installCrashGuard} from "@fallbackpay/shared";
 import type { MuxedTransfer } from "./deposits.js";
 import { createAttestor } from "./app.js";
 

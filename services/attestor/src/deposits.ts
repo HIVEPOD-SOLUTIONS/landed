@@ -1,6 +1,6 @@
 // Deposit-address attestations (P1-a).
 //
-// A transfer to a `W...` address does not run the Landed contract; it only shows
+// A transfer to a `W...` address does not run the Fallback Pay contract; it only shows
 // up as a token transfer event with `to_muxed_id`. So the attestor watches the
 // token and signs two kinds of message:
 //   funded_v1  the exact amount arrived through THIS payout's deposit id, in time
@@ -15,7 +15,7 @@ import {
   type Funding,
   type PayoutView,
   type Stray,
-} from "@landed/shared";
+} from "@fallbackpay/shared";
 import { Refusal } from "./app.js";
 
 export interface MuxedTransfer {

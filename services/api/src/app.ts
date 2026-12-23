@@ -1,4 +1,4 @@
-// The Landed API. It collects signed quotes, builds UNSIGNED transactions, relays
+// The Fallback Pay API. It collects signed quotes, builds UNSIGNED transactions, relays
 // signed ones, and indexes contract events. It cannot move funds: every money
 // movement is signed by the sender, a provider, or is a public time-based call.
 
@@ -40,7 +40,7 @@ import {
   type QuoteJson,
   type Recipient,
   type TermsDetails,
-} from "@landed/shared";
+} from "@fallbackpay/shared";
 import { derivedStatus, describeEvent, feeFor, headline, isActiveStatus, transactionAllowed, type IndexedEvent } from "./logic.js";
 
 export interface ApiDeps {
@@ -302,7 +302,7 @@ export function createApi(deps: ApiDeps) {
       }),
     );
     if (offers.length < 2) {
-      return c.json({ error: "not_enough_providers", message: "Landed needs a main provider and a backup, both online. Not enough are available right now.", excluded }, 503);
+      return c.json({ error: "not_enough_providers", message: "Fallback Pay needs a main provider and a backup, both online. Not enough are available right now.", excluded }, 503);
     }
 
     // Best naira amount is primary, next is backup. Both quotes pay the recipient
@@ -629,7 +629,7 @@ export function createApi(deps: ApiDeps) {
   // A recipient who holds no XLM can still confirm a payout. The SPONSOR account
   // is the transaction source and pays the fee; the recipient only signs the
   // Soroban authorisation (for a passkey account: with their fingerprint). This is
-  // the same technique a relayer uses. Only `confirm_received` on the Landed
+  // the same technique a relayer uses. Only `confirm_received` on the Fallback Pay
   // contract is sponsored, so the sponsor cannot be made to pay for anything else.
 
   const sponsor = s.sponsor ?? s.confirmer;
@@ -675,7 +675,7 @@ export function createApi(deps: ApiDeps) {
       return c.json({ error: "bad_request", message: "not a transaction" }, 400);
     }
     const op = inner.operations[0] as { type?: string; func?: xdr.HostFunction; auth?: xdr.SorobanAuthorizationEntry[] };
-    // The sponsor only pays for ONE thing: confirm_received on the Landed contract.
+    // The sponsor only pays for ONE thing: confirm_received on the Fallback Pay contract.
     const fn = op?.func;
     const ok =
       inner.operations.length === 1 &&
@@ -684,7 +684,7 @@ export function createApi(deps: ApiDeps) {
       Address.fromScAddress(fn.invokeContract.contractAddress).toString() === s.contractId &&
       String(fn.invokeContract.functionName) === "confirm_received" &&
       inner.source === sponsor.public;
-    if (!ok) return c.json({ error: "not_allowed", message: "Only confirm_received on the Landed contract can be sponsored." }, 403);
+    if (!ok) return c.json({ error: "not_allowed", message: "Only confirm_received on the Fallback Pay contract can be sponsored." }, 403);
     let auth = [...(op.auth ?? [])];
     try {
       for (const sg of b.signatures) {

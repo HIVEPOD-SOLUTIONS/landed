@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { formatUnits } from "@landed/shared-browser";
+import { formatUnits } from "@fallbackpay/shared-browser";
 
 /** Ticks once a second so countdowns stay live. */
 export function useNow(): number {

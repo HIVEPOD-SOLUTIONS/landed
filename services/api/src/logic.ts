@@ -1,6 +1,6 @@
 // Pure helpers for the API: no I/O, fully unit-tested.
 
-import { EXPLORER_TX, ONE, bpsOf, formatUnits, type Status } from "@landed/shared";
+import { EXPLORER_TX, ONE, bpsOf, formatUnits, type Status } from "@fallbackpay/shared";
 import { Address, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 
 /** Sender-facing fee: 1% of the amount, never less than 0.05. Mock pricing, not validated. */
@@ -173,7 +173,7 @@ export function transactionAllowed(envelopeXdr: string, a: AllowArgs): { ok: tru
       if (fn.type !== "hostFunctionTypeInvokeContract") return { ok: false, reason: "only contract invocations are allowed" };
       const target = Address.fromScAddress(fn.invokeContract.contractAddress).toString();
       if (target === a.contractId || target === a.tokenId) continue;
-      return { ok: false, reason: "contract is not Landed or the demo token" };
+      return { ok: false, reason: "contract is not Fallback Pay or the demo token" };
     }
     return { ok: false, reason: `operation ${op.type} is not allowed` };
   }

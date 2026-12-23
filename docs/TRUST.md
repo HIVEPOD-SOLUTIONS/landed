@@ -1,6 +1,6 @@
 # What you have to trust
 
-Landed v1 is a **testnet** prototype. This page lists, without softening, who can do what, and what could go wrong. Real money would need an independent audit, a multisig admin, licensed payout partners and legal review first.
+Fallback Pay v1 is a **testnet** prototype. This page lists, without softening, who can do what, and what could go wrong. Real money would need an independent audit, a multisig admin, licensed payout partners and legal review first.
 
 ## The short version
 
@@ -9,7 +9,7 @@ Landed v1 is a **testnet** prototype. This page lists, without softening, who ca
 | **The attestors** (a set, default 2 of 3) | They decide whether a bank transfer really happened and sign the receipt the contract accepts. The contract needs a threshold of them. | Stealing **one** key no longer lets anyone approve a delivery that never happened; it takes the threshold. But in this demo all three attestors run on one machine, read the same simulated bank and have one operator, so a compromised *operator* or a lying *bank* still defeats them. The sender's money would sit in the dispute window, then go to the provider unless the sender disputes in time. **Still the largest risk;** real independence needs different operators and different bank evidence. |
 | **The arbiter** (one address) | It decides disputes. | It could rule for a provider that did not deliver, or for a sender who is lying. |
 | **The admin** (one key) | It registers providers and holds the attestor-set setter. | It can **replace the contract's code after the timelock** (see below), add a bad provider, deactivate a good one, replace the attestor set (see above), pause new payouts and change rules for **future** payouts. It **cannot** move payout funds or provider deposits, and cannot change a live payout. |
-| **The token issuer** | The contract holds a Stellar token. | An issuer can freeze or claw back tokens. Landed does not control this. |
+| **The token issuer** | The contract holds a Stellar token. | An issuer can freeze or claw back tokens. Fallback Pay does not control this. |
 | **A keeper being online** | A contract cannot wake itself. | If nobody submits `fail_over` / `refund_expired` / `finalize`, money stays locked until someone does. Those functions are public, so anyone can run a keeper, but someone has to. |
 | **The simulated bank** | In this build it is a mock. | In production, replace it with a real, licensed provider API. |
 
@@ -53,7 +53,7 @@ For "pay from any wallet", a plain token transfer to a `W...` address does not r
 
 - One arbiter, one admin, one API. Attestors are a set, but all run on one machine in the demo. No key rotation ceremony, no multisig.
 - The demo wallet keeps a throwaway testnet key in browser storage.
-- `POST /v1/transactions` is allowlisted to Landed and the demo token, but the API has no rate limiting or authentication; do not expose it publicly as is.
+- `POST /v1/transactions` is allowlisted to Fallback Pay and the demo token, but the API has no rate limiting or authentication; do not expose it publicly as is.
 - Provider rates and sender fees are mock values, not validated pricing. Late penalty (2%), fraud slash (20%), protocol fee (0.2%) and the 100% reserve are starting assumptions.
 - Quotes are signed by a provider's quote key, not its account key. Protecting that key is the provider's job.
 - Time: the contract uses ledger time; the simulated bank uses the wall clock. A few seconds of skew is possible. In production the bank's timestamp would need to be signed by the bank.

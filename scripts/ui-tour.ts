@@ -16,7 +16,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import { REPO_ROOT } from "@landed/shared";
+import { REPO_ROOT } from "@fallbackpay/shared";
 
 const args = process.argv.slice(2);
 const url = (args.includes("--url") ? args[args.indexOf("--url") + 1] : undefined) ?? "http://localhost:4000";

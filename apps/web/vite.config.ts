@@ -9,7 +9,7 @@ export default defineConfig({
   define: { global: "globalThis" },
   resolve: {
     alias: {
-      "@landed/shared-browser": fileURLToPath(new URL("../../packages/shared/src/browser.ts", import.meta.url)),
+      "@fallbackpay/shared-browser": fileURLToPath(new URL("../../packages/shared/src/browser.ts", import.meta.url)),
       buffer: "buffer/",
     },
   },

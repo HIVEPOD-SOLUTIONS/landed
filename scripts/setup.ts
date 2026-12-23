@@ -5,7 +5,7 @@
 //   2. creates throwaway testnet accounts and funds them with test XLM (friendbot)
 //   3. creates the self-issued demo token tUSDC (or, with --circle, uses Circle's
 //      testnet USDC, which needs a manual faucet step: see README)
-//   4. deploys the Landed contract, or reuses the one in .landed/state.json
+//   4. deploys the Fallback Pay contract, or reuses the one in .landed/state.json
 //   5. registers providers A and B and funds their deposits
 // Keys are throwaway testnet keys written to .landed/state.json (gitignored).
 
@@ -40,7 +40,7 @@ import {
   tryLoadState,
   wasmPath,
   type LandedState,
-} from "@landed/shared";
+} from "@fallbackpay/shared";
 
 const log = (m: string) => console.log(`[setup] ${m}`);
 const args = new Set(process.argv.slice(2));
@@ -153,7 +153,7 @@ export async function setup(opts: { fresh?: boolean; circle?: boolean } = {}): P
     rules: DEMO_RULES,
     upgradeDelaySeconds,
   });
-  log(`deployed Landed contract ${dep.contractId} (wasm ${dep.wasmHash.slice(0, 12)}…); ${attestorThreshold}-of-${attestorCount} attestors`);
+  log(`deployed Fallback Pay contract ${dep.contractId} (wasm ${dep.wasmHash.slice(0, 12)}…); ${attestorThreshold}-of-${attestorCount} attestors`);
 
   // Mock T-bill collateral (P1-c): a self-issued mTBILL, a hand-set oracle, and provider A posts it instead of USDC.
   let tbill: LandedState["tbill"];
@@ -221,7 +221,7 @@ export async function setup(opts: { fresh?: boolean; circle?: boolean } = {}): P
 
 
 /** Make sure both providers have a 300-token deposit on chain. */
-/** Landed client for a contract that has just been deployed (before state is saved). */
+/** Fallback Pay client for a contract that has just been deployed (before state is saved). */
 function chainFor(contractId: string): LandedChain {
   const c = new LandedChain(TESTNET_RPC, NETWORK_PASSPHRASE, contractId);
   return c;
