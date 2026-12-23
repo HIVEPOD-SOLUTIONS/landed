@@ -35,7 +35,7 @@ npm install
 npm run demo
 ```
 
-It checks prerequisites, creates throwaway testnet accounts and funds them with test XLM (friendbot), deploys the contract (or reuses it, and redeploys if the contract code changed), creates the self-issued test token `tUSDC`, funds both providers' deposits, builds the web app, starts every service and prints a URL: **http://localhost:4000**. First run takes about two minutes, mostly friendbot.
+It checks prerequisites, creates throwaway testnet accounts and funds them with test XLM (friendbot), deploys the contract (or reuses it, and upgrades it in place if the contract code changed), creates the self-issued test token `tUSDC`, funds both providers' deposits, builds the web app, starts every service and prints a URL: **http://localhost:4000**. First run takes about two minutes, mostly friendbot.
 
 ### The two-minute demo
 
@@ -46,6 +46,10 @@ It checks prerequisites, creates throwaway testnet accounts and funds them with 
 5. The timeline reads: *Provider A missed its deadline and was charged a 2.00 tUSDC late penalty. Provider B is taking over. Settled: Provider B received 102.80 tUSDC, including 2.00 tUSDC from the provider that missed its deadline.*
 
 Provider A posts a **mock tokenized T-bill (mTBILL)** as collateral and provider B posts USDC, so a failover shows a penalty paid in mTBILL. Other things to try on the Send screen: **Invalid account** (the bank rejects it, you are refunded, nobody is penalised), **Stuck as pending** (the attestor refuses to sign), **I did not get it** (opens a dispute), and **From any wallet (deposit address)**.
+
+### Screenshots and submission pack
+
+Phone (375 px) and desktop screenshots of every step are in [docs/screenshots/](docs/screenshots/). A ready-to-paste submission description, demo script, real-versus-mocked table and judging map are in [docs/SUBMISSION.md](docs/SUBMISSION.md).
 
 ## How a payout works
 
@@ -166,10 +170,11 @@ Short version: the **attestors** (a threshold set, but all run by one operator i
 npm run test:contract   # cargo test -p landed
 npm run test:ts         # vitest
 npm run typecheck
+npm run ui-tour         # drives the real web app in Chrome (passkey flow, failover, deposit address); needs a running demo
 ```
 
 - **Contract (Rust):** 91 tests (83 for the main contract, 8 for the passkey account). Every row of the state-machine table and every invalid transition; the six worked examples to the unit; the exact boundary (at `end` proof works and failover fails; one second later the reverse); wrong signer, network, contract, attempt, amount, provider or expiry; reserved deposit; pause blocks only creation and deposit; a removed trustline becomes a claimable balance; **randomised tests** (one with T-bill collateral and a moving, sometimes stale, oracle) that mix every call, deposit-address payouts, stray deposits and dispute bonds and check every invariant (exact token accounting, `0 <= reserved <= deposit`, nothing paid twice, no tokens created or lost) after each step.
-- **TypeScript:** 86 tests. Golden vectors prove Rust and TypeScript hash and sign identically (quote, attestation, funding, stray); the attestor refuses pending, wrong-amount, wrong-destination, wrong-provider, stale-attempt and mismatched-terms transfers; a provider restarted after sending does **not** send twice; two keepers racing is safe; plus the API, bank and deposit-address logic.
+- **TypeScript:** 91 tests. Golden vectors prove Rust and TypeScript hash and sign identically (quote, attestation, funding, stray); the attestor refuses pending, wrong-amount, wrong-destination, wrong-provider, stale-attempt and mismatched-terms transfers; a provider restarted after sending does **not** send twice; two keepers racing is safe; plus the API, bank and deposit-address logic.
 
 ## Repository layout
 

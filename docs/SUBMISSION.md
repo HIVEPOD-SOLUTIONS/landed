@@ -1,0 +1,113 @@
+# Submission pack (paste into DoraHacks)
+
+Everything here is true of the code in this repository. Items marked **OWNER** are things only the project owner can fill in.
+
+## Name and one line
+
+**Landed**: a payout network where the money still arrives when a provider fails.
+
+*(OWNER: "Landed" is a working name and has not been checked for conflicts.)*
+
+## Short description (about 280 characters)
+
+Landed locks a sender's USDC in a Stellar contract and gives every payout a deadline, a main provider and a pre-chosen backup. If the main provider misses the deadline, the backup takes over automatically and is paid from the first provider's penalty. If both fail, the sender is refunded.
+
+## Full description
+
+### The problem
+Stablecoins cross borders in seconds, but the last step does not. When USDC has to become naira in a bank account, the sender depends on one payout provider. If that provider is slow, offline or its transfer bounces, the sender waits, opens a support ticket and may get a refund days later. The recipient still has no money.
+
+### What Landed does
+Each payout gets a **deadline, a main provider and a backup chosen in advance**, both bound by signed quotes.
+
+1. The sender's USDC goes into a Soroban contract. The contract, not an app, holds it.
+2. The main provider pays the naira. A quorum of independent **attestors** (2 of 3 in the demo) checks the bank and signs a receipt. Delivery is proven on chain.
+3. If the main provider misses the deadline, **anyone** can trigger the handover. The backup takes over and is paid extra out of the first provider's deposit (a 2% late penalty).
+4. If both fail, the sender gets everything back plus both penalties.
+5. A wrong bank account refunds the sender and penalises nobody. A false delivery claim can be disputed (with a bond) and decided by an arbiter.
+
+> **The provider failed. The payment didn't.**
+
+### Who it is for
+Wallet, remittance and payroll apps (integrators) who lose users to failed payouts; licensed payout providers who want more volume and fast USDC settlement; and the senders and recipients behind them.
+
+### What is different
+Other Stellar anchor and escrow projects (OpenAnchor and others) refund the sender after a failure. Landed's backup is **quoted and signed up front and takes over automatically**, so the payment still arrives. A review of the DoraHacks builds for "off-ramp", "payout" and "anchor" (titles and blurbs) found none that describes this; see `DECISIONS.md` for the full note and its limits.
+
+## Two-minute demo script (for the video)
+
+Run `npm install && npm run demo`, then open http://localhost:4000. Total about two minutes.
+
+| Time | Do | Say |
+|---|---|---|
+| 0:00 | Show the Send page | "Landed sends USDC to a bank account. Testnet, simulated bank." |
+| 0:10 | Press **Get test tokens**, then **Get quote** | "Two providers were asked for signed quotes. Provider A pays first, B is ready as backup, and both pay the same naira." |
+| 0:25 | **Send payout**; the live page opens | "The money is now locked in the contract. Provider A has 45 seconds." |
+| 0:35 | Press **Kill provider A** (marked *Demo*) | "I just took Provider A offline." |
+| 0:45 | Watch the countdown reach zero | "Nobody has to do anything. The deadline passes." |
+| 1:05 | The timeline shows the penalty and **Provider B is taking over** | "A was charged a 2% penalty, paid in its mTBILL collateral. B takes over automatically." |
+| 1:20 | B's proof appears; press **Yes, I got it** | "B paid the naira, the attestors checked the bank and signed, and the sender confirms." |
+| 1:35 | Show **Settled** and open a transaction link | "B received the payment plus A's penalty. Every step is on Stellar testnet and checkable." |
+| 1:50 | Close | "The provider failed. The payment didn't." |
+
+Optional extras if there is time: the **From any wallet (deposit address)** option, and **Create a recipient passkey** (a recipient with no XLM confirms with a fingerprint; a sponsor pays the fee).
+
+## What is real and what is mocked
+
+| Real | Mocked |
+|---|---|
+| The Soroban contract and every rule in it; all token transfers on Stellar testnet | **The bank** (an in-process simulator) and **all naira**: no real money moves |
+| Deposits, reserves, late penalties, fraud slashes, dispute bonds, insurance pool | **Exchange rates** (fixed mock values) and the **sender fee** (1%, minimum 0.05) |
+| Ed25519 signed quotes and an M-of-N attestor quorum, verified on chain | **The mTBILL** token and its **oracle** (a hand-set mock price) |
+| An independent keeper that anyone can run; idempotent provider sends that survive a restart | **KYC, licences, real providers**: none |
+| Deposit addresses (`W…` muxed contract addresses), stray-deposit refunds | The demo **wallet** (a throwaway testnet key in the browser) |
+| Passkey smart account and sponsored fees (see limits) | **Provider delay**: providers wait 10 s before sending so a person can press Kill |
+| Timelocked in-place contract upgrades | All three **attestors run on one machine** with one operator |
+
+## Proof you can check
+
+All on Stellar **testnet**. Hashes for every transaction are in the linked files.
+
+- **Final build: 20 of 20 scenarios passed**, including **10 of 10 repeated failovers** with two keepers running at once. Contract `CD47GZ7Z4KOJSXSGCOPWGHYW75ZPSILDN2WKISY2RJM3PKHARRMX2RZQ`. [docs/EVIDENCE.md](EVIDENCE.md)
+- **Circle's testnet USDC instance: 9 of 9 scenarios passed**, contract `CC5OW4J2BUKMZCEZUIG7QWQVDYZXCRLSOX3NTTXWMRJRZQOKPG7JM2CH`. [docs/EVIDENCE-circle-usdc.md](EVIDENCE-circle-usdc.md)
+- **In-place upgrade**: one contract went from version 1 to 2 with its payouts and balances intact. [docs/EVIDENCE-upgrade.md](EVIDENCE-upgrade.md)
+- **Clean-machine test**: a fresh clone, `npm install`, `npm run demo` and `npm run smoke` completed the failover with working explorer links. [docs/EVIDENCE-clean-machine.md](EVIDENCE-clean-machine.md)
+- **Real-browser test**: `npm run ui-tour` drives the real web app in Chrome: passkey confirmation through a virtual WebAuthn authenticator, a failover with the Kill button at phone width, and a deposit-address payout.
+- **Tests**: 91 contract tests (including randomised invariant tests that check token accounting exactly after every step) and 91 TypeScript tests. Rust and TypeScript are checked to hash and sign identically.
+
+## Against the judging criteria
+
+| Criterion | Where to look |
+|---|---|
+| **Working product** | One command starts everything; the headline scenario passed 10 of 10 times on testnet and again on a clean clone. |
+| **Innovation** | Automatic backup delivery with the penalty funding the backup; a quorum of attestors; collateral in a tokenized T-bill; passkey confirmation with sponsored fees; deposit addresses. |
+| **Market fit** | **OWNER:** add the findings from your five interviews about failed payouts (`docs/INTERVIEWS.md`), and any provider or integrator who agreed to a sandbox test. Without these the market-fit claim is untested. |
+| **Code quality** | Small modules, 182 tests, exact-accounting invariants, golden vectors between Rust and TypeScript, and honest docs (`docs/TRUST.md`, `DECISIONS.md`). |
+
+## Limits (say these out loud)
+
+- Testnet and a simulated bank only. The attestors are trusted, and in the demo they share an operator. The arbiter and admin are single parties.
+- The admin can upgrade the contract after a public timelock (60 s in the demo). That is the admin's biggest power; for real money it needs a multisig, a long delay and an audit. `docs/TRUST.md`.
+- If the arbiter never answers a dispute, the provider wins (it holds a signed receipt). This favours providers and is disclosed.
+- Penalties, windows and the 100% reserve are untested assumptions, not validated pricing.
+- Passkeys are experimental: tested in real Chrome against a virtual authenticator, not on a physical fingerprint or face sensor. The passkey contract is unaudited.
+- Not built: CCTP deposits and a real provider sandbox (they need outside services). The T-bill is a mock.
+- An independent audit and legal review are required before any real money.
+
+## Links (OWNER)
+
+- Source code: *(GitHub URL)*
+- Demo video: *(URL)*
+- Team: *(names and roles)*
+- Screenshots: `docs/screenshots/` (desktop and 375 px phone: send, quote, live countdown, backup taking over, passkey confirmation, settled, providers, deposit address).
+
+## How to run it (for judges)
+
+```bash
+git clone <repo> && cd landed
+npm install
+npm run demo        # http://localhost:4000 (about two minutes the first time)
+npm run smoke       # in another terminal: replays the failover and prints explorer links
+```
+
+Needs Node 22.12 or newer and internet access. No Rust, wallet or faucet step.

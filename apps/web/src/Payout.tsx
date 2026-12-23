@@ -112,7 +112,7 @@ export function Payout({ id, info }: { id: string; info: DemoInfo | null }) {
           <dd>{naira(snap.fiat_minor)}</dd>
           <dt>Locked in the contract</dt>
           <dd>{usd((BigInt(snap.amount) + BigInt(snap.fee)).toString(), code)}</dd>
-          {snap.collateral && (
+          {snap.collateral && snap.status !== "AwaitingFunds" && (
             <>
               <dt>Collateral posted</dt>
               <dd>{snap.primary.name}: {snap.collateral.primary} · {snap.backup.name}: {snap.collateral.backup}</dd>

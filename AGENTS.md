@@ -39,6 +39,7 @@ npm run typecheck
 npm run demo             # one command: setup + services + web on http://localhost:4000
 npm run evidence         # runs the testnet scenarios, writes docs/EVIDENCE.md
 npm run smoke            # failover scenario against an already-running `npm run demo`
+npm run ui-tour          # real Chrome drives the web app (virtual WebAuthn passkey, failover, deposit) and saves docs/screenshots/
 npm run upgrade          # upgrade the deployed contract IN PLACE (timelocked); build first with npm run build:contract
 ```
 
