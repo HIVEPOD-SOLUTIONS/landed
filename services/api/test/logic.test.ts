@@ -1,7 +1,7 @@
 import { Account, Asset, Keypair, Operation, TransactionBuilder, Contract, BASE_FEE } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { NETWORK_PASSPHRASE, ONE, StrKeyHelpers } from "./helpers.js";
-import { derivedStatus, describeEvent, feeFor, headline, reliability, transactionAllowed, type IndexedEvent } from "../src/logic.js";
+import { derivedStatus, describeEvent, feeBpsFor, feeFor, headline, reliability, transactionAllowed, type IndexedEvent } from "../src/logic.js";
 
 const CONTRACT = StrKeyHelpers.contract(0x11);
 const TOKEN = StrKeyHelpers.contract(0x22);
@@ -70,6 +70,19 @@ describe("transaction relay allowlist", () => {
     expect(transactionAllowed(txWith(Operation.payment({ destination: issuer, asset: Asset.native(), amount: "1" })), args).ok).toBe(false);
     expect(transactionAllowed(txWith(Operation.changeTrust({ asset: new Asset("EVIL", issuer) })), args).ok).toBe(false);
     expect(transactionAllowed("not xdr", args).ok).toBe(false);
+  });
+});
+
+describe("fee tiers", () => {
+  it("charge less for a Good main provider and more for a Poor one", () => {
+    expect(feeFor(100n * ONE, "Good")).toBe((8n * ONE) / 10n);
+    expect(feeFor(100n * ONE, "Fair")).toBe(ONE);
+    expect(feeFor(100n * ONE, "New")).toBe(ONE);
+    expect(feeFor(100n * ONE, "Poor")).toBe((15n * ONE) / 10n);
+  });
+  it("never go below the minimum fee, and stay above the provider minimum of 0.5%", () => {
+    expect(feeFor(1n * ONE, "Good")).toBe(ONE / 20n);
+    for (const l of ["Good", "Fair", "New", "Poor"] as const) expect(feeBpsFor(l)).toBeGreaterThanOrEqual(50);
   });
 });
 

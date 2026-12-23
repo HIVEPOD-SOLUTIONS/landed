@@ -18,6 +18,8 @@ export interface QuoteResponse {
   expires_at: number;
   amount: string;
   fee: string;
+  fee_bps: number;
+  fee_reason: { provider: string; label: "New" | "Good" | "Fair" | "Poor"; score: number };
   total_to_lock: string;
   fiat_minor: string;
   currency: "NGN";

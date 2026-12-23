@@ -227,7 +227,9 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
             <dt>You send</dt>
             <dd>{usd(quote.amount, code)}</dd>
             <dt>Fee</dt>
-            <dd>{usd(quote.fee, code)}</dd>
+            <dd>
+              {usd(quote.fee, code)} <span className="hint">({(quote.fee_bps / 100).toFixed(2).replace(/\.?0+$/, "")}%, {quote.fee_reason.provider} is rated {quote.fee_reason.label} at {quote.fee_reason.score}/100)</span>
+            </dd>
             <dt>Locked in the contract</dt>
             <dd>{usd(quote.total_to_lock, code)}</dd>
             <dt>Main provider</dt>

@@ -3,11 +3,17 @@
 import { EXPLORER_TX, ONE, bpsOf, formatUnits, type Status } from "@landed/shared";
 import { Address, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 
-/** Sender-facing fee: 1% of the amount, never less than 0.05. Mock pricing, not validated. */
-export const FEE_BPS = 100;
+/**
+ * Sender-facing fee, set by the MAIN provider's reliability label (see `reliability`):
+ * Good 0.8%, Fair and New 1%, Poor 1.5%, never less than 0.05. Mock pricing, not validated.
+ * Every tier stays above the providers' own minimum (0.5%) and the protocol's cut (0.2%).
+ */
+export const FEE_BPS_BY_LABEL = { Good: 80, Fair: 100, New: 100, Poor: 150 } as const;
+export const FEE_BPS = FEE_BPS_BY_LABEL.New;
 export const MIN_FEE = ONE / 20n;
-export const feeFor = (amount: bigint): bigint => {
-  const f = bpsOf(amount, FEE_BPS);
+export const feeBpsFor = (label: keyof typeof FEE_BPS_BY_LABEL): number => FEE_BPS_BY_LABEL[label];
+export const feeFor = (amount: bigint, label: keyof typeof FEE_BPS_BY_LABEL = "New"): bigint => {
+  const f = bpsOf(amount, feeBpsFor(label));
   return f < MIN_FEE ? MIN_FEE : f;
 };
 

@@ -54,7 +54,7 @@ For "pay from any wallet", a plain token transfer to a `W...` address does not r
 - One arbiter, one admin, one API. Attestors are a set, but all run on one machine in the demo. No key rotation ceremony, no multisig.
 - The demo wallet keeps a throwaway testnet key in browser storage.
 - `POST /v1/transactions` is allowlisted to Landed and the demo token, but the API has no rate limiting or authentication; do not expose it publicly as is.
-- Provider rates and sender fees are mock values, not validated pricing. Late penalty (2%), fraud slash (20%), protocol fee (0.2%) and the 100% reserve are starting assumptions.
+- The sender fee follows the main provider's reliability score (0.8% to 1.5%), computed off-chain by the API, so the API operator can set any fee for a quote the sender then signs. Provider rates and sender fees are mock values, not validated pricing. Late penalty (2%), fraud slash (20%), protocol fee (0.2%) and the 100% reserve are starting assumptions.
 - Quotes are signed by a provider's quote key, not its account key. Protecting that key is the provider's job.
 - Time: the contract uses ledger time; the simulated bank uses the wall clock. A few seconds of skew is possible. In production the bank's timestamp would need to be signed by the bank.
 - Smart Account Kit and OpenZeppelin Relayer are **not used**: the passkey account and the sponsored-fee path are this project's own small, unaudited equivalents.

@@ -41,7 +41,7 @@ import {
   type Recipient,
   type TermsDetails,
 } from "@landed/shared";
-import { derivedStatus, describeEvent, feeFor, headline, isActiveStatus, reliability, transactionAllowed, type IndexedEvent } from "./logic.js";
+import { derivedStatus, describeEvent, feeBpsFor, feeFor, headline, isActiveStatus, reliability, transactionAllowed, type IndexedEvent } from "./logic.js";
 
 export interface ApiDeps {
   state: LandedState;
@@ -52,7 +52,7 @@ export interface ApiDeps {
   fetchTimeoutMs?: number;
 }
 
-type Offer = { id: "A" | "B"; name: string; address: string; fiat_minor: bigint; url: string; score: number };
+type Offer = { id: "A" | "B"; name: string; address: string; fiat_minor: bigint; url: string; score: number; label: "New" | "Good" | "Fair" | "Poor" };
 
 export function createApi(deps: ApiDeps) {
   const s = deps.state;
@@ -281,7 +281,6 @@ export function createApi(deps: ApiDeps) {
     if (amount < rules.minAmount || amount > rules.maxAmount) {
       return c.json({ error: "amount_out_of_range", message: `Amount must be between ${rules.minAmount / ONE} and ${rules.maxAmount / ONE} ${s.tokenCode}.` }, 400);
     }
-    const fee = feeFor(amount);
     const reserve = bpsOf(amount, rules.reserveBps);
 
     // Offers from every provider that is online, active and has enough deposit.
@@ -295,7 +294,7 @@ export function createApi(deps: ApiDeps) {
           if (onchain.deposit - onchain.reserved < reserve && !(await tbillCovers(onchain, reserve))) return void excluded.push({ name: p.name, reason: "not enough free deposit for this amount" });
           const o = await fetchJson<{ fiat_minor: string }>(`${p.url}/offer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ amount: amount.toString() }) });
           if (!o.ok) return void excluded.push({ name: p.name, reason: "offline" });
-          offers.push({ id: p.id, name: p.name, address: p.address, fiat_minor: BigInt(o.body.fiat_minor), url: p.url, score: reliability(onchain.delivered, onchain.missed, onchain.disputesLost).score });
+          offers.push({ id: p.id, name: p.name, address: p.address, fiat_minor: BigInt(o.body.fiat_minor), url: p.url, ...(({ score, label }) => ({ score, label }))(reliability(onchain.delivered, onchain.missed, onchain.disputesLost)) });
         } catch {
           excluded.push({ name: p.name, reason: "offline" });
         }
@@ -312,6 +311,8 @@ export function createApi(deps: ApiDeps) {
     const primary = offers[0]!;
     const backup = offers[1]!;
     const fiatMinor = backup.fiat_minor;
+    // The sender fee follows the main provider's reliability (DECISIONS.md). Both quotes sign this same fee.
+    const fee = feeFor(amount, primary.label);
     if (fiatMinor <= 0n) return c.json({ error: "bad_request", message: "amount is too small to deliver any naira" }, 400);
 
     // Optional: a separate confirmer (for example the recipient's passkey account, C...).
@@ -352,6 +353,8 @@ export function createApi(deps: ApiDeps) {
         expires_at: expiresAt,
         amount,
         fee,
+        fee_bps: feeBpsFor(primary.label),
+        fee_reason: { provider: primary.name, label: primary.label, score: primary.score },
         total_to_lock: amount + fee,
         fiat_minor: fiatMinor,
         currency: "NGN",
