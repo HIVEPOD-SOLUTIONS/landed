@@ -32,7 +32,7 @@ Each payout gets a **deadline, a main provider and a backup chosen in advance**,
 Wallet, remittance and payroll apps (integrators) who lose users to failed payouts; licensed payout providers who want more volume and fast USDC settlement; and the senders and recipients behind them.
 
 ### What is different
-Other Stellar anchor and escrow projects (OpenAnchor and others) refund the sender after a failure. Landed's backup is **quoted and signed up front and takes over automatically**, so the payment still arrives. A review of the DoraHacks builds for "off-ramp", "payout" and "anchor" (titles and blurbs) found none that describes this; see `DECISIONS.md` for the full note and its limits.
+Other Stellar anchor and escrow projects (OpenAnchor and others) refund the sender after a failure. Landed's backup is **quoted and signed up front and takes over automatically**, so the payment still arrives. A review of the DoraHacks builds for "off-ramp", "payout" and "anchor" (titles and blurbs) found none that describes this. The nearest, AnchorVault, funds off-ramp anchors from liquidity pools and has no per-payout deadline or backup; see `DECISIONS.md` for the full note and its limits.
 
 ## Two-minute demo script (for the video)
 
