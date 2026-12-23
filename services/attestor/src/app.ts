@@ -22,7 +22,7 @@ import {
   type BankTransfer,
   type PayoutView,
   type TermsDetails,
-} from "@fallbackpay/shared";
+} from "@landed/shared";
 import { Keypair } from "@stellar/stellar-sdk";
 import { createDepositAttestor, type DepositDeps } from "./deposits.js";
 

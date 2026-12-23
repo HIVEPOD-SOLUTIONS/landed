@@ -1,4 +1,4 @@
-import { ChainError, ContractError, type PayoutView } from "@fallbackpay/shared";
+import { ChainError, ContractError, type PayoutView } from "@landed/shared";
 import { describe, expect, it } from "vitest";
 import { createKeeper, nextAction } from "../src/keeper.js";
 import { ID, payout } from "../../../packages/shared/test/fixtures.js";

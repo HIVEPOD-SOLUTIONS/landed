@@ -28,7 +28,7 @@ import {
   type PayoutView,
   type Quote,
   type TermsDetails,
-} from "@fallbackpay/shared";
+} from "@landed/shared";
 
 export interface ProviderDeps {
   id: "A" | "B";

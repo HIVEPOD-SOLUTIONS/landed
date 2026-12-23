@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { parseUnits } from "@fallbackpay/shared-browser";
+import { parseUnits } from "@landed/shared-browser";
 import { api, ApiFailure, type DemoInfo, type QuoteResponse } from "./api";
 import { Notice, Skeleton, mmss, naira, short, usd } from "./ui";
 import { createPasskey, loadPasskey, passkeySupported, savePasskey, type StoredPasskey } from "./passkey";

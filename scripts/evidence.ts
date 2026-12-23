@@ -6,7 +6,7 @@
 
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { REPO_ROOT, loadState } from "@fallbackpay/shared";
+import { REPO_ROOT, loadState } from "@landed/shared";
 import { Driver, runScenario, type ScenarioResult } from "./scenarios.js";
 import { startStack } from "./stack.js";
 
@@ -62,7 +62,7 @@ function writeEvidence(s: ReturnType<typeof loadState>, results: ScenarioResult[
     "",
     `Generated ${new Date().toISOString()} by \`npm run evidence\`. Stellar **testnet** only. The bank and exchange rate are simulated.`,
     "",
-    `- Fallback Pay contract: [\`${s.contractId}\`](${url}/contract/${s.contractId})`,
+    `- Landed contract: [\`${s.contractId}\`](${url}/contract/${s.contractId})`,
     `- Token (${s.tokenMode}): \`${s.tokenCode}\` contract [\`${s.tokenId}\`](${url}/contract/${s.tokenId}), issuer \`${s.tokenIssuer}\``,
     `- Deploy transaction: [\`${s.deployTx}\`](${url}/tx/${s.deployTx})`,
     `- Contract WASM hash: \`${s.wasmHash}\``,

@@ -1,6 +1,6 @@
 // npm run upgrade [-- --wasm path/to/landed.wasm] [-- --cancel]
 //
-// Upgrade the deployed Fallback Pay contract IN PLACE, through its timelock, so you do
+// Upgrade the deployed Landed contract IN PLACE, through its timelock, so you do
 // not have to redeploy: the contract address, payouts, deposits and balances stay.
 //
 //   1. build the new code:   npm run build:contract
@@ -15,7 +15,7 @@
 // you can announce it again if you need to go back.
 
 import { readFileSync } from "node:fs";
-import { LandedChain, loadState, rpcServer, saveState, upgradeContract } from "@fallbackpay/shared";
+import { LandedChain, loadState, rpcServer, saveState, upgradeContract } from "@landed/shared";
 
 const args = process.argv.slice(2);
 const flag = (n: string) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : undefined);

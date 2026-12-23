@@ -12,7 +12,7 @@
       "node"
     ],
     "paths": {
-      "@fallbackpay/shared-browser": [
+      "@landed/shared-browser": [
         "../../packages/shared/src/browser.ts"
       ]
     }

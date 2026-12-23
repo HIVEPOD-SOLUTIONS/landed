@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import { LandedChain, REPO_ROOT, STATE_DIR, i128, loadState , installCrashGuard} from "@fallbackpay/shared";
+import { LandedChain, REPO_ROOT, STATE_DIR, i128, loadState , installCrashGuard} from "@landed/shared";
 import { createApi } from "./app.js";
 
 installCrashGuard("api");

@@ -9,7 +9,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { REPO_ROOT } from "@fallbackpay/shared";
+import { REPO_ROOT } from "@landed/shared";
 import { setup } from "./setup.js";
 import { startStack } from "./stack.js";
 
@@ -21,7 +21,7 @@ async function main() {
 
   if (!existsSync(join(REPO_ROOT, "apps", "web", "dist", "index.html"))) {
     console.log("[demo] building the web app (first run only)…");
-    const r = spawnSync("npm", ["run", "build", "--workspace", "@fallbackpay/web"], { cwd: REPO_ROOT, stdio: "inherit" });
+    const r = spawnSync("npm", ["run", "build", "--workspace", "@landed/web"], { cwd: REPO_ROOT, stdio: "inherit" });
     if (r.status !== 0) throw new Error("web build failed");
   }
 
@@ -29,7 +29,7 @@ async function main() {
   const url = `http://localhost:${state.ports.api}`;
   console.log(`
 ────────────────────────────────────────────────────────────
-  Fallback Pay is running:   ${url}
+  Landed is running:   ${url}
 
   1. Open the page, press "Get test tokens", then "Get quote".
   2. Send the payout, then press "Kill provider A".

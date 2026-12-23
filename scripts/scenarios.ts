@@ -3,7 +3,7 @@
 // transaction as the sender, then watch the chain-derived timeline.
 
 import { TransactionBuilder, Keypair } from "@stellar/stellar-sdk";
-import { LandedChain, ONE, SoftwarePasskey, formatUnits, passkeySignatureScVal, sleep, type LandedState } from "@fallbackpay/shared";
+import { LandedChain, ONE, SoftwarePasskey, formatUnits, passkeySignatureScVal, sleep, type LandedState } from "@landed/shared";
 
 export interface Snapshot {
   // (timeline entries carry the plain-words text the user sees)

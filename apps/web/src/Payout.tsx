@@ -164,7 +164,7 @@ export function Payout({ id, info }: { id: string; info: DemoInfo | null }) {
         </ol>
         {snap.contract_url && (
           <p className="hint">
-            <a href={snap.contract_url} target="_blank" rel="noreferrer">Fallback Pay contract on Stellar Expert</a>
+            <a href={snap.contract_url} target="_blank" rel="noreferrer">Landed contract on Stellar Expert</a>
           </p>
         )}
       </section>
@@ -299,7 +299,7 @@ function DepositPanel({ snap, code }: { snap: PayoutSnapshot; code: string }) {
     try {
       const t = await api.payDeposit(wallet.public, snap.id, amount);
       await api.submit(wallet.sign(t.xdr, t.network_passphrase));
-      setMsg("Payment sent. Fallback Pay accepts it after Stellar confirms the transfer.");
+      setMsg("Payment sent. Landed accepts it after Stellar confirms the transfer.");
     } catch (e) {
       setError(e instanceof ApiFailure ? e.message : "Could not send that payment.");
     } finally {

@@ -1,4 +1,4 @@
-// Thin client for the Fallback Pay contract on Stellar testnet.
+// Thin client for the Landed contract on Stellar testnet.
 // Reads go through simulation. Writes are built, simulated, signed and sent.
 // Nothing in here holds a secret except the signer you pass to `invoke`.
 

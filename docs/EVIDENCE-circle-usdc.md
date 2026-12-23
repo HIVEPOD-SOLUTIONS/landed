@@ -2,7 +2,7 @@
 
 Generated 2026-12-23T13:16:09.491Z by `npm run evidence`. Stellar **testnet** only. The bank and exchange rate are simulated.
 
-- Fallback Pay contract: [`CC5OW4J2BUKMZCEZUIG7QWQVDYZXCRLSOX3NTTXWMRJRZQOKPG7JM2CH`](https://stellar.expert/explorer/testnet/contract/CC5OW4J2BUKMZCEZUIG7QWQVDYZXCRLSOX3NTTXWMRJRZQOKPG7JM2CH)
+- Landed contract: [`CC5OW4J2BUKMZCEZUIG7QWQVDYZXCRLSOX3NTTXWMRJRZQOKPG7JM2CH`](https://stellar.expert/explorer/testnet/contract/CC5OW4J2BUKMZCEZUIG7QWQVDYZXCRLSOX3NTTXWMRJRZQOKPG7JM2CH)
 - Token (circle): `USDC` contract [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA), issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`
 - Deploy transaction: [`73d9f5fb30b3d8d3630a1e27a5faef20c38ad87b69f7d9ddbc4337b87b77d019`](https://stellar.expert/explorer/testnet/tx/73d9f5fb30b3d8d3630a1e27a5faef20c38ad87b69f7d9ddbc4337b87b77d019)
 - Contract WASM hash: `b129071c5d2c49864c5744ebde6fd3050d6ba0e89deeeb1b733bc2d1c6080880`

@@ -67,7 +67,7 @@ export function App() {
               <rect width="32" height="32" rx="8" fill="#0b5fff" />
               <path d="M9 22h14M16 8v10m0 0-4-4m4 4 4-4" stroke="#fff" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            Fallback Pay
+            Landed
           </div>
           {info && <span className="pill">{info.network}</span>}
         </header>
@@ -80,14 +80,14 @@ export function App() {
         </nav>
 
         <main>
-          {infoError && <Notice kind="error">Cannot reach the Fallback Pay API. Start the demo with <code>npm run demo</code>.</Notice>}
+          {infoError && <Notice kind="error">Cannot reach the Landed API. Start the demo with <code>npm run demo</code>.</Notice>}
           {route.name === "send" && <Send info={info} onSent={sent} />}
           {route.name === "providers" && <Providers info={info} />}
           {route.name === "payout" && <Payout id={route.id} info={info} />}
         </main>
 
         <footer className="foot">
-          Fallback Pay is a hackathon demo on Stellar testnet. The bank and exchange rate are simulated, and the attestor and arbiter are trusted in this version.
+          Landed is a hackathon demo on Stellar testnet. The bank and exchange rate are simulated, and the attestor and arbiter are trusted in this version.
           {info && (
             <>
               {" "}<a href={info.contract_url} target="_blank" rel="noreferrer">View the contract</a>.

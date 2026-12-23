@@ -1,4 +1,4 @@
-import { LandedChain, attestorPort, collectQuorum, collectQuorumMany, fundingFromJson, loadState, rawPublicKey, strayFromJson, type FundingJson, type StrayJson , installCrashGuard} from "@fallbackpay/shared";
+import { LandedChain, attestorPort, collectQuorum, collectQuorumMany, fundingFromJson, loadState, rawPublicKey, strayFromJson, type FundingJson, type StrayJson , installCrashGuard} from "@landed/shared";
 import { createKeeper } from "./keeper.js";
 
 installCrashGuard("keeper");

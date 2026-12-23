@@ -1,6 +1,6 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
-import { fundingHash, rawPublicKey, strayHash, verifyDigest, type PayoutView } from "@fallbackpay/shared";
+import { fundingHash, rawPublicKey, strayHash, verifyDigest, type PayoutView } from "@landed/shared";
 import { createDepositAttestor, type MuxedTransfer } from "../src/deposits.js";
 import { ID, SENDER, payout } from "../../../packages/shared/test/fixtures.js";
 import { StrKey } from "@stellar/stellar-sdk";

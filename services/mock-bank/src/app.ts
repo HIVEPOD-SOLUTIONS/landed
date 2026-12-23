@@ -10,7 +10,7 @@
 // returns the first transfer and never moves money twice.
 
 import { Hono } from "hono";
-import { DatabaseSync, type BankStatus, type BankTransfer } from "@fallbackpay/shared";
+import { DatabaseSync, type BankStatus, type BankTransfer } from "@landed/shared";
 
 export interface BankOptions {
   dbPath?: string; // ":memory:" for tests
