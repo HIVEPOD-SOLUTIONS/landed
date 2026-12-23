@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { parseUnits } from "@landed/shared-browser";
 import { api, ApiFailure, type DemoInfo, type QuoteResponse } from "./api";
 import { Notice, Skeleton, mmss, naira, short, usd } from "./ui";
+import { createOzWallet, loadOzWallet, type StoredOzWallet } from "./ozwallet";
 import { createPasskey, loadPasskey, passkeySupported, savePasskey, type StoredPasskey } from "./passkey";
 import { getWallet, resetWallet } from "./wallet";
+import { CctpCard } from "./Cctp";
 
 const PRESETS = [
   { id: "normal", label: "Normal transfer", account: "0000000001", note: "Succeeds a few seconds after the provider sends it." },
@@ -26,6 +28,9 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
   const [passkey, setPasskey] = useState<StoredPasskey | null>(loadPasskey);
   const [usePasskey, setUsePasskey] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [oz, setOz] = useState<StoredOzWallet | null>(loadOzWallet);
+  const [useOz, setUseOz] = useState(false);
+  const [ozBusy, setOzBusy] = useState(false);
 
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -75,6 +80,23 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
     }
   }
 
+  async function makeOz() {
+    if (!info) return;
+    setError(null);
+    setOzBusy(true);
+    try {
+      const w = await createOzWallet(info);
+      setOz(w);
+      setUseOz(true);
+      setUsePasskey(false);
+      setQuote(null);
+    } catch (e) {
+      setError(e instanceof ApiFailure ? e.message : e instanceof Error ? e.message : "Could not create the wallet.");
+    } finally {
+      setOzBusy(false);
+    }
+  }
+
   async function getQuote(ev: React.FormEvent) {
     ev.preventDefault();
     setError(null);
@@ -88,7 +110,7 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
     }
     setBusy("Asking providers for signed quotes…");
     try {
-      setQuote(await api.quote({ amount: units.toString(), currency: "NGN", sender: wallet.public, ...(payMode === "deposit" ? { mode: "deposit" as const } : {}), ...(usePasskey && passkey ? { confirmer: passkey.account } : {}), recipient: { name, bank_code: bank, account_number: account } }));
+      setQuote(await api.quote({ amount: units.toString(), currency: "NGN", sender: wallet.public, ...(payMode === "deposit" ? { mode: "deposit" as const } : {}), ...(usePasskey && passkey ? { confirmer: passkey.account } : useOz && oz ? { confirmer: oz.account } : {}), recipient: { name, bank_code: bank, account_number: account } }));
     } catch (e) {
       setError(e instanceof ApiFailure ? e.message : "Could not get a quote.");
     } finally {
@@ -146,6 +168,7 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
           </button>
         </div>
         {walletMsg && <Notice kind="info">{walletMsg}</Notice>}
+        {info?.token.mode === "circle" && <CctpCard address={wallet.public} />}
       </section>
 
       <form className="card" onSubmit={getQuote} aria-labelledby="send-h">
@@ -199,12 +222,17 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
           <fieldset style={{ border: 0, padding: 0, margin: "14px 0 0" }}>
             <legend style={{ fontWeight: 600, fontSize: "0.9rem", padding: 0 }}>Who confirms receipt?</legend>
             <div className="chips">
-              <button type="button" className="chip" aria-pressed={!usePasskey} onClick={() => { setUsePasskey(false); setQuote(null); }}>I confirm</button>
-              <button type="button" className="chip" aria-pressed={usePasskey} disabled={passkeyBusy} onClick={() => { if (passkey) { setUsePasskey(true); setQuote(null); } else void makePasskey(); }}>
+              <button type="button" className="chip" aria-pressed={!usePasskey && !useOz} onClick={() => { setUsePasskey(false); setUseOz(false); setQuote(null); }}>I confirm</button>
+              <button type="button" className="chip" aria-pressed={usePasskey} disabled={passkeyBusy} onClick={() => { if (passkey) { setUsePasskey(true); setUseOz(false); setQuote(null); } else void makePasskey(); }}>
                 {passkeyBusy ? "Creating a passkey…" : passkey ? "The recipient, with a passkey" : "Create a recipient passkey"}
               </button>
+              {info?.smart_account && (
+                <button type="button" className="chip" aria-pressed={useOz} disabled={ozBusy} onClick={() => { if (oz) { setUseOz(true); setUsePasskey(false); setQuote(null); } else void makeOz(); }}>
+                  {ozBusy ? "Creating an OpenZeppelin wallet…" : oz ? "The recipient, with an OpenZeppelin wallet" : "Create an OpenZeppelin wallet (Smart Account Kit)"}
+                </button>
+              )}
             </div>
-            <p className="hint">The recipient confirms with a fingerprint or face scan and needs no XLM: a sponsor pays the network fee. <strong>Experimental: tested with a virtual authenticator, not yet with a physical sensor.</strong></p>
+            <p className="hint">The recipient confirms with a fingerprint or face scan and needs no XLM: a sponsor pays the network fee. <strong>Experimental: tested with a virtual authenticator, not yet with a physical sensor.</strong> The OpenZeppelin option uses the Smart Account Kit and a public relayer run by others; it is not audited.</p>
           </fieldset>
         )}
 

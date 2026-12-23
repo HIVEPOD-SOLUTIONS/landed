@@ -105,7 +105,8 @@ A sender can also pay from an ordinary wallet. The payout gets a one-time `W…`
 - **Dispute bonds.** A disputer posts a bond (5% in the demo): returned if the dispute is upheld or the arbiter is silent, paid to the provider if it is rejected.
 - **Mock T-bill collateral.** A provider can post an oracle-valued, 95%-haircut mock T-bill instead of USDC. Penalties are then paid in the same token. A stale price blocks new reserves but never a failover or refund.
 - **Passkey confirmation with sponsored fees (experimental).** A recipient with no XLM can confirm with a passkey smart account while a sponsor pays the fee. Proven on testnet end to end through the real web app in Chrome with a virtual (software) WebAuthn authenticator (`npm run ui-tour`); not yet tried with a physical fingerprint or face sensor.
-- **Not built:** CCTP deposits and a real provider sandbox, which need outside services I could not reach. See [DECISIONS.md](DECISIONS.md).
+- **Recipient wallet with Smart Account Kit (OpenZeppelin smart accounts) and a relayer.** An alternative to the project's own passkey account; the fee is paid by a relayer (OpenZeppelin Channels, directly with `CHANNELS_API_KEY` or through a proxy). Run end to end in real Chrome with a virtual authenticator; not on a physical sensor.
+- **Paystack test-mode bank driver** (`LANDED_BANK=paystack`) and **CCTP funding from Arc** (`npm run cctp:in`): built and unit tested, run only against stand-ins and Circle's live contract interfaces, not with real credentials. What was and was not run is spelled out in [DECISIONS.md](DECISIONS.md); how to get the credentials is in [docs/CREDENTIALS.md](docs/CREDENTIALS.md).
 
 ### Upgrading without redeploying
 
@@ -200,9 +201,9 @@ The committed `artifacts/landed.wasm` is reproducible (SHA-256 `b129071c…c6080
 
 - **Testnet and a simulated bank only.** Single attestor, arbiter and admin. No rate limiting on the API.
 - **The Circle-USDC instance uses small payouts (5 USDC)** because the faucet limits how much USDC a wallet can hold. It is not the one-command path: it needs the manual faucet step, and the web demo wallet's "Get test tokens" button only works with the self-issued token.
-- **Not built:** P2 CCTP deposits and a real provider sandbox (they need Circle's cross-chain infrastructure and a licensed partner's credentials). Everything else in the PRD's P0, P1 and P2 lists was built; passkeys are experimental (see above).
+- **Built but not run with real credentials:** the Paystack driver, OpenZeppelin Channels submit and a CCTP transfer (see `docs/CREDENTIALS.md`). Not done: CCTP straight into a deposit address, and a licensed payout partner who agreed to test. Passkeys are experimental (see above).
 - Penalties, windows and the 100% reserve are untested assumptions. A bank transfer stuck as "pending" costs the provider a penalty; that may be too harsh.
-- Each provider has a public reliability score. It sets the sender fee (Good 0.8%, Fair or New 1%, Poor 1.5%) but not deposits (see `DECISIONS.md`). Not built: CCTP deposits, a real provider sandbox, Smart Account Kit and OpenZeppelin Relayer.
+- Each provider has a public reliability score. It sets the sender fee (Good 0.8%, Fair or New 1%, Poor 1.5%) but not deposits (see `DECISIONS.md`).
 - Still needed: interview five people about failed payouts. The name "Landed" was checked on 23 Dec 2026: other uses exist (landed.com, npm `landed`); no trademark search was done.
 
 ## Comparison with similar projects

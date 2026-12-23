@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import { LandedChain, STATE_DIR, attestorPort, collectQuorum, loadState, rawPublicKey, slotsToHex, type AttestationJson, type BankTransfer , installCrashGuard} from "@landed/shared";
+import { LandedChain, STATE_DIR, attestorPort, collectQuorum, bankDriverFromEnv, loadState, rawPublicKey, slotsToHex, type AttestationJson , installCrashGuard} from "@landed/shared";
 import { createProvider } from "./agent.js";
 
 installCrashGuard("provider");
@@ -16,6 +16,8 @@ const p = s.providers[which];
 const chain = new LandedChain(s.network.rpc, s.network.passphrase, s.contractId);
 chain.setViewSource(s.keeper.public);
 const bankUrl = process.env.BANK_URL ?? `http://127.0.0.1:${s.ports.bank}`;
+// The simulated bank by default; LANDED_BANK=paystack uses Paystack's TEST mode (sk_test_ keys only).
+const bank = bankDriverFromEnv(process.env, bankUrl);
 const apiUrl = process.env.API_URL ?? `http://127.0.0.1:${s.ports.api}`;
 const attestorUrls = s.attestors.map((_k, i) => `http://127.0.0.1:${attestorPort(s, i)}`);
 const attestorKeys = s.attestors.map((k) => rawPublicKey(k.secret).toString("hex"));
@@ -47,17 +49,8 @@ const agent = createProvider({
     if (!r.ok) throw new Error(`api ${r.status}`);
     return (await r.json()) as { salt: string; details: any };
   },
-  sendTransfer: async (t) => {
-    const r = await fetch(`${bankUrl}/transfers`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(t) });
-    if (!r.ok) throw new Error(`bank ${r.status}`);
-    return ((await r.json()) as { transfer: BankTransfer }).transfer;
-  },
-  getTransfer: async (ref) => {
-    const r = await fetch(`${bankUrl}/transfers/${encodeURIComponent(ref)}`);
-    if (r.status === 404) return null;
-    if (!r.ok) throw new Error(`bank ${r.status}`);
-    return ((await r.json()) as { transfer: BankTransfer }).transfer;
-  },
+  sendTransfer: (t) => bank.sendTransfer(t),
+  getTransfer: (ref) => bank.getTransfer(ref),
   requestAttestation: async (id, attempt) => {
     const q = await collectQuorum<AttestationJson>({ urls: attestorUrls, path: "/attest", body: { payout_id: id, attempt }, field: "attestation", keys: attestorKeys, threshold: s.attestorThreshold });
     return q.ok ? { attestation: q.message, signatures: slotsToHex(q.signatures) } : { refused: q.refused, message: q.message };

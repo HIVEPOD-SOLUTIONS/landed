@@ -57,7 +57,9 @@ For "pay from any wallet", a plain token transfer to a `W...` address does not r
 - The sender fee follows the main provider's reliability score (0.8% to 1.5%), computed off-chain by the API, so the API operator can set any fee for a quote the sender then signs. Provider rates and sender fees are mock values, not validated pricing. Late penalty (2%), fraud slash (20%), protocol fee (0.2%) and the 100% reserve are starting assumptions.
 - Quotes are signed by a provider's quote key, not its account key. Protecting that key is the provider's job.
 - Time: the contract uses ledger time; the simulated bank uses the wall clock. A few seconds of skew is possible. In production the bank's timestamp would need to be signed by the bank.
-- Smart Account Kit and OpenZeppelin Relayer are **not used**: the passkey account and the sponsored-fee path are this project's own small, unaudited equivalents.
+- There are two recipient-wallet options. This project's own passkey account and sponsored-fee path are small and unaudited. The Smart Account Kit option (OpenZeppelin smart accounts) uses contracts, a verifier and a public relayer proxy run by others; the kit says it has had no independent audit. In both, a bad relayer can refuse or delay a confirmation but cannot sign for the recipient. The relayer endpoint only ever passes `confirm_received` on this contract.
+- With `LANDED_BANK=paystack` the attestors trust Paystack's answer about a transfer, and the demo attestors share one Paystack key and one operator. Only test keys (`sk_test_`) are accepted.
+- CCTP: the funds-in route trusts Circle's attestation and contracts. A mistake in the burn's recipient fields loses the funds permanently (Circle's warning), which is why the script fixes them to the forwarder.
 
 ## Before any real money
 

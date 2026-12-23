@@ -7,6 +7,9 @@ export interface DemoInfo {
   contract_url: string;
   token: { id: string; code: string; issuer: string; mode: string };
   passphrase: string;
+  rpc: string;
+  fee_payer?: string;
+  smart_account?: { account_wasm_hash: string; webauthn_verifier: string; relayer_url: string };
   providers: { id: "A" | "B"; name: string; address: string }[];
   labels: string[];
   tbill?: { code: string; haircutBps: number } | null;
@@ -134,6 +137,9 @@ export const api = {
   walletFund: (pub: string) => req<{ funded: boolean; balance: string }>("POST", "/demo/wallet/fund", { public: pub }),
   payDeposit: (pub: string, payoutId: string, amount?: string) => req<{ xdr: string; network_passphrase: string }>("POST", "/demo/wallet/pay-deposit", { public: pub, payout_id: payoutId, amount }),
   passkeyAccount: (publicKeyHex: string) => req<{ account: string; explorer_url: string }>("POST", "/demo/passkey/account", { public_key: publicKeyHex }),
+  cctpPlan: (recipient: string) => req<{ applies: boolean; note: string | null; hook_data: string; steps: string[]; caveats: string[]; contracts: Record<string, string> }>("GET", `/v1/cctp/plan?recipient=${encodeURIComponent(recipient)}`),
+  relayedPrepare: (payoutId: string, caller: string) => req<{ func: string; auth: string[]; sign_indexes: number[]; valid_until: number; fee_payer: string }>("POST", "/v1/relayed/prepare", { payout_id: payoutId, caller }),
+  relayedSubmit: (func: string, auth: string[]) => req<{ hash: string; status: string | null; explorer_url: string; fee_paid_by: string }>("POST", "/v1/relayed/submit", { func, auth }),
   sponsoredPrepare: (payoutId: string, caller: string) => req<{ xdr: string; valid_until: number; signers: { index: number; payload: string }[] }>("POST", "/v1/sponsored/prepare", { payout_id: payoutId, caller }),
   sponsoredSubmit: (xdr: string, validUntil: number, signatures: { index: number; signature_scval: string }[]) => req<{ hash: string; explorer_url: string; fee_paid_by: string }>("POST", "/v1/sponsored/submit", { xdr, valid_until: validUntil, signatures }),
   balance: (pub: string) => req<{ balance: string }>("GET", `/demo/balance/${pub}`),

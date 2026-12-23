@@ -25,6 +25,7 @@ import {
   unhex,
   type AttestationJson,
   type BankTransfer,
+  type SendRequest,
   type PayoutView,
   type Quote,
   type TermsDetails,
@@ -43,7 +44,7 @@ export interface ProviderDeps {
   getPayout: (idHex: string) => Promise<PayoutView | null>;
   listActive: () => Promise<string[]>; // payout ids where I look like the active provider
   getTerms: (idHex: string) => Promise<{ salt: string; details: TermsDetails } | null>;
-  sendTransfer: (t: { reference: string; provider: string; amount_minor: string; currency: "NGN"; destination: { bank_code: string; account_number: string } }) => Promise<BankTransfer>;
+  sendTransfer: (t: SendRequest) => Promise<BankTransfer>;
   getTransfer: (reference: string) => Promise<BankTransfer | null>;
   requestAttestation: (idHex: string, attempt: number) => Promise<{ attestation: AttestationJson; signatures: string[] } | { refused: string; message: string }>;
   submitProof: (idHex: string, att: ReturnType<typeof attestationFromJson>, signatures: Buffer[]) => Promise<{ hash: string }>;
@@ -174,7 +175,7 @@ export function createProvider(deps: ProviderDeps) {
         provider: deps.address,
         amount_minor: payout.fiatMinor.toString(),
         currency: "NGN",
-        destination: { bank_code: terms.details.recipient.bank_code, account_number: terms.details.recipient.account_number },
+        destination: { bank_code: terms.details.recipient.bank_code, account_number: terms.details.recipient.account_number, name: terms.details.recipient.name },
       });
       setState(ref, "sent", `bank ${t.status}`);
       log(`${idHex.slice(0, 8)}: sent ${payout.fiatMinor} kobo (ref ${ref.slice(0, 12)}…, bank says ${t.status})`);

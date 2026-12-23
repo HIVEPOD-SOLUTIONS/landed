@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiFailure, type DemoInfo, type PayoutSnapshot } from "./api";
 import { Notice, Skeleton, StatusPill, mmss, naira, usd, useNow } from "./ui";
 import { loadPasskey, signPayload } from "./passkey";
+import { confirmWithOzWallet, loadOzWallet } from "./ozwallet";
 import { getWallet } from "./wallet";
 
 /** Live view of one payout. State comes from the chain via the API, never from local guesses. */
@@ -141,6 +142,7 @@ export function Payout({ id, info }: { id: string; info: DemoInfo | null }) {
 
       <Confirm snap={snap} />
       <PasskeyConfirm snap={snap} />
+      <OzConfirm snap={snap} info={info} />
 
       <section className="card" aria-labelledby="tl-h">
         <h2 id="tl-h">What happened</h2>
@@ -369,6 +371,41 @@ function PasskeyConfirm({ snap }: { snap: PayoutSnapshot }) {
         <button className="btn primary" disabled={busy !== null} onClick={confirm}>{busy ?? "Confirm with passkey"}</button>
       </div>
       <p className="hint">Experimental: tested with a virtual authenticator in Chrome, not yet with a physical sensor.</p>
+      {done && <Notice kind="ok">{done}</Notice>}
+      {error && <Notice kind="error">{error}</Notice>}
+    </section>
+  );
+}
+
+/** The recipient confirms with an OpenZeppelin smart account (Smart Account Kit); a relayer pays the fee. */
+function OzConfirm({ snap, info }: { snap: PayoutSnapshot; info: DemoInfo | null }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const stored = loadOzWallet();
+  if (snap.status !== "ProofSubmitted" || !snap.confirmer || !stored || stored.account !== snap.confirmer || !info) return null;
+
+  async function confirm() {
+    setBusy("Waiting for your fingerprint…");
+    setError(null);
+    try {
+      await confirmWithOzWallet(info!, snap.id, stored!);
+      setDone("Confirmed with your OpenZeppelin wallet. Waiting for Stellar…");
+    } catch (e) {
+      setError(e instanceof ApiFailure ? e.message : e instanceof Error ? e.message : "Could not confirm.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="oz-h">
+      <h2 id="oz-h">Confirm with your OpenZeppelin wallet</h2>
+      <p>You are the named recipient confirmer. Use your passkey to confirm the money arrived. You do not need any XLM: a relayer pays the network fee.</p>
+      <div className="actions">
+        <button className="btn primary" disabled={busy !== null} onClick={confirm}>{busy ?? "Confirm with passkey"}</button>
+      </div>
+      <p className="hint">Built with Smart Account Kit. Fees are paid by {info.fee_payer ?? "a relayer"}. Not audited; testnet only.</p>
       {done && <Notice kind="ok">{done}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
     </section>

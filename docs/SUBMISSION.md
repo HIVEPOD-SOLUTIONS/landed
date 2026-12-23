@@ -61,7 +61,7 @@ Optional extras if there is time: the **From any wallet (deposit address)** opti
 | Ed25519 signed quotes and an M-of-N attestor quorum, verified on chain | **The mTBILL** token and its **oracle** (a hand-set mock price) |
 | An independent keeper that anyone can run; idempotent provider sends that survive a restart | **KYC, licences, real providers**: none |
 | Deposit addresses (`W…` muxed contract addresses), stray-deposit refunds | The demo **wallet** (a throwaway testnet key in the browser) |
-| Passkey smart account and sponsored fees (see limits) | **Provider delay**: providers wait 10 s before sending so a person can press Kill |
+| Passkey smart account and sponsored fees; a Smart Account Kit (OpenZeppelin) wallet paid for by a relayer (see limits) | **Provider delay**: providers wait 10 s before sending so a person can press Kill |
 | Timelocked in-place contract upgrades | All three **attestors run on one machine** with one operator |
 
 ## Proof you can check
@@ -91,7 +91,7 @@ All on Stellar **testnet**. Hashes for every transaction are in the linked files
 - If the arbiter never answers a dispute, the provider wins (it holds a signed receipt). This favours providers and is disclosed.
 - Penalties, windows and the 100% reserve are untested assumptions, not validated pricing.
 - Passkeys are experimental: tested in real Chrome against a virtual authenticator, not on a physical fingerprint or face sensor. The passkey contract is unaudited.
-- Not built: CCTP deposits and a real provider sandbox (they need outside services). The T-bill is a mock.
+- Built but not run with real credentials: the Paystack test-mode bank driver, OpenZeppelin Channels submission and CCTP funding from Arc (tested against fakes and Circle's live interfaces only). No licensed payout partner has agreed to test. The T-bill is a mock.
 - An independent audit and legal review are required before any real money.
 
 ## Links (OWNER)

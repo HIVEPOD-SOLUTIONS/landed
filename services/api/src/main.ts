@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import { LandedChain, REPO_ROOT, STATE_DIR, i128, loadState , installCrashGuard} from "@landed/shared";
 import { createApi } from "./app.js";
+import { relayerFromEnv } from "./relayer.js";
 
 installCrashGuard("api");
 
@@ -18,6 +19,7 @@ const { app, indexTick } = createApi({
   dbPath: process.env.API_DB ?? join(STATE_DIR, "api.sqlite"),
   demoMode,
   webDist: join(REPO_ROOT, "apps", "web", "dist"),
+  relayer: await relayerFromEnv(),
 });
 
 const port = Number(process.env.API_PORT ?? s.ports.api);

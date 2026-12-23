@@ -36,11 +36,15 @@ import {
   unhex,
   type BankTransfer,
   type LandedState,
+  cctpPlan,
+  isForwardRecipient,
   type PayoutView,
   type QuoteJson,
   type Recipient,
   type TermsDetails,
 } from "@landed/shared";
+import { type Relayer, RelayerError } from "./relayer.js";
+import { SMART_ACCOUNT_TESTNET, type SmartAccountConfig } from "./smart-account.js";
 import { derivedStatus, describeEvent, feeBpsFor, feeFor, headline, isActiveStatus, reliability, transactionAllowed, type IndexedEvent } from "./logic.js";
 
 export interface ApiDeps {
@@ -50,6 +54,10 @@ export interface ApiDeps {
   demoMode: boolean;
   webDist?: string;
   fetchTimeoutMs?: number;
+  /** Optional fee relayer (OpenZeppelin Channels or a relayer proxy). Without one the API pays fees from its own sponsor account. */
+  relayer?: Relayer | null;
+  /** Smart Account Kit settings the browser needs (testnet defaults live in smart-account.ts). */
+  smartAccount?: SmartAccountConfig;
 }
 
 type Offer = { id: "A" | "B"; name: string; address: string; fiat_minor: bigint; url: string; score: number; label: "New" | "Good" | "Fair" | "Poor" };
@@ -501,6 +509,13 @@ export function createApi(deps: ApiDeps) {
     return c.json(safe({ providers: out, totals, contract_id: s.contractId, contract_url: `${EXPLORER_CONTRACT}${s.contractId}` }));
   });
 
+  /** How to fund a Stellar wallet from another chain with Circle CCTP. Pure information: nothing moves. */
+  app.get("/v1/cctp/plan", (c) => {
+    const recipient = c.req.query("recipient") ?? "";
+    if (!isForwardRecipient(recipient)) return c.json({ error: "bad_request", message: "recipient must be a Stellar G..., C... or M... address" }, 400);
+    return c.json({ ...cctpPlan(recipient), applies: s.tokenMode === "circle", note: s.tokenMode === "circle" ? null : "This instance uses a self-issued demo token, which Circle CCTP cannot mint. Use the Circle-USDC instance." });
+  });
+
   // --- Internal (agents) ----------------------------------------------------
 
   app.get("/internal/terms/:id", internalOnly, (c) => {
@@ -545,6 +560,8 @@ export function createApi(deps: ApiDeps) {
         attestors: { count: s.attestors.length, threshold: s.attestorThreshold },
         rpc: s.network.rpc,
         passphrase: s.network.passphrase,
+        fee_payer: deps.relayer ? `relayer (${deps.relayer.name})` : "built-in sponsor account",
+        smart_account: deps.smartAccount ?? SMART_ACCOUNT_TESTNET,
         providers: providers.map((p) => ({ id: p.id, name: p.name, address: p.address })),
         rules: s.rules,
         labels: ["Testnet", "Simulated bank", "Mock exchange rate"],
@@ -716,6 +733,72 @@ export function createApi(deps: ApiDeps) {
       indexTick().catch(() => undefined);
       return c.json({ hash: r.hash, ledger: r.ledger, explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: sponsor.public });
     } catch (e) {
+      const ce = e as ChainError;
+      return c.json({ error: "chain_error", message: friendlyChainError(ce), code: ce.contractCode ?? null }, 409);
+    }
+  });
+
+  // --- Relayed confirmations (OpenZeppelin smart accounts / Channels) -------------
+  //
+  // Same one allowed call (confirm_received on this contract), but the caller signs
+  // with any wallet that can sign an authorisation entry (for example a Smart Account
+  // Kit wallet) and the fee is paid by a relayer when one is configured, else by the
+  // built-in sponsor account.
+
+  const isConfirmReceived = (fn: xdr.HostFunction | undefined): fn is xdr.HostFunction =>
+    fn?.type === "hostFunctionTypeInvokeContract" &&
+    Address.fromScAddress(fn.invokeContract.contractAddress).toString() === s.contractId &&
+    String(fn.invokeContract.functionName) === "confirm_received";
+
+  app.post("/v1/relayed/prepare", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { payout_id?: string; caller?: string } | null;
+    if (!b || typeof b.payout_id !== "string" || !/^[0-9a-f]{64}$/.test(b.payout_id) || typeof b.caller !== "string" || !StrKey.isValidContract(b.caller)) {
+      return c.json({ error: "bad_request", message: "payout_id and a contract caller (C...) are required" }, 400);
+    }
+    const account = await chain.server.getAccount(sponsor.public);
+    const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase })
+      .addOperation(new Contract(s.contractId).call("confirm_received", bytes(unhex(b.payout_id)), addr(b.caller)))
+      .setTimeout(300)
+      .build();
+    const sim = await chain.server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) return c.json({ error: "chain_error", message: friendlyChainError(new ChainError("confirm_received", sim.error)) }, 409);
+    const op = rpc.assembleTransaction(tx, sim).build().operations[0] as { func: xdr.HostFunction; auth?: xdr.SorobanAuthorizationEntry[] };
+    const entries = op.auth ?? [];
+    const mine = entries.map((e, i) => (inspectAuthEntry(e).address === b.caller ? i : -1)).filter((i) => i >= 0);
+    if (mine.length === 0) return c.json({ error: "no_auth_needed", message: "That account does not need to sign this transaction." }, 409);
+    const validUntil = (await chain.server.getLatestLedger()).sequence + 300;
+    return c.json({ func: op.func.toXDR("base64"), auth: entries.map((e) => e.toXDR("base64")), sign_indexes: mine, valid_until: validUntil, fee_payer: deps.relayer ? `relayer (${deps.relayer.name})` : sponsor.public });
+  });
+
+  app.post("/v1/relayed/submit", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { func?: string; auth?: string[] } | null;
+    if (!b || typeof b.func !== "string" || !Array.isArray(b.auth) || b.auth.some((a) => typeof a !== "string")) return c.json({ error: "bad_request" }, 400);
+    let fn: xdr.HostFunction;
+    try {
+      fn = xdr.HostFunction.fromXDR(b.func, "base64");
+      for (const a of b.auth) xdr.SorobanAuthorizationEntry.fromXDR(a, "base64");
+    } catch {
+      return c.json({ error: "bad_request", message: "func and auth must be base64 XDR" }, 400);
+    }
+    if (!isConfirmReceived(fn)) return c.json({ error: "not_allowed", message: "Only confirm_received on the Landed contract can be relayed." }, 403);
+    try {
+      if (deps.relayer) {
+        const r = await deps.relayer.send(b.func, b.auth);
+        indexTick().catch(() => undefined);
+        return c.json({ hash: r.hash, status: r.status ?? null, explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: `relayer (${deps.relayer.name})` });
+      }
+      const auth = b.auth.map((a) => xdr.SorobanAuthorizationEntry.fromXDR(a, "base64"));
+      const r = await oneAtATime(async () => {
+        const account = await chain.server.getAccount(sponsor.public);
+        const rebuilt = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase }).addOperation(Operation.invokeHostFunction({ func: fn, auth })).setTimeout(120).build();
+        const prepared = await chain.server.prepareTransaction(rebuilt);
+        prepared.sign(Keypair.fromSecret(sponsor.secret));
+        return chain.submitSigned(prepared.toXDR());
+      });
+      indexTick().catch(() => undefined);
+      return c.json({ hash: r.hash, status: "confirmed", explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: sponsor.public });
+    } catch (e) {
+      if (e instanceof RelayerError) return c.json({ error: "relayer_error", message: e.message, code: e.code ?? null }, 502);
       const ce = e as ChainError;
       return c.json({ error: "chain_error", message: friendlyChainError(ce), code: ce.contractCode ?? null }, 409);
     }

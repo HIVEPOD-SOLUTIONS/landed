@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { LandedChain, attestorPort, loadState, u64, type BankTransfer , installCrashGuard} from "@landed/shared";
+import { LandedChain, attestorPort, bankDriverFromEnv, loadState, u64, installCrashGuard} from "@landed/shared";
 import type { MuxedTransfer } from "./deposits.js";
 import { createAttestor } from "./app.js";
 
@@ -12,6 +12,7 @@ if (!me) throw new Error(`no attestor key at index ${index}`);
 const chain = new LandedChain(s.network.rpc, s.network.passphrase, s.contractId);
 chain.setViewSource(s.keeper.public);
 const bankUrl = process.env.BANK_URL ?? `http://127.0.0.1:${s.ports.bank}`;
+const bank = bankDriverFromEnv(process.env, bankUrl);
 const apiUrl = process.env.API_URL ?? `http://127.0.0.1:${s.ports.api}`;
 
 // Deposit-address transfers: token transfers to the contract that carry a mux id.
@@ -74,12 +75,7 @@ const { app } = createAttestor({
   networkId: chain.networkId,
   contractId: s.contractId,
   getPayout: (id) => chain.getPayout(id),
-  getTransfer: async (reference) => {
-    const r = await fetch(`${bankUrl}/transfers/${encodeURIComponent(reference)}`);
-    if (r.status === 404) return null;
-    if (!r.ok) throw new Error(`bank ${r.status}`);
-    return ((await r.json()) as { transfer: BankTransfer }).transfer;
-  },
+  getTransfer: (reference) => bank.getTransfer(reference),
   getTerms: async (id) => {
     const r = await fetch(`${apiUrl}/internal/terms/${id}`, { headers: { authorization: `Bearer ${s.internalToken}` } });
     if (r.status === 404) return null;

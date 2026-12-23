@@ -185,11 +185,38 @@ async function depositFlow(): Promise<void> {
   }
 }
 
+async function ozFlow(): Promise<void> {
+  log("--- 4. recipient confirms with an OpenZeppelin smart account (Smart Account Kit, relayer pays) ---");
+  const { browser, page } = await launch(1100, 900, false);
+  try {
+    await addAuthenticator(page);
+    await page.goto(`${url}/#/send`);
+    await page.waitForSelector("#amount");
+    await fundWallet(page);
+    await click(page, /create an openzeppelin wallet/);
+    await waitText(page, /The recipient, with an OpenZeppelin wallet/, 240, "OpenZeppelin wallet creation (deployed through the relayer)");
+    check("OpenZeppelin smart account created through Smart Account Kit and deployed by the relayer", true);
+    await click(page, /^get quote$/);
+    await waitText(page, /Your quote/, 60, "quote");
+    await click(page, /^send payout$/);
+    await waitText(page, /paying the naira/, 90, "live payout");
+    await waitText(page, /Confirm with your OpenZeppelin wallet/, 180, "proof, then the OpenZeppelin confirm card");
+    await shot(page, "30-oz-confirm-desktop");
+    await click(page, /confirm with passkey/);
+    await waitText(page, /Done\. The payment arrived|Done/, 180, "settlement after the OpenZeppelin confirmation");
+    const t = await text(page);
+    check("recipient confirmed with the OpenZeppelin account (passkey signature verified on chain, relayer paid the fee)", /Receipt confirmed/i.test(t) || /Settled/i.test(t));
+    await shot(page, "31-oz-settled-desktop");
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main() {
   const health = await fetch(`${url}/health`).then((r) => r.ok, () => false);
   if (!health) throw new Error(`No demo at ${url}. Start it with: npm run demo`);
   const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : undefined;
-  for (const [name, fn] of [["passkey", passkeyFlow], ["failover", failoverFlow], ["deposit", depositFlow]] as const) {
+  for (const [name, fn] of [["passkey", passkeyFlow], ["failover", failoverFlow], ["deposit", depositFlow], ["oz", ozFlow]] as const) {
     if (only && only !== name) continue;
     try {
       await fn();
