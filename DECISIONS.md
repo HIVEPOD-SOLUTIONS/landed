@@ -23,7 +23,7 @@ On 22 December 2026 I read the OpenAnchor repository (`ezekiel6262/openanchor`, 
 - SDK 17 models XDR unions as classes with a `type` field (not `switch()`), so the transaction allowlist reads `fn.type` and `Address.fromScAddress`.
 - SQLite is Node's built-in `node:sqlite` (Node 22), loaded via `createRequire` in `packages/shared/src/sqlite.ts` because Vite 5 does not recognise it as a built-in. It prints an `ExperimentalWarning`. No native build step.
 - HTTP framework: Hono.
-- OpenZeppelin Stellar Contracts was not used. Pause and the two-step admin transfer are about 30 lines each and avoid a dependency whose SDK 30 support I could not confirm. Revisit before mainnet.
+- OpenZeppelin Stellar Contracts: not used in version 1 and 2; used from version 3 for ownership and pausing. See "OpenZeppelin Stellar Contracts (version 3)" below.
 
 ## Contract
 
@@ -114,8 +114,23 @@ These four were first left out because they needed outside services. Each was th
 
 ## Still not done
 
-- **OpenZeppelin Stellar Contracts** for the Landed contract itself (pause, access control). Pause and the two-step admin transfer remain this project's own small code; I could not confirm SDK 30 support and kept the dependency out.
 - **A licensed payout partner who agrees to a test.** That is a business step, not code.
+
+## OpenZeppelin Stellar Contracts (version 3, 23 December 2026)
+
+The contract now uses OpenZeppelin's **Ownable** (two-step ownership) and **Pausable** (`stellar-access` and `stellar-contract-utils`) instead of this project's own admin-transfer and pause code.
+
+- **The catch, stated plainly: the dependency is pinned to an UNRELEASED commit.** No released version supports soroban-sdk 30: crates.io 0.8.0 and the tags v0.8.0 and v0.9.0-rc.1 all need soroban-sdk 28, and Landed needs 30 (stellar-cli 30, Protocol 30 muxed contract addresses). OpenZeppelin's main branch moved to SDK 30 on 14 December 2026 (commit `a3725b8`, "Bump soroban-sdk to 30.0.0"), so `Cargo.toml` pins that exact commit as a git dependency. OpenZeppelin's published audits cover releases, **not this commit**; I did not diff it against v0.8.0 line by line. Before any real money, move to the first release that supports SDK 30 and re-check this. It still resolves to one soroban-sdk (30.1.0).
+- **What changed for callers:**
+  - `pause(caller)` and `unpause(caller)` take the owner as an argument and refuse to pause twice or unpause when not paused (OpenZeppelin errors 1000/1001). `paused()` is OpenZeppelin's view; `is_paused()` is kept.
+  - `propose_admin` and `accept_admin` are replaced by `transfer_ownership(new_owner, live_until_ledger)` and `accept_ownership()`. An offer **expires** at `live_until_ledger`. `get_owner()` is new; `get_admin()` is kept and returns the owner.
+  - `renounce_ownership` is **disabled** (error 47). Renouncing would leave nobody able to upgrade, pause or withdraw fees, and would strand the upgrade timelock.
+  - New error codes 46 to 48. `NoPendingAdmin` (26) is no longer returned.
+- **Same behaviour as before:** pausing blocks only `create_payout`, `deposit` and `deposit_tbill`; failover, proofs, settlement, refunds, disputes and withdrawals still work while paused (proved on chain, see `docs/EVIDENCE.md`).
+- **Upgrading an existing deployment:** version 1 and 2 kept the admin under `DataKey::Admin`. After `execute_upgrade`, the contract still works with that legacy admin, and `migrate_to_openzeppelin()` (legacy admin signs, once) moves it into OpenZeppelin's owner storage. `npm run upgrade` and the demo's automatic upgrade run it for you. A pending legacy admin offer is dropped. The pause flag needs no move: the old `DataKey::Paused` and OpenZeppelin's `PausableStorageKey::Paused` encode to the same storage key, so a paused contract stays paused across the upgrade (a test pins this; I first got it wrong and a test caught it).
+- **Proven on testnet:** the saved deployment (`CBHI4MBZ…74Z4`) was upgraded in place from version 2 to 3 through the 60 s timelock, migrated, and then passed the `ownership` scenario: pause blocks a new payout (contract error #1) while the live payout still settles, a non-owner cannot pause (#48), renounce is refused (#47), ownership moves in two steps and back.
+- **Not used:** OpenZeppelin's `upgradeable` helper (this project's timelocked upgrade is stricter: announce, public delay, then execute), access-control roles (one admin and one arbiter are enough for the demo), and the other modules.
+- **Cost:** the contract grew from 59.9 KB to 65.5 KB of WASM (limit 128 KB).
 
 ## Timelocked upgrade (owner-requested change to the PRD)
 

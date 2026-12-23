@@ -25,6 +25,7 @@ What `npm run upgrade` does:
 3. waits for the timelock (60 seconds in the demo; set `UPGRADE_DELAY_S` before the *first* deploy, days for real money);
 4. calls `execute_upgrade`;
 5. checks that the new code can still read the rules, totals and attestor set, and prints the version.
+6. **From version 2 to 3 only:** runs `migrate_to_openzeppelin`, a one-time call the legacy admin signs, which moves the admin into OpenZeppelin's owner storage (see `DECISIONS.md`). Until it runs, the contract still accepts its legacy admin, so nothing is locked in between. The pause flag carries over by itself.
 
 Cancel an announced upgrade with `npm run upgrade -- --cancel`. Go back by upgrading to the old WASM hash (printed as "previous code").
 

@@ -16,6 +16,8 @@ mod types;
 #[cfg(test)]
 mod test;
 
+use stellar_access::ownable::{self as ownable, Ownable};
+use stellar_contract_utils::pausable::{self as pausable, Pausable};
 use soroban_sdk::{
     contract, contractclient, contractimpl, panic_with_error, token, xdr::ToXdr, Address, Bytes, BytesN, Env,
     Symbol, Vec,
@@ -27,7 +29,7 @@ const TTL_THRESHOLD: u32 = 100_000; // about 5.8 days of ledgers
 const TTL_EXTEND: u32 = 535_680; // about 31 days of ledgers (>= 30 days for active payouts)
 const BPS: i128 = 10_000;
 /// Contract code version (see `version()`).
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// What the T-bill oracle must provide: the price of one T-bill unit in the main
 /// token (7 decimals) and when it was last updated.
@@ -135,16 +137,24 @@ fn write_claimable_t(env: &Env, owner: &Address, v: i128) {
     }
 }
 
-fn require_admin(env: &Env) {
-    let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
-    admin.require_auth();
+/// The admin: OpenZeppelin's owner, or (only on a contract upgraded from version 1 or 2 that has
+/// not yet run `migrate_to_openzeppelin`) the legacy admin.
+fn admin_address(env: &Env) -> Address {
+    match ownable::get_owner(env) {
+        Some(owner) => owner,
+        None => env.storage().instance().get(&DataKey::Admin).unwrap(),
+    }
 }
 
+fn require_admin(env: &Env) {
+    admin_address(env).require_auth();
+}
+
+/// OpenZeppelin's pause flag. Versions 1 and 2 stored theirs as `DataKey::Paused`, which encodes
+/// to exactly the same storage key as OpenZeppelin's `PausableStorageKey::Paused`, so an upgraded
+/// contract's existing pause state is read as is. A test pins this down.
 fn is_paused(env: &Env) -> bool {
-    env.storage()
-        .instance()
-        .get(&DataKey::Paused)
-        .unwrap_or(false)
+    pausable::paused(env)
 }
 
 // ---------------------------------------------------------------------------
@@ -728,11 +738,10 @@ impl LandedContract {
         }
         store_attestors(&env, &attestor_keys, attestor_threshold);
         let s = env.storage().instance();
-        s.set(&DataKey::Admin, &admin);
+        ownable::set_owner(&env, &admin);
         s.set(&DataKey::Arbiter, &arbiter);
         s.set(&DataKey::Token, &token);
         s.set(&DataKey::Rules, &rules);
-        s.set(&DataKey::Paused, &false);
         s.set(
             &DataKey::Totals,
             &Totals {
@@ -886,39 +895,28 @@ impl LandedContract {
         extend_instance(&env);
     }
 
-    /// Pause blocks only `create_payout` and `deposit`.
-    pub fn pause(env: Env) {
-        require_admin(&env);
-        env.storage().instance().set(&DataKey::Paused, &true);
-        extend_instance(&env);
-    }
-
-    pub fn unpause(env: Env) {
-        require_admin(&env);
-        env.storage().instance().set(&DataKey::Paused, &false);
-        extend_instance(&env);
-    }
-
-    /// Two-step admin transfer.
-    pub fn propose_admin(env: Env, new_admin: Address) {
-        require_admin(&env);
-        env.storage()
-            .instance()
-            .set(&DataKey::PendingAdmin, &new_admin);
-        extend_instance(&env);
-    }
-
-    pub fn accept_admin(env: Env) -> Result<(), Error> {
-        let pending: Address = env
+    /// One-time step for a contract upgraded from version 1 or 2: moves the legacy admin into
+    /// OpenZeppelin's owner storage. Needs the legacy admin's signature. The pause flag needs no
+    /// move (same storage key). A pending legacy admin transfer is dropped; start a new one with
+    /// `transfer_ownership`.
+    pub fn migrate_to_openzeppelin(env: Env) -> Result<(), Error> {
+        let legacy: Address = env
             .storage()
             .instance()
-            .get(&DataKey::PendingAdmin)
-            .ok_or(Error::NoPendingAdmin)?;
-        pending.require_auth();
-        env.storage().instance().set(&DataKey::Admin, &pending);
-        env.storage().instance().remove(&DataKey::PendingAdmin);
+            .get(&DataKey::Admin)
+            .ok_or(Error::AlreadyMigrated)?;
+        legacy.require_auth();
+        ownable::set_owner(&env, &legacy);
+        let s = env.storage().instance();
+        s.remove(&DataKey::Admin);
+        s.remove(&DataKey::PendingAdmin);
         extend_instance(&env);
         Ok(())
+    }
+
+    /// The owner (admin). Kept so existing readers keep working; same as `get_owner`.
+    pub fn get_admin(env: Env) -> Address {
+        admin_address(&env)
     }
 
     /// Only the accumulated protocol fee bucket, never deposits or payouts.
@@ -1725,10 +1723,6 @@ impl LandedContract {
         is_paused(&env)
     }
 
-    pub fn get_admin(env: Env) -> Address {
-        env.storage().instance().get(&DataKey::Admin).unwrap()
-    }
-
     pub fn get_arbiter(env: Env) -> Address {
         env.storage().instance().get(&DataKey::Arbiter).unwrap()
     }
@@ -1742,5 +1736,47 @@ impl LandedContract {
             env.storage().instance().get(&DataKey::Attestors).unwrap(),
             env.storage().instance().get(&DataKey::AttestorThreshold).unwrap(),
         )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// OpenZeppelin Stellar Contracts: Ownable (two-step ownership) and Pausable.
+// These replace this contract's own admin transfer and pause flag from versions 1 and 2.
+// ---------------------------------------------------------------------------
+
+#[contractimpl(contracttrait)]
+impl Ownable for LandedContract {
+    /// Disabled. The owner is the only account that can upgrade, pause, set rules and withdraw
+    /// fees, so renouncing would make a deployment impossible to fix or upgrade, and it
+    /// would also strand the upgrade timelock. Transfer ownership instead.
+    fn renounce_ownership(e: &Env) {
+        panic_with_error!(e, Error::OwnershipCannotBeRenounced);
+    }
+}
+
+#[contractimpl]
+impl Pausable for LandedContract {
+    fn paused(e: &Env) -> bool {
+        is_paused(e)
+    }
+
+    /// Pause blocks only `create_payout`, `deposit` and `deposit_tbill`. Failover, settlement,
+    /// refunds and claims are never blocked.
+    fn pause(e: &Env, caller: Address) {
+        caller.require_auth();
+        if caller != admin_address(e) {
+            panic_with_error!(e, Error::NotOwner);
+        }
+        pausable::pause(e);
+        extend_instance(e);
+    }
+
+    fn unpause(e: &Env, caller: Address) {
+        caller.require_auth();
+        if caller != admin_address(e) {
+            panic_with_error!(e, Error::NotOwner);
+        }
+        pausable::unpause(e);
+        extend_instance(e);
     }
 }

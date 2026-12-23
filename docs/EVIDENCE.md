@@ -1,598 +1,636 @@
 # Testnet evidence
 
-Generated 2026-12-23T10:26:50.299Z by `npm run evidence`. Stellar **testnet** only. The bank and exchange rate are simulated.
+Generated 2026-12-23T21:47:41.634Z by `npm run evidence`. Stellar **testnet** only. The bank and exchange rate are simulated.
 
-- Landed contract: [`CD47GZ7Z4KOJSXSGCOPWGHYW75ZPSILDN2WKISY2RJM3PKHARRMX2RZQ`](https://stellar.expert/explorer/testnet/contract/CD47GZ7Z4KOJSXSGCOPWGHYW75ZPSILDN2WKISY2RJM3PKHARRMX2RZQ)
-- Token (self-issued): `tUSDC` contract [`CD2ZRDDYDOQ3MOXL2UDFODSVEXGZQ2FIDY2TU4GDPV4BQSO7IZBCD7CK`](https://stellar.expert/explorer/testnet/contract/CD2ZRDDYDOQ3MOXL2UDFODSVEXGZQ2FIDY2TU4GDPV4BQSO7IZBCD7CK), issuer `GDQPZ473FEJ6ETAFIV3E7B4MVQWZGV25HXWROEJ43JPBIUHKV34PKFEK`
-- Deploy transaction: [`2f92ad89c36c91b48d4f31bde052c818abd91f711e979c396399ba38dd473023`](https://stellar.expert/explorer/testnet/tx/2f92ad89c36c91b48d4f31bde052c818abd91f711e979c396399ba38dd473023)
-- Contract WASM hash: `5f37300718783b307b83c59837b1c71634aefa7962621022bc2ead857d4909aa`
+- Landed contract: [`CBHI4MBZ5VV2HDDUSC22ZJGOFIVWXOBKV4R3ZDJ3ME2YXV6LEJWG74Z4`](https://stellar.expert/explorer/testnet/contract/CBHI4MBZ5VV2HDDUSC22ZJGOFIVWXOBKV4R3ZDJ3ME2YXV6LEJWG74Z4)
+- Token (self-issued): `tUSDC` contract [`CAE2H4XWX4VZ3XMHKI4YB6WZJSPIBDD4XXDDC7PDLWNWVH6THDH7IYLU`](https://stellar.expert/explorer/testnet/contract/CAE2H4XWX4VZ3XMHKI4YB6WZJSPIBDD4XXDDC7PDLWNWVH6THDH7IYLU), issuer `GBLREQWQODK5OI5ZY3IUAHP6AO7KE272PFTNC47N5YHAWX3OHAAGWWJX`
+- Deploy transaction: [`a10b19c3e564bb989aa06e880e69609868bca49a4a9e78bf49c29f17086d8d7a`](https://stellar.expert/explorer/testnet/tx/a10b19c3e564bb989aa06e880e69609868bca49a4a9e78bf49c29f17086d8d7a)
+- Contract WASM hash: `11d89568ff6738286969c153f3418f13dd718d5c438746fa97d3239ebee91456`
 
 ## normal: passed
 
-Payout `22971344ecde521b88d54e7bd82eae15045406a123b3fa5f9e7c4410e98cd5ad`, final state **Settled**, 50s.
+Payout `c15ed2dd67130a284f6641300d4b14206a4e29881bcd1afab1f72465dc5e5086`, final state **Settled**, 47s.
 
-- payout 22971344ecde521b88d54e7bd82eae15045406a123b3fa5f9e7c4410e98cd5ad
+- payout c15ed2dd67130a284f6641300d4b14206a4e29881bcd1afab1f72465dc5e5086
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`423fc0b6fcc48e41…`](https://stellar.expert/explorer/testnet/tx/423fc0b6fcc48e41af45f174745cb169eacc7b8cc9410a47cfe0f792f2cc0c07) |
-| confirm_received (sender) | [`580cf005a3a92b54…`](https://stellar.expert/explorer/testnet/tx/580cf005a3a92b5411e09178f3f39272979d8ecb9952a2dd741bd6b59aea9ed7) |
-| proof | [`45fb37a099d90daf…`](https://stellar.expert/explorer/testnet/tx/45fb37a099d90dafbee2ba1aa95f1d9be04510a07998b43d640a0ef007c43a01) |
+| create_payout (sender) | [`8c70bf0af3d597d8…`](https://stellar.expert/explorer/testnet/tx/8c70bf0af3d597d878e31eb9699008103c696a079fb851ba60b6da0c8fc794e6) |
+| confirm_received (sender) | [`c8fb2da72a47c91e…`](https://stellar.expert/explorer/testnet/tx/c8fb2da72a47c91e94bf18e514587b8381be45a8680f19e4d4fedf1ffdd4000a) |
+| proof | [`951fa8a3eb6caec2…`](https://stellar.expert/explorer/testnet/tx/951fa8a3eb6caec26d90a6743937f8b8faa69975c08c2629b9f0349dc443a880) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 5000.00 | 4899.00 |
-| providerAWallet | 2000.00 | 2100.80 |
+| sender | 3476.50 | 3375.00 |
+| providerAWallet | 3825.90 | 3927.20 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 1700.00 | 1700.00 |
-| providerBDeposit | 300.00 | 300.00 |
-| providerATbillDeposit | 320.00 | 320.00 |
-| providerBTbillWallet | 0.00 | 0.00 |
-| senderTbillWallet | 0.00 | 0.00 |
+| providerBWallet | 2609.20 | 2609.20 |
+| providerBDeposit | 298.00 | 298.00 |
+| providerATbillDeposit | 297.1428569 | 297.1428569 |
+| providerBTbillWallet | 17.142858 | 17.142858 |
+| senderTbillWallet | 1.904762 | 1.904762 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 0.00 | 0.20 |
+| protocolFees | 5.40 | 5.60 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 300.00 | 300.20 |
+| contractHolds | 303.40 | 303.60 |
 
 ## failover: passed
 
-Payout `dc74b7bba7f574f5cf626a9f49c584131aa75170526ebe2162689e6297575cda`, final state **Settled**, 115s.
+Payout `28beca54350f02485f4ea2c4632167eb3ea99284be0ad7fa424da4a9ad8f6a53`, final state **Settled**, 123s.
 
-- payout dc74b7bba7f574f5cf626a9f49c584131aa75170526ebe2162689e6297575cda
+- payout 28beca54350f02485f4ea2c4632167eb3ea99284be0ad7fa424da4a9ad8f6a53
 - killed provider A right after the payout was created
 - A's late penalty was charged in mTBILL: "Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty."
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`37214fcb6688b561…`](https://stellar.expert/explorer/testnet/tx/37214fcb6688b56101bbfdf9035e3596675e1719f5d1f4e70c0e3a94ab325f9d) |
-| confirm_received (sender) | [`9264fb0692901474…`](https://stellar.expert/explorer/testnet/tx/9264fb0692901474c708269329a397bce33ffbcb6cb63df80a2b7a107e50e121) |
-| penalized | [`e23d21d9b547f47a…`](https://stellar.expert/explorer/testnet/tx/e23d21d9b547f47aa263932653b727923e2f32d0c1e912c352039c5ff97fb3fb) |
-| proof | [`d1049a02e6027c41…`](https://stellar.expert/explorer/testnet/tx/d1049a02e6027c415465c7021035a849bb3878cd5a49d84ea195f8eaac6f6a41) |
+| create_payout (sender) | [`fd6c309777bba5c7…`](https://stellar.expert/explorer/testnet/tx/fd6c309777bba5c7aa48fe03f91aa1e222638432ec057bb75f7777cc751f767d) |
+| confirm_received (sender) | [`e1e520a4933f2a68…`](https://stellar.expert/explorer/testnet/tx/e1e520a4933f2a685d0b4f6cfd0d497695e0881f4bf4f6ef0b6a430c31238c3e) |
+| penalized | [`7a5b0ba5c3900c78…`](https://stellar.expert/explorer/testnet/tx/7a5b0ba5c3900c78f91cfd7d92b2ea4b1bc905d87458955c3ca3e65e4b3e7290) |
+| proof | [`11aecdfdcf7b0852…`](https://stellar.expert/explorer/testnet/tx/11aecdfdcf7b0852c4b103fa496dadf6250f666588d8e33dad9dfb9eddb63b7e) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 4899.00 | 4798.00 |
-| providerAWallet | 2100.80 | 2100.80 |
+| sender | 3375.00 | 3273.50 |
+| providerAWallet | 3927.20 | 3927.20 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 1700.00 | 1800.80 |
-| providerBDeposit | 300.00 | 300.00 |
-| providerATbillDeposit | 320.00 | 318.095238 |
-| providerBTbillWallet | 0.00 | 1.904762 |
-| senderTbillWallet | 0.00 | 0.00 |
+| providerBWallet | 2609.20 | 2710.50 |
+| providerBDeposit | 298.00 | 298.00 |
+| providerATbillDeposit | 297.1428569 | 295.2380949 |
+| providerBTbillWallet | 17.142858 | 19.04762 |
+| senderTbillWallet | 1.904762 | 1.904762 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 0.20 | 0.40 |
+| protocolFees | 5.60 | 5.80 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 300.20 | 300.40 |
+| contractHolds | 303.60 | 303.80 |
 
 ## bothfail: passed
 
-Payout `13ae3ba4867fa9d8f9f417ccfc43a9aff5a2c3de6ed927dcb5a654d67c1d6742`, final state **Refunded**, 180s.
+Payout `432833fa54b18e58612094813607e2f75028006c49d46cc0a4dbff385e1fc93e`, final state **Refunded**, 182s.
 
-- payout 13ae3ba4867fa9d8f9f417ccfc43a9aff5a2c3de6ed927dcb5a654d67c1d6742
+- payout 432833fa54b18e58612094813607e2f75028006c49d46cc0a4dbff385e1fc93e
 - killed both providers
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`0f51251c709921e7…`](https://stellar.expert/explorer/testnet/tx/0f51251c709921e75875f0e85890d31a4af840ee9ddb9b8ebaf23a84b55597ee) |
-| penalized | [`b66d327f5768412c…`](https://stellar.expert/explorer/testnet/tx/b66d327f5768412c32e6b34294014740abe9ddad4115f0b297fde5ed7e9759c9) |
-| penalized | [`6e1def59e285e423…`](https://stellar.expert/explorer/testnet/tx/6e1def59e285e4238c904223391ff9cbf89461463c0735bc4bc1ec26e3bb076b) |
+| create_payout (sender) | [`1a75f5528599b353…`](https://stellar.expert/explorer/testnet/tx/1a75f5528599b3533db5b722f4c0c18b757cb45edc56e7a0bc81bb9089af89f5) |
+| penalized | [`167262d49933f8e9…`](https://stellar.expert/explorer/testnet/tx/167262d49933f8e95de4b5f31ac99e602fc793fc41c93c04a4fc818e73dba62f) |
+| penalized | [`5443eb015bdf3ac0…`](https://stellar.expert/explorer/testnet/tx/5443eb015bdf3ac079aa923c0880939fa24be4ab676d3fcae4b607602eaddcff) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 4798.00 | 4800.00 |
-| providerAWallet | 2100.80 | 2100.80 |
+| sender | 3273.50 | 3275.50 |
+| providerAWallet | 3927.20 | 3927.20 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 1800.80 | 1800.80 |
-| providerBDeposit | 300.00 | 298.00 |
-| providerATbillDeposit | 318.095238 | 316.190476 |
-| providerBTbillWallet | 1.904762 | 1.904762 |
-| senderTbillWallet | 0.00 | 1.904762 |
+| providerBWallet | 2710.50 | 2710.50 |
+| providerBDeposit | 298.00 | 296.00 |
+| providerATbillDeposit | 295.2380949 | 293.3333329 |
+| providerBTbillWallet | 19.04762 | 19.04762 |
+| senderTbillWallet | 1.904762 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 0.40 | 0.40 |
+| protocolFees | 5.80 | 5.80 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 300.40 | 298.40 |
+| contractHolds | 303.80 | 301.80 |
 
 ## baddest: passed
 
-Payout `dcafecc6e978307792fe9ececaa4f7edd32af0f8bf2acbfc8bd9bc525a5060ce`, final state **Refunded**, 39s.
+Payout `9657507d895f5459129c4ec1fdd0793074b9cc7d28453d53543472e7b4f5e227`, final state **Refunded**, 43s.
 
-- payout dcafecc6e978307792fe9ececaa4f7edd32af0f8bf2acbfc8bd9bc525a5060ce
+- payout 9657507d895f5459129c4ec1fdd0793074b9cc7d28453d53543472e7b4f5e227
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`f972e1257f57a1c2…`](https://stellar.expert/explorer/testnet/tx/f972e1257f57a1c240290b83f8bd5a30914a3488a33d4616745bdeef5973be90) |
-| refunded | [`d8f768cd57ef666f…`](https://stellar.expert/explorer/testnet/tx/d8f768cd57ef666f6a593e1e557ae939ff233f651c37d91a705e67afd3ba2e2b) |
+| create_payout (sender) | [`b88c1617bb650669…`](https://stellar.expert/explorer/testnet/tx/b88c1617bb6506698fe33d9739e234c88bb2f19e8f83c5cced02ec02f85b73e0) |
+| refunded | [`f3cd1865345ba267…`](https://stellar.expert/explorer/testnet/tx/f3cd1865345ba2678c5da09177527bfac1e5fbcad694b272391b9ad62efa8910) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 4800.00 | 4800.00 |
-| providerAWallet | 2100.80 | 2100.80 |
+| sender | 3275.50 | 3275.50 |
+| providerAWallet | 3927.20 | 3927.20 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 1800.80 | 1800.80 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 316.190476 | 316.190476 |
-| providerBTbillWallet | 1.904762 | 1.904762 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 2710.50 | 2710.50 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 293.3333329 | 293.3333329 |
+| providerBTbillWallet | 19.04762 | 19.04762 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 0.40 | 0.40 |
+| protocolFees | 5.80 | 5.80 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 298.40 | 298.40 |
+| contractHolds | 301.80 | 301.80 |
 
 ## dispute: passed
 
-Payout `fb758a17a7cbca25b062110b9b8cda31d49686cef1e4a03b4a1ad54aae199bd8`, final state **Refunded**, 50s.
+Payout `0827f22ab94a74ee88bf4d299a7b04df3409410db4c8cfc547678d90bf6a7b56`, final state **Refunded**, 53s.
 
-- payout fb758a17a7cbca25b062110b9b8cda31d49686cef1e4a03b4a1ad54aae199bd8
+- payout 0827f22ab94a74ee88bf4d299a7b04df3409410db4c8cfc547678d90bf6a7b56
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`70ef4c61205bbcb9…`](https://stellar.expert/explorer/testnet/tx/70ef4c61205bbcb9c98eddde5876f90e371853d99f83228f04b097451b7837de) |
-| open_dispute (sender) | [`a4c7f65d5007b08c…`](https://stellar.expert/explorer/testnet/tx/a4c7f65d5007b08cba17064a98861b1159d4ee04db253909de7d1d702af4ac7a) |
-| resolve_dispute: sender wins (arbiter) | [`c3fe3e3b0a302d3a…`](https://stellar.expert/explorer/testnet/tx/c3fe3e3b0a302d3af9a24f53a6ecfec79c8cdc197340ba5f0a18846ef57ddb87) |
-| proof | [`09f2949cfc02674f…`](https://stellar.expert/explorer/testnet/tx/09f2949cfc02674f3e85dcd33893580caf6d5122dc59b0f8c700036e7c76f649) |
+| create_payout (sender) | [`58cd678452fe8b34…`](https://stellar.expert/explorer/testnet/tx/58cd678452fe8b3490fba16a8220bfbf143e377803c83001d5073f04d3427c10) |
+| open_dispute (sender) | [`7117619bf92a56cf…`](https://stellar.expert/explorer/testnet/tx/7117619bf92a56cf2cd162f952bf4980a03018e67fca0f34439ddebc518459f3) |
+| resolve_dispute: sender wins (arbiter) | [`79e8f114bd0cee92…`](https://stellar.expert/explorer/testnet/tx/79e8f114bd0cee925f852e7cae3f96aead57c39a19bd71d839661b7cff59b8a7) |
+| proof | [`d6cc72e5ea04c9de…`](https://stellar.expert/explorer/testnet/tx/d6cc72e5ea04c9def0c046f90506530e6c4d933804fad36286f512160db87085) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 4800.00 | 4800.00 |
-| providerAWallet | 2100.80 | 2100.80 |
+| sender | 3275.50 | 3275.50 |
+| providerAWallet | 3927.20 | 3927.20 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 1800.80 | 1800.80 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 316.190476 | 297.1428569 |
-| providerBTbillWallet | 1.904762 | 1.904762 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 2710.50 | 2710.50 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 293.3333329 | 274.2857138 |
+| providerBTbillWallet | 19.04762 | 19.04762 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 0.40 | 0.40 |
+| protocolFees | 5.80 | 5.80 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 298.40 | 298.40 |
+| contractHolds | 301.80 | 301.80 |
 
 ## deposit: passed
 
-Payout `f9f576989f3b4046aeda6a0fa20a4bb80886bcd10e4565fa61dc0446695fabba`, final state **Settled**, 55s.
+Payout `50f6fbc0d24e6bd29beba9d3830e80c10a88d66740c5b3bacd9b4581208cc260`, final state **Settled**, 63s.
 
-- deposit address WD47GZ7Z4KOJSXSGCOPWGHYW75ZPSILDN2WKISY2RJM3PKHARRMX2TIOISP32JJAJIWOA
-- payout f9f576989f3b4046aeda6a0fa20a4bb80886bcd10e4565fa61dc0446695fabba
+- deposit address WBHI4MBZ5VV2HDDUSC22ZJGOFIVWXOBKV4R3ZDJ3ME2YXV6LEJWG6Z4XNNEYDUFX3HAMY
+- payout 50f6fbc0d24e6bd29beba9d3830e80c10a88d66740c5b3bacd9b4581208cc260
 
 | Step | Transaction |
 |---|---|
-| create_deposit_payout (sender) | [`0b241df851f7ae8f…`](https://stellar.expert/explorer/testnet/tx/0b241df851f7ae8f68f49531babe5e8bea680e195d49e5cf1acd6ce3dd047141) |
-| token transfer to the W... deposit address (sender wallet) | [`efd1c7c0f9ba4022…`](https://stellar.expert/explorer/testnet/tx/efd1c7c0f9ba40227a2362e496b8f5e945025824edcfd32b6f4be02122d0bdf2) |
-| confirm_received (sender) | [`105a7b79e9c513ce…`](https://stellar.expert/explorer/testnet/tx/105a7b79e9c513ce5d2ea8efa84226aa84bebb0b08257182aa6001e75aeb2431) |
-| funded | [`1119bb1687ba97c3…`](https://stellar.expert/explorer/testnet/tx/1119bb1687ba97c32fc374013b5e292d76291af1ed4d141bb417dd213fd10308) |
-| proof | [`e246c073b67eb19a…`](https://stellar.expert/explorer/testnet/tx/e246c073b67eb19a6ef37ab4073bddf00b63e7eb16c2aa3377487676a33692e7) |
+| create_deposit_payout (sender) | [`c7dbf78322f447b0…`](https://stellar.expert/explorer/testnet/tx/c7dbf78322f447b0242d4e301d2d6d15e8b9e0123dc6dd33af3b8ebbb196e8b3) |
+| token transfer to the W... deposit address (sender wallet) | [`7c82fbf71b0f5d72…`](https://stellar.expert/explorer/testnet/tx/7c82fbf71b0f5d72ad43030d7bfb1174a791e1a9d334704ed612ced9c2a0ad57) |
+| confirm_received (sender) | [`fc79ae98a507417c…`](https://stellar.expert/explorer/testnet/tx/fc79ae98a507417cbac756c2579bf3b41a500b0469d252d9bb29a863e774f101) |
+| funded | [`53d87b9f56a8a0a2…`](https://stellar.expert/explorer/testnet/tx/53d87b9f56a8a0a293ddf9c6aa7bf58d0faf59e6fb92b7cc06811b6c3a9795e2) |
+| proof | [`799683c14c77ea9d…`](https://stellar.expert/explorer/testnet/tx/799683c14c77ea9dd19529a3abdf4708a6f66dc3bec40e32223dfe34f3383310) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 4800.00 | 4699.00 |
-| providerAWallet | 2100.80 | 2201.60 |
+| sender | 3275.50 | 3174.00 |
+| providerAWallet | 3927.20 | 4028.50 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 1800.80 | 1800.80 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 297.1428569 | 297.1428569 |
-| providerBTbillWallet | 1.904762 | 1.904762 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 2710.50 | 2710.50 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 274.2857138 | 274.2857138 |
+| providerBTbillWallet | 19.04762 | 19.04762 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 0.40 | 0.60 |
+| protocolFees | 5.80 | 6.00 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 298.40 | 298.60 |
+| contractHolds | 301.80 | 302.00 |
 
 ## stray: passed
 
-Payout `4ad631ffd1b3db32f4fe744f554536e804f432753cfa381e9da2b3cce6b305e5`, final state **Settled**, 85s.
+Payout `194e73d3830d3a43d091507496b85ee3a8a482493fcc3e220537fe0043d79318`, final state **Settled**, 87s.
 
-- deposit address WD47GZ7Z4KOJSXSGCOPWGHYW75ZPSILDN2WKISY2RJM3PKHARRMX33SUYY5HZ6DHOZVWA
-- payout 4ad631ffd1b3db32f4fe744f554536e804f432753cfa381e9da2b3cce6b305e5
+- deposit address WBHI4MBZ5VV2HDDUSC22ZJGOFIVWXOBKV4R3ZDJ3ME2YXV6LEJWG6I3GIEGRTVKGT67CS
+- payout 194e73d3830d3a43d091507496b85ee3a8a482493fcc3e220537fe0043d79318
 - unaccounted tokens in the contract afterwards: 0.00
 
 | Step | Transaction |
 |---|---|
-| create_deposit_payout (sender) | [`9bb17d2cda2a19cf…`](https://stellar.expert/explorer/testnet/tx/9bb17d2cda2a19cf86ad68ab80e85ef8c6048247e2fe6b56c9b175010b4449df) |
-| WRONG-amount transfer to the deposit address (50 of 101) | [`9b867ac6f9c5850e…`](https://stellar.expert/explorer/testnet/tx/9b867ac6f9c5850e70cf56981b7949fddae6c31df480fda9a3bee93bfc5afa0d) |
-| refund_stray: 50.00 sent back | [`295d127587cbf622…`](https://stellar.expert/explorer/testnet/tx/295d127587cbf6223dfc2e305eb18edcdc2c1535833ce5e3c0014ea50fa99b85) |
-| exact transfer to the deposit address | [`6abdacaeddae24b7…`](https://stellar.expert/explorer/testnet/tx/6abdacaeddae24b758555930d2e45449c0f95bdea5149c4b9bb97bbb92c4ca78) |
-| confirm_received (sender) | [`2900a4a4ab9d537a…`](https://stellar.expert/explorer/testnet/tx/2900a4a4ab9d537a4626c7b881cd7976dd7a65bece02714c04c6ba67f5c8da28) |
-| funded | [`be46886b0c3a5c51…`](https://stellar.expert/explorer/testnet/tx/be46886b0c3a5c51fa5549736bd112197ceb5eb9d2728cccbc032364895ea1fd) |
-| proof | [`0004c3f2cfcbb250…`](https://stellar.expert/explorer/testnet/tx/0004c3f2cfcbb2504761a2f4869bd273b3dd95716228ed87399350c7e2b1f3fb) |
+| create_deposit_payout (sender) | [`6aae0782bde1b6b1…`](https://stellar.expert/explorer/testnet/tx/6aae0782bde1b6b123f0a754734e930dda5d1be062d6972587d4166d58c2abd0) |
+| WRONG-amount transfer to the deposit address (50 of 101) | [`bd7358d63ba5c94e…`](https://stellar.expert/explorer/testnet/tx/bd7358d63ba5c94eab60fe7dba60eb02ddaa74cd242eb49aa7c27347f7a7922b) |
+| refund_stray: 50.00 sent back | [`9f49048f79395f43…`](https://stellar.expert/explorer/testnet/tx/9f49048f79395f43a5a82653986a598e893bc1d55cfefebb55e897e37f01556f) |
+| exact transfer to the deposit address | [`3bb9bc1ce0cc5c72…`](https://stellar.expert/explorer/testnet/tx/3bb9bc1ce0cc5c7298c9700f27e15bc3ed9d551943f31e62be7f47a378bc5db3) |
+| confirm_received (sender) | [`74993427c31fe1d3…`](https://stellar.expert/explorer/testnet/tx/74993427c31fe1d35df29dd14180f63851d453660dddd5b93f6206264ce22e95) |
+| funded | [`5e435a87d73b23f3…`](https://stellar.expert/explorer/testnet/tx/5e435a87d73b23f332e82723841d4e8186931717bdc0a1031f8eba7840ba8b29) |
+| proof | [`8fa3e29971cef3db…`](https://stellar.expert/explorer/testnet/tx/8fa3e29971cef3db37ec7a3f168395d67aef4a5084addecf4ee3d3dda5b45154) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 4699.00 | 4598.00 |
-| providerAWallet | 2201.60 | 2302.40 |
+| sender | 3174.00 | 3072.50 |
+| providerAWallet | 4028.50 | 4129.80 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 1800.80 | 1800.80 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 297.1428569 | 297.1428569 |
-| providerBTbillWallet | 1.904762 | 1.904762 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 2710.50 | 2710.50 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 274.2857138 | 274.2857138 |
+| providerBTbillWallet | 19.04762 | 19.04762 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 0.60 | 0.80 |
+| protocolFees | 6.00 | 6.20 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 298.60 | 298.80 |
+| contractHolds | 302.00 | 302.20 |
 
 ## rejected: passed
 
-Payout `a5630d511868c661f1e398100653457b683f4f84a0f2f6ce7347498ea56653e8`, final state **Settled**, 49s.
+Payout `88cf54c4c59293c2c021719c55edf1a51c3a5e27e11c60cc9882d8b7424b26ea`, final state **Settled**, 55s.
 
-- payout a5630d511868c661f1e398100653457b683f4f84a0f2f6ce7347498ea56653e8
+- payout 88cf54c4c59293c2c021719c55edf1a51c3a5e27e11c60cc9882d8b7424b26ea
 - the dispute bond was forfeited to the provider
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`9e6a38835b38ab8f…`](https://stellar.expert/explorer/testnet/tx/9e6a38835b38ab8f4c871a6c3d0b3ce9216f939942c042e2f50933a4ecac70a4) |
-| open_dispute + bond (sender) | [`5658537f28e34888…`](https://stellar.expert/explorer/testnet/tx/5658537f28e348881f7eff3faf393739114aaa0e85719320dde115ed1716e743) |
-| resolve_dispute: provider wins, bond forfeited (arbiter) | [`ecaf3885520393be…`](https://stellar.expert/explorer/testnet/tx/ecaf3885520393beb7bb88f0b18a224c4da79de54edcf06ddedb3ce0e042cbb8) |
-| proof | [`240e247963bd6c3a…`](https://stellar.expert/explorer/testnet/tx/240e247963bd6c3a9688f2f3a75cdb8f46c6fdbdc4cc7de68c6ce5afa56a729c) |
+| create_payout (sender) | [`84120b5c3d9eb93a…`](https://stellar.expert/explorer/testnet/tx/84120b5c3d9eb93ad8ef87b1f5b2b1df61329366fedd228c7376d9d238691952) |
+| open_dispute + bond (sender) | [`294bfdee24a3c05e…`](https://stellar.expert/explorer/testnet/tx/294bfdee24a3c05ea72392d867405d4a105c1d8c19eb2ba2fc5b93d284efe016) |
+| resolve_dispute: provider wins, bond forfeited (arbiter) | [`7bdd1da234f4c993…`](https://stellar.expert/explorer/testnet/tx/7bdd1da234f4c993eedc0fc588793b96e144be1f8e3cd6466d0cf1941219928f) |
+| proof | [`8555efeaf4417512…`](https://stellar.expert/explorer/testnet/tx/8555efeaf44175120bc3c60019228f93fc82ea1f4b99e9c2daed34d8319dc629) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 4598.00 | 4492.00 |
-| providerAWallet | 2302.40 | 2408.20 |
+| sender | 3072.50 | 2966.00 |
+| providerAWallet | 4129.80 | 4236.10 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 1800.80 | 1800.80 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 297.1428569 | 297.1428569 |
-| providerBTbillWallet | 1.904762 | 1.904762 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 2710.50 | 2710.50 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 274.2857138 | 274.2857138 |
+| providerBTbillWallet | 19.04762 | 19.04762 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 0.80 | 1.00 |
+| protocolFees | 6.20 | 6.40 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 298.80 | 299.00 |
+| contractHolds | 302.20 | 302.40 |
 
 ## quorum: passed
 
-Payout `3ef14137b98729c975d30af05a31d48912bc12b3b27bfde8b08a12efa3a55265`, final state **Settled**, 41s.
+Payout `2a857bd9f7259b507fc8574c3947e8ca5a4fa984fd5369c8126eef2cfe4d20cb`, final state **Settled**, 53s.
 
-- payout 3ef14137b98729c975d30af05a31d48912bc12b3b27bfde8b08a12efa3a55265
+- payout 2a857bd9f7259b507fc8574c3947e8ca5a4fa984fd5369c8126eef2cfe4d20cb
 - attestor-1 stopped (2 of 3 left, 2 needed)
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`f0afd66e5c5e7072…`](https://stellar.expert/explorer/testnet/tx/f0afd66e5c5e7072b6d11aa69df82b2348a6d2d9e2271a36be6d3b8f1f0da827) |
-| confirm_received (sender) | [`c333a055c895726b…`](https://stellar.expert/explorer/testnet/tx/c333a055c895726b95d286b673eea64be0a15828287f57f7ce5a585764b128d3) |
-| proof | [`8e6cfbe1b4d56e10…`](https://stellar.expert/explorer/testnet/tx/8e6cfbe1b4d56e109a71b1afac983d8f41b6a3e910d08427e3d46a1ad5543ece) |
+| create_payout (sender) | [`ffd449dae1183fd3…`](https://stellar.expert/explorer/testnet/tx/ffd449dae1183fd338b699abe78730b1ccce60c9c8ab90a169531e3455a29b3d) |
+| confirm_received (sender) | [`5f61bf464b78c992…`](https://stellar.expert/explorer/testnet/tx/5f61bf464b78c99268e3db977db04e65a44e5f5491f65d5b993b97a94e625f7e) |
+| proof | [`c08e4f7e094d1ffc…`](https://stellar.expert/explorer/testnet/tx/c08e4f7e094d1ffc76f6d9a3427b8d42d3803b2bcfcf53b174e0d849359a3600) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 4492.00 | 4391.00 |
-| providerAWallet | 2408.20 | 2509.00 |
+| sender | 2966.00 | 2864.50 |
+| providerAWallet | 4236.10 | 4337.40 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 1800.80 | 1800.80 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 297.1428569 | 297.1428569 |
-| providerBTbillWallet | 1.904762 | 1.904762 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 2710.50 | 2710.50 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 274.2857138 | 274.2857138 |
+| providerBTbillWallet | 19.04762 | 19.04762 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 1.00 | 1.20 |
+| protocolFees | 6.40 | 6.60 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 299.00 | 299.20 |
+| contractHolds | 302.40 | 302.60 |
 
 ## passkey: passed
 
-Payout `302df86a854faec2d7bf65b5f165c6353bd091a4fefbf92822939f35ef24ce83`, final state **Settled**, 54s.
+Payout `99acf8288ba909bea16e640440ee879b241b3224f9ea61737f5b7ac40ad61a4f`, final state **Settled**, 70s.
 
-- passkey smart account CAPAJCZBLESVRY233KEMWPQKONDCSH3L2N2HGJGT4OMXPQD2AJA2QFAW (public key 0498c50b228ebc82…)
-- payout 302df86a854faec2d7bf65b5f165c6353bd091a4fefbf92822939f35ef24ce83
-- fee paid by the sponsor account GBHNO5BYBZ277ASO34GHTWBEW5W3OOB4WJ6YXWA35KPC2UVD4ZUU4NIE
+- passkey smart account CB56PFCPNNRODHZ3E4TSRD4BCIMYNDBXRVBUGIIDK5A6EH6PW7WLOA5P (public key 04fccb918319d1ec…)
+- payout 99acf8288ba909bea16e640440ee879b241b3224f9ea61737f5b7ac40ad61a4f
+- fee paid by the sponsor account GDBFLHZCXYNIMJOQQCHPJBJZESIWGJNJNRI5WHI7XZSRFUNHGVGANYTU
 - replay with a different expiry: refused
 
 | Step | Transaction |
 |---|---|
-| passkey smart account deployed (sponsor pays) | [`CAPAJCZBLESVRY23…`](https://stellar.expert/explorer/testnet/contract/CAPAJCZBLESVRY233KEMWPQKONDCSH3L2N2HGJGT4OMXPQD2AJA2QFAW) |
-| create_payout (sender) | [`053565af0d1d6cf0…`](https://stellar.expert/explorer/testnet/tx/053565af0d1d6cf01a24c1ecfa70d88ecd48dcdcd9b3bd65e0ddbe3b669de344) |
-| confirm_received by the passkey account (fee paid by sponsor) | [`c917b1a28d277586…`](https://stellar.expert/explorer/testnet/tx/c917b1a28d277586f4418558986a1877ad412bed099fdcad779e334916b9b717) |
-| proof | [`c00f79059c8e884d…`](https://stellar.expert/explorer/testnet/tx/c00f79059c8e884df30928658447273eef41dc4ec44768ccf702ecab032879da) |
+| passkey smart account deployed (sponsor pays) | [`CB56PFCPNNRODHZ3…`](https://stellar.expert/explorer/testnet/contract/CB56PFCPNNRODHZ3E4TSRD4BCIMYNDBXRVBUGIIDK5A6EH6PW7WLOA5P) |
+| create_payout (sender) | [`fc597b901210b782…`](https://stellar.expert/explorer/testnet/tx/fc597b901210b7820f85ccfe877d16a54c1b0d57353100a9e351411eab320abc) |
+| confirm_received by the passkey account (fee paid by sponsor) | [`3c101cbe49e0e0aa…`](https://stellar.expert/explorer/testnet/tx/3c101cbe49e0e0aa74907d440c29a3bbe786534dd90e7d087d1faa8f5ab8c0b9) |
+| proof | [`f64161488b2b139f…`](https://stellar.expert/explorer/testnet/tx/f64161488b2b139f01fda2a3cb383a4b00953d900bfa31d5b5e43830bfaefbc9) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 4391.00 | 4290.00 |
-| providerAWallet | 2509.00 | 2609.80 |
+| sender | 2864.50 | 2763.00 |
+| providerAWallet | 4337.40 | 4438.70 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 1800.80 | 1800.80 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 297.1428569 | 297.1428569 |
-| providerBTbillWallet | 1.904762 | 1.904762 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 2710.50 | 2710.50 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 274.2857138 | 274.2857138 |
+| providerBTbillWallet | 19.04762 | 19.04762 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 1.20 | 1.40 |
+| protocolFees | 6.60 | 6.80 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 299.20 | 299.40 |
+| contractHolds | 302.60 | 302.80 |
+
+## ownership: passed
+
+Payout `83123f34c56fa5168de13b70df5726079ec7a216b33dcc898c867ca464292152`, final state **Settled**, 118s.
+
+- payout 83123f34c56fa5168de13b70df5726079ec7a216b33dcc898c867ca464292152
+- a new payout while paused: refused as expected (quote failed after 4 tries: POST /v1/payouts -> 502 HostError: Error(Contract, #1))
+- pause by a non-owner: refused as expected (pause: HostError: Error(Contract, #48))
+- renounce_ownership: refused as expected (renounce_ownership: HostError: Error(Contract, #47))
+- pause by the OLD owner: refused as expected (pause: HostError: Error(Contract, #48))
+- contract version 3, owner GDDGTXF32DVJSZY4PXKDJQMXBXIKQQR7PASW7RI466ESUWHC2RHECJNS
+
+| Step | Transaction |
+|---|---|
+| create_payout (sender) | [`05285ca96e0163a5…`](https://stellar.expert/explorer/testnet/tx/05285ca96e0163a5063166e6ba10bbb52335a13831e716f1caf251625288f912) |
+| pause (owner) | [`8c1e7c9191778256…`](https://stellar.expert/explorer/testnet/tx/8c1e7c91917782569dd210f5ca02d98a2fed23ca9a97e87a6fae62cd9df335a6) |
+| confirm_received while PAUSED (settlement is never blocked) | [`c4bfc7af970fccaf…`](https://stellar.expert/explorer/testnet/tx/c4bfc7af970fccaf58b060b0f748c80bed08c7289f54d88c75b4f376cfc94f9d) |
+| unpause (owner) | [`076f50f99cfac15d…`](https://stellar.expert/explorer/testnet/tx/076f50f99cfac15dbdea9af890c75d143ed25b25218998fe2ada4c2c4678f519) |
+| transfer_ownership (offer; nothing changes yet) | [`d80dedee6d213fee…`](https://stellar.expert/explorer/testnet/tx/d80dedee6d213fee4859dd266567845eed439fc121dd1fe657546f3a2da8f729) |
+| accept_ownership (new owner) | [`cf27ef34304dd8b0…`](https://stellar.expert/explorer/testnet/tx/cf27ef34304dd8b002339d103f31b50f4dfd9633b890c7f146eb4bfafb575697) |
+| transfer_ownership back (new owner offers) | [`6d80ce7e652c51e9…`](https://stellar.expert/explorer/testnet/tx/6d80ce7e652c51e9080689739a59b828ce8725574f04057005ba91177e720956) |
+| accept_ownership (original owner) | [`a168dbbc67ffd9b7…`](https://stellar.expert/explorer/testnet/tx/a168dbbc67ffd9b7b103e9b35147714af5adfe2a9e6649618b82eaa99cce4038) |
+| proof | [`f0eaa871d15f89de…`](https://stellar.expert/explorer/testnet/tx/f0eaa871d15f89dece487bfa9533c0d8a08a98e504976fb1d2085d7dd80ca359) |
+
+| Balance (tUSDC) | Before | After |
+|---|---:|---:|
+| sender | 2763.00 | 2661.50 |
+| providerAWallet | 4438.70 | 4540.00 |
+| providerADeposit | 0.00 | 0.00 |
+| providerBWallet | 2710.50 | 2710.50 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 274.2857138 | 274.2857138 |
+| providerBTbillWallet | 19.04762 | 19.04762 |
+| senderTbillWallet | 3.809524 | 3.809524 |
+| bondsHeld | 0.00 | 0.00 |
+| protocolFees | 6.80 | 7.00 |
+| insurance | 0.00 | 0.00 |
+| contractHolds | 302.80 | 303.00 |
 
 ## failover-repeat-1: passed
 
-Payout `62829097b6cd34f91fafe6ae77eaefe2d3868bc130935463d1809fc0a0f90a2b`, final state **Settled**, 124s.
+Payout `525163f95460ac29a9c3be4e36704baf958c5497fc604da3c9579ecc3cb280a4`, final state **Settled**, 124s.
 
-- payout 62829097b6cd34f91fafe6ae77eaefe2d3868bc130935463d1809fc0a0f90a2b
+- payout 525163f95460ac29a9c3be4e36704baf958c5497fc604da3c9579ecc3cb280a4
 - killed provider A right after the payout was created
 - A's late penalty was charged in mTBILL: "Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty."
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`aeee493996d261e1…`](https://stellar.expert/explorer/testnet/tx/aeee493996d261e12e7dffb0918bf79c2a3f61b28014d7137c5d8601f11602b0) |
-| confirm_received (sender) | [`622ecec921d4ee8d…`](https://stellar.expert/explorer/testnet/tx/622ecec921d4ee8dc4c3f519a60946b7ba81bd4b75f9876f2fbb0893ff41c1bc) |
-| penalized | [`c70f384cafc467fb…`](https://stellar.expert/explorer/testnet/tx/c70f384cafc467fbc0970d6e6dab9deda4366905ba4ced17913ddcbb11525366) |
-| proof | [`16cafc8331e50a2a…`](https://stellar.expert/explorer/testnet/tx/16cafc8331e50a2a20d4ac75094825a3823fc63fc8bbb47f6e23341c6bad819c) |
+| create_payout (sender) | [`77b48ce0736e9c18…`](https://stellar.expert/explorer/testnet/tx/77b48ce0736e9c18b9826f0afb6a1b598d23184b28c148f4a47b770a77eb9aa0) |
+| confirm_received (sender) | [`ae17c7ed862abc11…`](https://stellar.expert/explorer/testnet/tx/ae17c7ed862abc11cedcd1c3281477bc104f7f5cf0214f955c36f43e31c92a40) |
+| penalized | [`1987be0c1733f0e7…`](https://stellar.expert/explorer/testnet/tx/1987be0c1733f0e7ec761e818e43720f5f358ce5e7b14e7bfc36a8f333abbf95) |
+| proof | [`f0459da2ecbb1d00…`](https://stellar.expert/explorer/testnet/tx/f0459da2ecbb1d00a2010a767538b62c576ccbfa3c99efc06b00fe314ccb836f) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 4290.00 | 4189.00 |
-| providerAWallet | 2609.80 | 2609.80 |
+| sender | 2661.50 | 2560.00 |
+| providerAWallet | 4540.00 | 4540.00 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 1800.80 | 1901.60 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 297.1428569 | 295.2380949 |
-| providerBTbillWallet | 1.904762 | 3.809524 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 2710.50 | 2811.80 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 274.2857138 | 272.3809518 |
+| providerBTbillWallet | 19.04762 | 20.952382 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 1.40 | 1.60 |
+| protocolFees | 7.00 | 7.20 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 299.40 | 299.60 |
+| contractHolds | 303.00 | 303.20 |
 
 ## failover-repeat-2: passed
 
-Payout `3e8030ee127ed34e7ff983f0fd0a8734498c3601ffc43640749d7b7478a5359b`, final state **Settled**, 120s.
+Payout `2c102c46f9318d0b4cff0b9274777dc32a4dcca7ea4322def79712eb60277613`, final state **Settled**, 122s.
 
-- payout 3e8030ee127ed34e7ff983f0fd0a8734498c3601ffc43640749d7b7478a5359b
+- payout 2c102c46f9318d0b4cff0b9274777dc32a4dcca7ea4322def79712eb60277613
 - killed provider A right after the payout was created
 - A's late penalty was charged in mTBILL: "Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty."
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`e1dbbda6c8ea9866…`](https://stellar.expert/explorer/testnet/tx/e1dbbda6c8ea9866c3de5b14dcde8b1a8ba05d9cc23927b0625b36702c445e79) |
-| confirm_received (sender) | [`f2d8a76696791e4d…`](https://stellar.expert/explorer/testnet/tx/f2d8a76696791e4dc03b48fc52a485201e436fa398424d15a804d02eb292d012) |
-| penalized | [`7a00f92cefe96590…`](https://stellar.expert/explorer/testnet/tx/7a00f92cefe96590782f58096f6d620069541f35770a4714e1e85845e199b212) |
-| proof | [`bdbf026ba04b8e2c…`](https://stellar.expert/explorer/testnet/tx/bdbf026ba04b8e2cdec14d83eed83b46622d1aee78cae8f886fc69b92a69b6c2) |
+| create_payout (sender) | [`1cefbeabe1910a21…`](https://stellar.expert/explorer/testnet/tx/1cefbeabe1910a2194c6683ab5a259f6a3490919908fa1ad9ec82962fbd370ff) |
+| confirm_received (sender) | [`57bea57a118e32a5…`](https://stellar.expert/explorer/testnet/tx/57bea57a118e32a56766e88cbb0120b303258aea84b54e43ea572e7abcf41cbc) |
+| penalized | [`3188e4f9a1c9b410…`](https://stellar.expert/explorer/testnet/tx/3188e4f9a1c9b4102dbe262d2f3299e20d6027be4a435c30eab26de3d49ef745) |
+| proof | [`5094f1fda5ef572f…`](https://stellar.expert/explorer/testnet/tx/5094f1fda5ef572fc6d032cc3e4ee0df844d60628c23763e3d9d25196806a75c) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 4189.00 | 4088.00 |
-| providerAWallet | 2609.80 | 2609.80 |
+| sender | 2560.00 | 2458.50 |
+| providerAWallet | 4540.00 | 4540.00 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 1901.60 | 2002.40 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 295.2380949 | 293.3333329 |
-| providerBTbillWallet | 3.809524 | 5.714286 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 2811.80 | 2913.10 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 272.3809518 | 270.4761898 |
+| providerBTbillWallet | 20.952382 | 22.857144 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 1.60 | 1.80 |
+| protocolFees | 7.20 | 7.40 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 299.60 | 299.80 |
+| contractHolds | 303.20 | 303.40 |
 
 ## failover-repeat-3: passed
 
-Payout `ca61d22a2ba98b17abba5ab11ae1dc22d2d76345e1c1ee9bb448b0143ed264eb`, final state **Settled**, 123s.
+Payout `35a700fc711c74511b311d320b02e2343f8f01385d1720ff7b45504695319149`, final state **Settled**, 119s.
 
-- payout ca61d22a2ba98b17abba5ab11ae1dc22d2d76345e1c1ee9bb448b0143ed264eb
+- payout 35a700fc711c74511b311d320b02e2343f8f01385d1720ff7b45504695319149
 - killed provider A right after the payout was created
 - A's late penalty was charged in mTBILL: "Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty."
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`7b757cb62b404380…`](https://stellar.expert/explorer/testnet/tx/7b757cb62b4043806678d1b3d21977219cec2d047b66e0f7773252f59d8c59a6) |
-| confirm_received (sender) | [`838c0a3da92cf135…`](https://stellar.expert/explorer/testnet/tx/838c0a3da92cf1354fb7ed2da3062e1f4464aac5d40bb83ae589f0f29556aeb5) |
-| penalized | [`460aeff66d93e618…`](https://stellar.expert/explorer/testnet/tx/460aeff66d93e61846f3bfc10ab7cb9db09c73c60bed0a4712f221763c3de420) |
-| proof | [`b21eaed75721be4a…`](https://stellar.expert/explorer/testnet/tx/b21eaed75721be4a7b4f1260cb32d8ac4ebd5eacf8a01429b690ab39899c76c9) |
+| create_payout (sender) | [`d95cd5d6f94af855…`](https://stellar.expert/explorer/testnet/tx/d95cd5d6f94af8557507114799216e74c4753950609041f19df542b5427ca80b) |
+| confirm_received (sender) | [`dc9ea4e6e05bc45c…`](https://stellar.expert/explorer/testnet/tx/dc9ea4e6e05bc45c514ea96f9532e26a20d22063ea4d6f899aa70221257895a8) |
+| penalized | [`f9f912a7f625d859…`](https://stellar.expert/explorer/testnet/tx/f9f912a7f625d85999a54d1e2ec96695f279f89398d073e41ef88e8ab26cd9ea) |
+| proof | [`e4074e6b9c4ad6ed…`](https://stellar.expert/explorer/testnet/tx/e4074e6b9c4ad6ed9e8e65bd244ac4a2eb6ed8cf48c678975aa52c8436866aac) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 4088.00 | 3987.00 |
-| providerAWallet | 2609.80 | 2609.80 |
+| sender | 2458.50 | 2357.00 |
+| providerAWallet | 4540.00 | 4540.00 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 2002.40 | 2103.20 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 293.3333329 | 291.4285709 |
-| providerBTbillWallet | 5.714286 | 7.619048 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 2913.10 | 3014.40 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 270.4761898 | 268.5714278 |
+| providerBTbillWallet | 22.857144 | 24.761906 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 1.80 | 2.00 |
+| protocolFees | 7.40 | 7.60 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 299.80 | 300.00 |
+| contractHolds | 303.40 | 303.60 |
 
 ## failover-repeat-4: passed
 
-Payout `61a17bc1c65401ca023b3040b41c0b034fa35c9166b068440c3b3ea025bb081e`, final state **Settled**, 111s.
+Payout `189c966c01ef684e0aa6b36eefdf127371287bdc1ec92fb8ed1b984dd0eba922`, final state **Settled**, 124s.
 
-- payout 61a17bc1c65401ca023b3040b41c0b034fa35c9166b068440c3b3ea025bb081e
+- payout 189c966c01ef684e0aa6b36eefdf127371287bdc1ec92fb8ed1b984dd0eba922
 - killed provider A right after the payout was created
 - A's late penalty was charged in mTBILL: "Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty."
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`295cd91e0aebd279…`](https://stellar.expert/explorer/testnet/tx/295cd91e0aebd2790c1ca4c4b4f2f49d92588a9b343716c1ba75815b103c6dc4) |
-| confirm_received (sender) | [`3c48bbec9e1cece0…`](https://stellar.expert/explorer/testnet/tx/3c48bbec9e1cece05dfdbe83d49cc714b689d6c717772787b8e79edb2d7db81a) |
-| penalized | [`eef2d2b3b3b608eb…`](https://stellar.expert/explorer/testnet/tx/eef2d2b3b3b608ebf8aedc122e29ad5ef15452192fa25c8a8f99872e44c26181) |
-| proof | [`5d63930076dd947e…`](https://stellar.expert/explorer/testnet/tx/5d63930076dd947e8fc66e60c84ac30e7a456a19983b21504431849216d70431) |
+| create_payout (sender) | [`76fc041d9bd4688a…`](https://stellar.expert/explorer/testnet/tx/76fc041d9bd4688a48d3b737275694412da5ddc7631fd85336a532672ca6f672) |
+| confirm_received (sender) | [`c83eb7f5ebaa1f35…`](https://stellar.expert/explorer/testnet/tx/c83eb7f5ebaa1f35856a0af8d1bb1366fdfbc1e6cfdbfef5af072db050c4fe3b) |
+| penalized | [`2bcf04355633f337…`](https://stellar.expert/explorer/testnet/tx/2bcf04355633f337eafd8fddfc1bf2e59a69c1357c0cf67cb093dd02d6c914ae) |
+| proof | [`2bb081fc5dac42fb…`](https://stellar.expert/explorer/testnet/tx/2bb081fc5dac42fb04c4999943178a6a4b857daaabf3782fe63b546fd8019876) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 3987.00 | 3886.00 |
-| providerAWallet | 2609.80 | 2609.80 |
+| sender | 2357.00 | 2255.50 |
+| providerAWallet | 4540.00 | 4540.00 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 2103.20 | 2204.00 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 291.4285709 | 289.5238089 |
-| providerBTbillWallet | 7.619048 | 9.52381 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 3014.40 | 3115.70 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 268.5714278 | 266.6666658 |
+| providerBTbillWallet | 24.761906 | 26.666668 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 2.00 | 2.20 |
+| protocolFees | 7.60 | 7.80 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 300.00 | 300.20 |
+| contractHolds | 303.60 | 303.80 |
 
 ## failover-repeat-5: passed
 
-Payout `f4652906cd4e94cc63a7601b5583e72891396b62a658f380d0a71e010768cd63`, final state **Settled**, 116s.
+Payout `396d4a75162cc3c752ba706db1655cb1aad8640eca6471697cc25047c47e884d`, final state **Settled**, 118s.
 
-- payout f4652906cd4e94cc63a7601b5583e72891396b62a658f380d0a71e010768cd63
+- payout 396d4a75162cc3c752ba706db1655cb1aad8640eca6471697cc25047c47e884d
 - killed provider A right after the payout was created
 - A's late penalty was charged in mTBILL: "Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty."
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`6cb7e5a0f48f2617…`](https://stellar.expert/explorer/testnet/tx/6cb7e5a0f48f2617b965443350cbf50b0cd00ce22da98f1cd0af2f9937ce7b1e) |
-| confirm_received (sender) | [`359d06f58e9509f1…`](https://stellar.expert/explorer/testnet/tx/359d06f58e9509f16467de0f57aef7e7bbc8bb503ae0cafbc5963e3eadc86a4f) |
-| penalized | [`36764735e4ababfd…`](https://stellar.expert/explorer/testnet/tx/36764735e4ababfdc05cbcd01cda35c638a9df77d52350a0bbe000043e273e44) |
-| proof | [`b40988f0b56fa2c5…`](https://stellar.expert/explorer/testnet/tx/b40988f0b56fa2c5220a98c2f6097ae72ae8ea3a78044a584d4f661f6d3cb061) |
+| create_payout (sender) | [`edbc9b672e912f7a…`](https://stellar.expert/explorer/testnet/tx/edbc9b672e912f7ac34b94c9972dbabf4c1ee5c9d05cb937132126d3b8e7b1fb) |
+| confirm_received (sender) | [`653e8701a72f0445…`](https://stellar.expert/explorer/testnet/tx/653e8701a72f04459b429dfd167723f325de9ef0bc78cbc6616d7c1acc2f22ef) |
+| penalized | [`9acc1bd8c5223fe8…`](https://stellar.expert/explorer/testnet/tx/9acc1bd8c5223fe8b93a7a82d945e1320b68add1bb1c42b9932a871952d3ce69) |
+| proof | [`66db89a973092d69…`](https://stellar.expert/explorer/testnet/tx/66db89a973092d69f842443eebc9e5f525568ea510c75a74995988a93a12b1b2) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 3886.00 | 3785.00 |
-| providerAWallet | 2609.80 | 2609.80 |
+| sender | 2255.50 | 2154.00 |
+| providerAWallet | 4540.00 | 4540.00 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 2204.00 | 2304.80 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 289.5238089 | 287.6190469 |
-| providerBTbillWallet | 9.52381 | 11.428572 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 3115.70 | 3217.00 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 266.6666658 | 264.7619038 |
+| providerBTbillWallet | 26.666668 | 28.57143 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 2.20 | 2.40 |
+| protocolFees | 7.80 | 8.00 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 300.20 | 300.40 |
+| contractHolds | 303.80 | 304.00 |
 
 ## failover-repeat-6: passed
 
-Payout `c7006d2599eee005b4dcb6567c28038760455e066ba67e4044ac8143b4099bd4`, final state **Settled**, 125s.
+Payout `6d1fde7793aa0f6c00052468455c8c19bf839b22c3997e7dd86f87bb6c3a25a0`, final state **Settled**, 118s.
 
-- payout c7006d2599eee005b4dcb6567c28038760455e066ba67e4044ac8143b4099bd4
+- payout 6d1fde7793aa0f6c00052468455c8c19bf839b22c3997e7dd86f87bb6c3a25a0
 - killed provider A right after the payout was created
 - A's late penalty was charged in mTBILL: "Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty."
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`4fa6e7eda9486362…`](https://stellar.expert/explorer/testnet/tx/4fa6e7eda9486362e758dbbb6de80668d895f02190d9111ffde6b715d93abdb4) |
-| confirm_received (sender) | [`3f9253d49fea9bbb…`](https://stellar.expert/explorer/testnet/tx/3f9253d49fea9bbba8c78c7a0d72deaa8e667540f71592245eb78ca9af5ef1a3) |
-| penalized | [`e82bb617d4a3e86c…`](https://stellar.expert/explorer/testnet/tx/e82bb617d4a3e86cdcd642e4828f3cd2ce4902b2afc0f3ca92d042ec9d0b7dcf) |
-| proof | [`98b4ef12a8624be0…`](https://stellar.expert/explorer/testnet/tx/98b4ef12a8624be0351daf62dd3dac4480000dbd472ee34bb145d86ad9a7c094) |
+| create_payout (sender) | [`37a14b7be8fe693a…`](https://stellar.expert/explorer/testnet/tx/37a14b7be8fe693a430121bcd535f93ea4f8760804a2d0fa4abf3900813e45d9) |
+| confirm_received (sender) | [`c5684c8a6f6c0277…`](https://stellar.expert/explorer/testnet/tx/c5684c8a6f6c0277be8a53bb2f6c5005677574c753dab1f28345264baa91de97) |
+| penalized | [`3867528198463d7a…`](https://stellar.expert/explorer/testnet/tx/3867528198463d7a9dbed73811d1a4452034a45fe0f9a57046419ffbb2576385) |
+| proof | [`fdbb6a77d8fcf670…`](https://stellar.expert/explorer/testnet/tx/fdbb6a77d8fcf6704d6d9e1048703068ce06dca10d97bcf896bbbea4939e4873) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 3785.00 | 3684.00 |
-| providerAWallet | 2609.80 | 2609.80 |
+| sender | 2154.00 | 2052.50 |
+| providerAWallet | 4540.00 | 4540.00 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 2304.80 | 2405.60 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 287.6190469 | 285.7142849 |
-| providerBTbillWallet | 11.428572 | 13.333334 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 3217.00 | 3318.30 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 264.7619038 | 262.8571418 |
+| providerBTbillWallet | 28.57143 | 30.476192 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 2.40 | 2.60 |
+| protocolFees | 8.00 | 8.20 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 300.40 | 300.60 |
+| contractHolds | 304.00 | 304.20 |
 
 ## failover-repeat-7: passed
 
-Payout `b07027e54381e369aac8436ea6e5077bfa39e8325ee81ffb1c17c40d461a1090`, final state **Settled**, 114s.
+Payout `a96e6a3b02c4a16ee6dd2123dc77f0776196ac436470d13bdd486db159c88ad6`, final state **Settled**, 127s.
 
-- payout b07027e54381e369aac8436ea6e5077bfa39e8325ee81ffb1c17c40d461a1090
+- payout a96e6a3b02c4a16ee6dd2123dc77f0776196ac436470d13bdd486db159c88ad6
 - killed provider A right after the payout was created
 - A's late penalty was charged in mTBILL: "Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty."
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`e5f6f432967bc220…`](https://stellar.expert/explorer/testnet/tx/e5f6f432967bc220f3ecd81350055e8bd399f8d18ae143c2ab544485464e2a3b) |
-| confirm_received (sender) | [`dd3824372f2d67d0…`](https://stellar.expert/explorer/testnet/tx/dd3824372f2d67d0a7a512040220877c1557764a7a91a1f51931dd603559def3) |
-| penalized | [`606de5207fa8056d…`](https://stellar.expert/explorer/testnet/tx/606de5207fa8056dea1258ccfb21609e0bbc4706ae32c91ebc23eaa5b5822b8d) |
-| proof | [`a3e6bf1618a342a5…`](https://stellar.expert/explorer/testnet/tx/a3e6bf1618a342a51054166efdd866abcc20179dd923f09527b9c617a0ad1ba0) |
+| create_payout (sender) | [`919f5da2b36461de…`](https://stellar.expert/explorer/testnet/tx/919f5da2b36461dead848475416cee7ef1be679df11d88463294d0e8619d3970) |
+| confirm_received (sender) | [`d0807a534e92b673…`](https://stellar.expert/explorer/testnet/tx/d0807a534e92b673ae6312ca7435b33f73e9552f3addaceb86bb6326c43d324c) |
+| penalized | [`cdb39d4c712802b6…`](https://stellar.expert/explorer/testnet/tx/cdb39d4c712802b66ba230be98ab43b95b10ad1ba1eca0b676ed70f4dc885645) |
+| proof | [`e2494997f8f03c46…`](https://stellar.expert/explorer/testnet/tx/e2494997f8f03c469d5f5e34322f0f0038f76e5a256a177e021e7bcdc5696b8a) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 3684.00 | 3583.00 |
-| providerAWallet | 2609.80 | 2609.80 |
+| sender | 2052.50 | 1951.00 |
+| providerAWallet | 4540.00 | 4540.00 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 2405.60 | 2506.40 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 285.7142849 | 283.8095229 |
-| providerBTbillWallet | 13.333334 | 15.238096 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 3318.30 | 3419.60 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 262.8571418 | 260.9523798 |
+| providerBTbillWallet | 30.476192 | 32.380954 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 2.60 | 2.80 |
+| protocolFees | 8.20 | 8.40 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 300.60 | 300.80 |
+| contractHolds | 304.20 | 304.40 |
 
 ## failover-repeat-8: passed
 
-Payout `6b076603db703c9e668aff8e23d0d64fe80efcacf60fd2f66f1ff6987a3b111f`, final state **Settled**, 125s.
+Payout `dcec2c663c65dc9bf158e5337b9fb95b482d8bcccef637fa723b9300534cb68d`, final state **Settled**, 122s.
 
-- payout 6b076603db703c9e668aff8e23d0d64fe80efcacf60fd2f66f1ff6987a3b111f
+- payout dcec2c663c65dc9bf158e5337b9fb95b482d8bcccef637fa723b9300534cb68d
 - killed provider A right after the payout was created
 - A's late penalty was charged in mTBILL: "Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty."
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`86afacde08df6baa…`](https://stellar.expert/explorer/testnet/tx/86afacde08df6baa434826d240789c1ed400d873396193fad204edac2b7eca0f) |
-| confirm_received (sender) | [`4e10b82cfb4a0d46…`](https://stellar.expert/explorer/testnet/tx/4e10b82cfb4a0d46cf7ec0d0ca1120c6605c97e554fd374294befaf4fc9cf1b0) |
-| penalized | [`45c4ca049e2767cc…`](https://stellar.expert/explorer/testnet/tx/45c4ca049e2767cc6e7aff34c3b546506dc9b125e637c3a0d31ef5866b312eef) |
-| proof | [`0fa36781d3453168…`](https://stellar.expert/explorer/testnet/tx/0fa36781d345316817919d1b04381469b7320e6ea9c8fdf45799bbb0ca7cd1f2) |
+| create_payout (sender) | [`f79354c111ed7f74…`](https://stellar.expert/explorer/testnet/tx/f79354c111ed7f74ceeacb07a0d262869bc8d64ea73cb5e53a3bb8832e4b45de) |
+| confirm_received (sender) | [`dfbddcbdbedf691b…`](https://stellar.expert/explorer/testnet/tx/dfbddcbdbedf691b22293595f4e804379b70b3f093737e8bcf293e4c2cbe3e6b) |
+| penalized | [`e7cf0da07fb35d53…`](https://stellar.expert/explorer/testnet/tx/e7cf0da07fb35d53ba184d7e3c7aa1c45aaade678bef14f15dbcd172ba55cd69) |
+| proof | [`766c965eb1c25f23…`](https://stellar.expert/explorer/testnet/tx/766c965eb1c25f23f6bb67f2ab067d6959efaae589942c31984d7cf2717bebde) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 3583.00 | 3482.00 |
-| providerAWallet | 2609.80 | 2609.80 |
+| sender | 1951.00 | 1849.50 |
+| providerAWallet | 4540.00 | 4540.00 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 2506.40 | 2607.20 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 283.8095229 | 281.9047609 |
-| providerBTbillWallet | 15.238096 | 17.142858 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 3419.60 | 3520.90 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 260.9523798 | 259.0476178 |
+| providerBTbillWallet | 32.380954 | 34.285716 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 2.80 | 3.00 |
+| protocolFees | 8.40 | 8.60 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 300.80 | 301.00 |
+| contractHolds | 304.40 | 304.60 |
 
 ## failover-repeat-9: passed
 
-Payout `a9d0faf20848fc19ddbae3fe2612d473ef59f94f9401f58b973bff94ba05fcc2`, final state **Settled**, 124s.
+Payout `54502e9e4d8fbfd88baa36630aa1e69d79f40308a9b5e5daec3dc07ffddba2ac`, final state **Settled**, 119s.
 
-- payout a9d0faf20848fc19ddbae3fe2612d473ef59f94f9401f58b973bff94ba05fcc2
+- payout 54502e9e4d8fbfd88baa36630aa1e69d79f40308a9b5e5daec3dc07ffddba2ac
 - killed provider A right after the payout was created
 - A's late penalty was charged in mTBILL: "Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty."
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`004c55225bf82a45…`](https://stellar.expert/explorer/testnet/tx/004c55225bf82a4523d1d34891dd5c00e1f3b5f679f05ceab0d42563cddef7fc) |
-| confirm_received (sender) | [`2268073fc42168cb…`](https://stellar.expert/explorer/testnet/tx/2268073fc42168cb82388737a05930463ae131e33e298e86555d05968c6f65f2) |
-| penalized | [`3a5761a3754f1eed…`](https://stellar.expert/explorer/testnet/tx/3a5761a3754f1eed28c9c467732b7eec52ecc0972c540340ce1e7d978ba262f3) |
-| proof | [`c72b8f20fa2bcc57…`](https://stellar.expert/explorer/testnet/tx/c72b8f20fa2bcc57af6651610b05419aac5059d35bd1ba6a4daec86372bf59fb) |
+| create_payout (sender) | [`be032d138446fb6c…`](https://stellar.expert/explorer/testnet/tx/be032d138446fb6c8432fab17b7629a263c5e02f6ad1e656f80d3fb9094284b2) |
+| confirm_received (sender) | [`f89d11b04b7f6294…`](https://stellar.expert/explorer/testnet/tx/f89d11b04b7f629438c1435f1510f8420854bce6665390afed432503752cff56) |
+| penalized | [`d54ea97773fe22ad…`](https://stellar.expert/explorer/testnet/tx/d54ea97773fe22ad8514f287aa53411201806a68844cdb89a4aefe0832147fc7) |
+| proof | [`2dbe6070ee432b82…`](https://stellar.expert/explorer/testnet/tx/2dbe6070ee432b8271536a516b45d7cb71e1a5be1a567470d7cc27cfb3b823f5) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 3482.00 | 3381.00 |
-| providerAWallet | 2609.80 | 2609.80 |
+| sender | 1849.50 | 1748.00 |
+| providerAWallet | 4540.00 | 4540.00 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 2607.20 | 2708.00 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 281.9047609 | 279.9999989 |
-| providerBTbillWallet | 17.142858 | 19.04762 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 3520.90 | 3622.20 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 259.0476178 | 257.1428558 |
+| providerBTbillWallet | 34.285716 | 36.190478 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 3.00 | 3.20 |
+| protocolFees | 8.60 | 8.80 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 301.00 | 301.20 |
+| contractHolds | 304.60 | 304.80 |
 
 ## failover-repeat-10: passed
 
-Payout `26db257256971ee9293d9ce0c6b9e981ae3e6abaaedf3e419f29a54cbadeeebf`, final state **Settled**, 116s.
+Payout `7d208ab9352ce6da1971f44c08d14910d237cd11cea81cc2c422f35d57608fb1`, final state **Settled**, 127s.
 
-- payout 26db257256971ee9293d9ce0c6b9e981ae3e6abaaedf3e419f29a54cbadeeebf
+- payout 7d208ab9352ce6da1971f44c08d14910d237cd11cea81cc2c422f35d57608fb1
 - killed provider A right after the payout was created
 - A's late penalty was charged in mTBILL: "Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty."
 
 | Step | Transaction |
 |---|---|
-| create_payout (sender) | [`9a332650e905c1cc…`](https://stellar.expert/explorer/testnet/tx/9a332650e905c1cc6aef810a3eff77ded03e0ae6bf1d8782c3899d1ee33ca420) |
-| confirm_received (sender) | [`74e4b793c485fb07…`](https://stellar.expert/explorer/testnet/tx/74e4b793c485fb073c027838895c9899f400022f09f52c2fa49335b0c0b2c70c) |
-| penalized | [`335ded329342c4e8…`](https://stellar.expert/explorer/testnet/tx/335ded329342c4e8d55c8fe11d803dd855005de3044457301f813959240b0122) |
-| proof | [`59412dc14ddb2d1b…`](https://stellar.expert/explorer/testnet/tx/59412dc14ddb2d1ba3d60b80265752e2a4a8662e114aecf5ed99ee15dd78c55c) |
+| create_payout (sender) | [`8cb176b853ad1277…`](https://stellar.expert/explorer/testnet/tx/8cb176b853ad1277113d512755a0e2d830158789b6d26ee97b606e4a324a9713) |
+| confirm_received (sender) | [`3175d9af9823dcf7…`](https://stellar.expert/explorer/testnet/tx/3175d9af9823dcf7b46e9e83becc07c5291ec4d89851f7754696486965f91576) |
+| penalized | [`a9e4a3e46c4fa38d…`](https://stellar.expert/explorer/testnet/tx/a9e4a3e46c4fa38d34c323b1c50fa0a53a6e535b214ce35133e031eee0218543) |
+| proof | [`5e8657db31e3fcac…`](https://stellar.expert/explorer/testnet/tx/5e8657db31e3fcac6dc6ad1143dbe4b3302dd56f1f74fe732e04008b5ec7997d) |
 
 | Balance (tUSDC) | Before | After |
 |---|---:|---:|
-| sender | 3381.00 | 3280.00 |
-| providerAWallet | 2609.80 | 2609.80 |
+| sender | 1748.00 | 1646.50 |
+| providerAWallet | 4540.00 | 4540.00 |
 | providerADeposit | 0.00 | 0.00 |
-| providerBWallet | 2708.00 | 2808.80 |
-| providerBDeposit | 298.00 | 298.00 |
-| providerATbillDeposit | 279.9999989 | 278.0952369 |
-| providerBTbillWallet | 19.04762 | 20.952382 |
-| senderTbillWallet | 1.904762 | 1.904762 |
+| providerBWallet | 3622.20 | 3723.50 |
+| providerBDeposit | 296.00 | 296.00 |
+| providerATbillDeposit | 257.1428558 | 255.2380938 |
+| providerBTbillWallet | 36.190478 | 38.09524 |
+| senderTbillWallet | 3.809524 | 3.809524 |
 | bondsHeld | 0.00 | 0.00 |
-| protocolFees | 3.20 | 3.40 |
+| protocolFees | 8.80 | 9.00 |
 | insurance | 0.00 | 0.00 |
-| contractHolds | 301.20 | 301.40 |
+| contractHolds | 304.80 | 305.00 |

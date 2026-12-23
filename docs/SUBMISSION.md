@@ -62,18 +62,18 @@ Optional extras if there is time: the **From any wallet (deposit address)** opti
 | An independent keeper that anyone can run; idempotent provider sends that survive a restart | **KYC, licences, real providers**: none |
 | Deposit addresses (`W…` muxed contract addresses), stray-deposit refunds | The demo **wallet** (a throwaway testnet key in the browser) |
 | Passkey smart account and sponsored fees; a Smart Account Kit (OpenZeppelin) wallet paid for by a relayer (see limits) | **Provider delay**: providers wait 10 s before sending so a person can press Kill |
-| Timelocked in-place contract upgrades | All three **attestors run on one machine** with one operator |
+| Timelocked in-place contract upgrades; OpenZeppelin Ownable and Pausable (pinned to an unreleased commit) | All three **attestors run on one machine** with one operator |
 
 ## Proof you can check
 
 All on Stellar **testnet**. Hashes for every transaction are in the linked files.
 
-- **Final build: 20 of 20 scenarios passed**, including **10 of 10 repeated failovers** with two keepers running at once. Contract `CD47GZ7Z4KOJSXSGCOPWGHYW75ZPSILDN2WKISY2RJM3PKHARRMX2RZQ`. [docs/EVIDENCE.md](EVIDENCE.md)
+- **Final build (contract version 3): 21 of 21 scenarios passed**, including **10 of 10 repeated failovers** with two keepers running at once, and the on-chain `ownership` scenario (OpenZeppelin pause and two-step ownership). Contract `CBHI4MBZ5VV2HDDUSC22ZJGOFIVWXOBKV4R3ZDJ3ME2YXV6LEJWG74Z4`, upgraded in place from version 2. [docs/EVIDENCE.md](EVIDENCE.md)
 - **Circle's testnet USDC instance: 9 of 9 scenarios passed**, contract `CC5OW4J2BUKMZCEZUIG7QWQVDYZXCRLSOX3NTTXWMRJRZQOKPG7JM2CH`. [docs/EVIDENCE-circle-usdc.md](EVIDENCE-circle-usdc.md)
 - **In-place upgrade**: one contract went from version 1 to 2 with its payouts and balances intact. [docs/EVIDENCE-upgrade.md](EVIDENCE-upgrade.md)
 - **Clean-machine test**: a fresh clone, `npm install`, `npm run demo` and `npm run smoke` completed the failover with working explorer links. [docs/EVIDENCE-clean-machine.md](EVIDENCE-clean-machine.md)
 - **Real-browser test**: `npm run ui-tour` drives the real web app in Chrome: passkey confirmation through a virtual WebAuthn authenticator, a failover with the Kill button at phone width, and a deposit-address payout.
-- **Tests**: 91 contract tests (including randomised invariant tests that check token accounting exactly after every step) and 91 TypeScript tests. Rust and TypeScript are checked to hash and sign identically.
+- **Tests**: 100 contract tests (including randomised invariant tests that check token accounting exactly after every step) and 116 TypeScript tests. Rust and TypeScript are checked to hash and sign identically.
 
 ## Against the judging criteria
 

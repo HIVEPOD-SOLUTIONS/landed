@@ -1,5 +1,6 @@
 extern crate std;
 
+use crate::types::DataKey;
 use crate::{
     Attestation, Error, Funding, Stray, LandedContract, LandedContractClient, Payout, PayoutRequest, Quote, Rules,
     Status,
@@ -24,6 +25,17 @@ macro_rules! assert_err {
     ($e:expr, $err:expr) => {
         match $e {
             Err(Ok(e)) => assert_eq!(e, $err, "wrong contract error"),
+            other => panic!("expected {:?}, got {:?}", $err, other),
+        }
+    };
+}
+
+/// For contract functions that come from a trait (OpenZeppelin's Ownable and Pausable) the client
+/// reports a contract error as a plain `soroban_sdk::Error`, so compare against its code.
+macro_rules! assert_trait_err {
+    ($e:expr, $err:expr) => {
+        match $e {
+            Err(Ok(e)) => assert_eq!(e, soroban_sdk::Error::from_contract_error($err as u32), "wrong contract error"),
             other => panic!("expected {:?}, got {:?}", $err, other),
         }
     };
@@ -1266,7 +1278,7 @@ fn pause_blocks_only_creation_and_deposit() {
     let to_fail = f.create(); // fail_over -> refund
     let to_settle = f.create();
     let to_final = f.create();
-    c.pause();
+    c.pause(&f.admin);
     assert!(c.is_paused());
 
     // Blocked.
@@ -1297,7 +1309,7 @@ fn pause_blocks_only_creation_and_deposit() {
     c.refund_expired(&to_fail);
 
     c.withdraw_deposit(&f.pc, &(300 * U));
-    c.unpause();
+    c.unpause(&f.admin);
     assert!(!c.is_paused());
     f.check_invariants(&[live, to_fail, to_settle, to_final]);
 }
@@ -1377,14 +1389,134 @@ fn invalid_rules_are_refused() {
 }
 
 #[test]
-fn admin_transfer_is_two_step() {
+fn ownership_transfer_is_two_step() {
     let f = F::new();
     let new_admin = Address::generate(&f.env);
-    assert_err!(f.c().try_accept_admin(), Error::NoPendingAdmin);
-    f.c().propose_admin(&new_admin);
+    let live_until = f.env.ledger().sequence() + 100;
+    assert_eq!(f.c().get_owner(), Some(f.admin.clone()));
+    // Nothing is pending yet.
+    assert_fails!(f.c().try_accept_ownership());
+    f.c().transfer_ownership(&new_admin, &live_until);
+    // Proposing changes nothing until the new owner accepts.
     assert_eq!(f.c().get_admin(), f.admin);
-    f.c().accept_admin();
+    f.c().accept_ownership();
     assert_eq!(f.c().get_admin(), new_admin);
+    assert_eq!(f.c().get_owner(), Some(new_admin));
+}
+
+#[test]
+fn an_offer_of_ownership_expires() {
+    let f = F::new();
+    let new_admin = Address::generate(&f.env);
+    let seq = f.env.ledger().sequence();
+    f.c().transfer_ownership(&new_admin, &(seq + 5));
+    f.env.ledger().set_sequence_number(seq + 6);
+    assert_fails!(f.c().try_accept_ownership());
+    assert_eq!(f.c().get_admin(), f.admin);
+}
+
+#[test]
+fn ownership_cannot_be_renounced() {
+    let f = F::new();
+    assert_trait_err!(f.c().try_renounce_ownership(), Error::OwnershipCannotBeRenounced);
+    assert_eq!(f.c().get_owner(), Some(f.admin.clone()));
+}
+
+#[test]
+fn only_the_owner_can_pause_and_unpause_and_a_double_pause_is_refused() {
+    let f = F::new();
+    let stranger = Address::generate(&f.env);
+    assert_trait_err!(f.c().try_pause(&stranger), Error::NotOwner);
+    assert!(!f.c().paused());
+    f.c().pause(&f.admin);
+    assert!(f.c().paused() && f.c().is_paused());
+    assert_fails!(f.c().try_pause(&f.admin)); // OpenZeppelin refuses pausing twice
+    assert_trait_err!(f.c().try_unpause(&stranger), Error::NotOwner);
+    f.c().unpause(&f.admin);
+    assert!(!f.c().paused());
+    assert_fails!(f.c().try_unpause(&f.admin));
+}
+
+#[test]
+fn a_new_owner_takes_over_pausing() {
+    let f = F::new();
+    let new_admin = Address::generate(&f.env);
+    f.c().transfer_ownership(&new_admin, &(f.env.ledger().sequence() + 100));
+    f.c().accept_ownership();
+    assert_trait_err!(f.c().try_pause(&f.admin), Error::NotOwner);
+    f.c().pause(&new_admin);
+    assert!(f.c().is_paused());
+}
+
+/// Puts the contract in the state a version 1 or 2 deployment has after upgrading to this code:
+/// legacy admin keys, no OpenZeppelin owner. The legacy pause flag is stored under the same key
+/// OpenZeppelin uses, so it needs no setup beyond writing `DataKey::Paused`.
+fn make_legacy(f: &F, paused: bool) {
+    f.env.as_contract(&f.contract, || {
+        stellar_access::ownable::renounce_ownership(&f.env);
+        let s = f.env.storage().instance();
+        s.set(&DataKey::Admin, &f.admin);
+        s.set(&DataKey::PendingAdmin, &Address::generate(&f.env));
+        s.set(&DataKey::Paused, &paused);
+    });
+}
+
+#[test]
+fn an_upgraded_contract_works_with_its_legacy_admin_until_migrated() {
+    let f = F::new();
+    make_legacy(&f, false);
+    assert_eq!(f.c().get_owner(), None);
+    assert_eq!(f.c().get_admin(), f.admin);
+    // Admin-only calls already work, using the legacy admin.
+    f.c().set_rules(&demo_rules());
+}
+
+#[test]
+fn the_legacy_pause_flag_is_openzeppelins_pause_flag() {
+    // Versions 1 and 2 wrote DataKey::Paused. OpenZeppelin reads PausableStorageKey::Paused.
+    // They must be the same stored key, or an upgrade would silently unpause a paused contract.
+    let f = F::new();
+    make_legacy(&f, true);
+    assert!(f.c().paused());
+    assert!(f.c().is_paused());
+    f.env.as_contract(&f.contract, || {
+        assert!(stellar_contract_utils::pausable::paused(&f.env));
+    });
+}
+
+#[test]
+fn migration_moves_the_legacy_admin_and_keeps_a_paused_contract_paused() {
+    let f = F::new();
+    make_legacy(&f, true);
+    f.c().migrate_to_openzeppelin();
+    assert_eq!(f.c().get_owner(), Some(f.admin.clone()));
+    assert!(f.c().paused());
+    f.env.as_contract(&f.contract, || {
+        let s = f.env.storage().instance();
+        assert!(!s.has(&DataKey::Admin) && !s.has(&DataKey::PendingAdmin));
+    });
+    f.c().unpause(&f.admin);
+    assert!(!f.c().is_paused());
+    // It can only run once.
+    assert_err!(f.c().try_migrate_to_openzeppelin(), Error::AlreadyMigrated);
+}
+
+#[test]
+fn migration_of_an_unpaused_contract_leaves_it_unpaused_and_needs_the_legacy_admin() {
+    let f = F::new();
+    make_legacy(&f, false);
+    f.env.set_auths(&[]);
+    assert_fails!(f.c().try_migrate_to_openzeppelin());
+    f.env.mock_all_auths();
+    f.c().migrate_to_openzeppelin();
+    assert!(!f.c().paused());
+    assert_eq!(f.c().get_owner(), Some(f.admin.clone()));
+}
+
+#[test]
+fn a_fresh_contract_has_nothing_to_migrate() {
+    let f = F::new();
+    assert_err!(f.c().try_migrate_to_openzeppelin(), Error::AlreadyMigrated);
 }
 
 #[test]
@@ -1408,7 +1540,7 @@ fn admin_can_only_take_protocol_fees() {
 fn admin_functions_need_admin_auth() {
     let f = F::new();
     f.env.set_auths(&[]);
-    assert_fails!(f.c().try_pause());
+    assert_fails!(f.c().try_pause(&f.admin));
     assert_fails!(f.c().try_set_rules(&demo_rules()));
     assert_fails!(f.c().try_set_attestors(&SVec::from_array(&f.env, [BytesN::from_array(&f.env, &[1u8; 32])]), &1u32));
     assert_fails!(f.c().try_set_arbiter(&f.arbiter));
@@ -1665,9 +1797,9 @@ fn deposit_creation_obeys_pause_and_quote_checks() {
     let f = F::new();
     let id = f.id();
     let (req, pq, bq) = f.deposit_request_parts(&id);
-    f.c().pause();
+    f.c().pause(&f.admin);
     assert_err!(f.try_create_deposit(&id, 9), Error::Paused);
-    f.c().unpause();
+    f.c().unpause(&f.admin);
     let mut bad = pq.clone();
     bad.fee += 1;
     let r = f.c().try_create_deposit_payout(&f.sender, &req, &9u64, &bad, &f.sign(&f.ka, &bad), &bq, &f.sign(&f.kb, &bq));
@@ -2218,7 +2350,7 @@ const OTHER_WASM: &[u8] = include_bytes!("../../../artifacts/mock_oracle.wasm");
 fn an_upgrade_is_announced_waits_out_the_delay_and_then_swaps_the_code() {
     let f = F::new();
     let c = f.c();
-    assert_eq!(c.version(), 1);
+    assert_eq!(c.version(), 3);
     assert_eq!(c.get_upgrade_delay(), 60);
     let id = f.create(); // state that must survive
     let hash = f.env.deployer().upload_contract_wasm(OTHER_WASM);
@@ -2544,9 +2676,9 @@ fn run_sequence(seed: u64, steps: usize, tbill: bool) {
             14 => {
                 if rng.below(4) == 0 {
                     if c.is_paused() {
-                        c.unpause()
+                        c.unpause(&f.admin)
                     } else {
-                        c.pause()
+                        c.pause(&f.admin)
                     }
                 }
             }

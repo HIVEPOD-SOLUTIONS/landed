@@ -1145,6 +1145,9 @@ version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
  "soroban-sdk",
+ "stellar-access",
+ "stellar-contract-utils",
+ "stellar-macros",
 ]
 
 [[package]]
@@ -1930,6 +1933,32 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "stellar-access"
+version = "0.8.0"
+source = "git+https://github.com/OpenZeppelin/stellar-contracts?rev=a3725b841f2209cb686e7597258b71e852c928f1#a3725b841f2209cb686e7597258b71e852c928f1"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "stellar-contract-utils"
+version = "0.8.0"
+source = "git+https://github.com/OpenZeppelin/stellar-contracts?rev=a3725b841f2209cb686e7597258b71e852c928f1#a3725b841f2209cb686e7597258b71e852c928f1"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "stellar-macros"
+version = "0.8.0"
+source = "git+https://github.com/OpenZeppelin/stellar-contracts?rev=a3725b841f2209cb686e7597258b71e852c928f1#a3725b841f2209cb686e7597258b71e852c928f1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "stellar-strkey"

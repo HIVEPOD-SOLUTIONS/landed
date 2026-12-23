@@ -29,6 +29,7 @@ pub enum Error {
     NothingClaimable = 23,
     InvalidAmount = 24,
     InvalidRules = 25,
+    /// No longer returned: ownership transfers are OpenZeppelin's two-step flow now. Kept so codes do not move.
     NoPendingAdmin = 26,
     Overflow = 27,
     InsufficientProtocolFees = 28,
@@ -49,6 +50,12 @@ pub enum Error {
     UpgradeNotReady = 43,
     UpgradePending = 44,
     InvalidUpgradeDelay = 45,
+    /// `migrate_to_openzeppelin` was already run, or there is nothing to migrate.
+    AlreadyMigrated = 46,
+    /// Renouncing ownership would leave nobody able to upgrade, pause or withdraw, so it is disabled.
+    OwnershipCannotBeRenounced = 47,
+    /// The `caller` argument of `pause` or `unpause` is not the owner.
+    NotOwner = 48,
 }
 
 #[contracttype]
@@ -278,11 +285,15 @@ pub enum DataKey {
     AttestorThreshold,
     Deposit(u64),
     UsedTx(BytesN<32>),
+    /// LEGACY (versions 1 and 2): replaced by OpenZeppelin's owner storage. Read only until `migrate_to_openzeppelin` runs.
     Admin,
+    /// LEGACY: dropped by the migration.
     PendingAdmin,
     Arbiter,
     Token,
     Rules,
+    /// Same stored key as OpenZeppelin's `PausableStorageKey::Paused` (identical encoding), so it is
+    /// still THE pause flag. Do not rename it.
     Paused,
     Totals,
     Provider(Address),

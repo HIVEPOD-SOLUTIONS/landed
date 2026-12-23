@@ -22,7 +22,7 @@ async function main() {
   const d = new Driver(s, stack.apiUrl);
   const results: ScenarioResult[] = [];
   try {
-    const names = (only ? only.split(",") : ["normal", "failover", "bothfail", "baddest", "dispute", "deposit", "stray", "rejected", "quorum", "passkey"]) as Parameters<typeof runScenario>[1][];
+    const names = (only ? only.split(",") : ["normal", "failover", "bothfail", "baddest", "dispute", "deposit", "stray", "rejected", "quorum", "passkey", "ownership"]) as Parameters<typeof runScenario>[1][];
     for (const n of names) {
       console.log(`\n=== scenario: ${n} ===`);
       try {

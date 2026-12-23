@@ -3,7 +3,7 @@
 // transaction as the sender, then watch the chain-derived timeline.
 
 import { TransactionBuilder, Keypair } from "@stellar/stellar-sdk";
-import { LandedChain, ONE, SoftwarePasskey, formatUnits, passkeySignatureScVal, sleep, type LandedState } from "@landed/shared";
+import { LandedChain, ONE, SoftwarePasskey, addr, formatUnits, passkeySignatureScVal, sleep, u32, type LandedState } from "@landed/shared";
 
 export interface Snapshot {
   // (timeline entries carry the plain-words text the user sees)
@@ -161,7 +161,7 @@ export class Driver {
   revive = (p: "A" | "B") => this.http("POST", `/demo/providers/${p}/revive`);
 }
 
-type Scenario = "normal" | "failover" | "bothfail" | "baddest" | "dispute" | "deposit" | "stray" | "rejected" | "quorum" | "passkey";
+type Scenario = "normal" | "failover" | "bothfail" | "baddest" | "dispute" | "deposit" | "stray" | "rejected" | "quorum" | "passkey" | "ownership";
 
 export interface Hooks {
   stopService?: (name: string) => Promise<void>;
@@ -251,6 +251,51 @@ export async function runScenario(d: Driver, which: Scenario, hooks: Hooks = {})
       final = await d.waitFor(id, "Settled", 60);
       break;
     }
+    case "ownership": {
+      // OpenZeppelin Ownable and Pausable, on chain. Pause must stop NEW payouts only, and ownership
+      // must move in two steps. Owner and pauser are the admin; the confirmer account is the stand-in new owner.
+      const admin = d.s.admin, other = d.s.confirmer;
+      const view = async <T,>(m: string): Promise<T> => d.chain.view<T>(m);
+      const step = async (label: string, who: typeof admin, method: string, ...args: Parameters<LandedChain["invoke"]>[2][]) => {
+        const r = await d.chain.invoke(who.secret, method, ...args);
+        extra.push({ kind: label, hash: r.hash, url: EXPLORER + r.hash });
+        return r;
+      };
+      const expectFail = async (label: string, run: () => Promise<unknown>) => {
+        try {
+          await run();
+        } catch (e) {
+          notes.push(`${label}: refused as expected (${(e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 110)})`);
+          return;
+        }
+        throw new Error(`EXPECTED "${label}" to be refused, but it went through`);
+      };
+      await d.waitFor(id, "ProofSubmitted", 120, "provider A proof");
+      if ((await view<string | null>("get_owner")) !== admin.public) throw new Error("the contract owner is not the admin account");
+      await step("pause (owner)", admin, "pause", addr(admin.public));
+      if (!(await view<boolean>("paused"))) throw new Error("paused() is false right after pause");
+      // Confirm FIRST: the dispute window is short in the demo and a keeper finalises the payout when it
+      // ends, so a slow step before this would race the keeper.
+      const h = await d.confirm(id);
+      extra.push({ kind: "confirm_received while PAUSED (settlement is never blocked)", hash: h, url: EXPLORER + h });
+      final = await d.waitFor(id, "Settled", 60);
+      if (!(await view<boolean>("paused"))) throw new Error("the contract unpaused itself");
+      await expectFail("a new payout while paused", () => d.quoteAndSend("0000000001", 5n * ONE));
+      await step("unpause (owner)", admin, "unpause", addr(admin.public));
+      await expectFail("pause by a non-owner", () => d.chain.invoke(other.secret, "pause", addr(other.public)));
+      await expectFail("renounce_ownership", () => d.chain.invoke(admin.secret, "renounce_ownership"));
+      const live = (await d.chain.latestLedger()) + 200;
+      await step("transfer_ownership (offer; nothing changes yet)", admin, "transfer_ownership", addr(other.public), u32(live));
+      if ((await view<string | null>("get_owner")) !== admin.public) throw new Error("ownership moved before it was accepted");
+      await step("accept_ownership (new owner)", other, "accept_ownership");
+      if ((await view<string | null>("get_owner")) !== other.public) throw new Error("ownership did not move after acceptance");
+      await expectFail("pause by the OLD owner", () => d.chain.invoke(admin.secret, "pause", addr(admin.public)));
+      await step("transfer_ownership back (new owner offers)", other, "transfer_ownership", addr(admin.public), u32((await d.chain.latestLedger()) + 200));
+      await step("accept_ownership (original owner)", admin, "accept_ownership");
+      if ((await view<string | null>("get_owner")) !== admin.public) throw new Error("ownership did not return to the original admin");
+      notes.push(`contract version ${await view<number>("version")}, owner ${admin.public}`);
+      break;
+    }
     case "rejected": {
       // The sender disputes, the arbiter rejects the dispute: the provider is paid and keeps the bond.
       await d.waitFor(id, "ProofSubmitted", 120, "provider A proof");
@@ -317,7 +362,7 @@ export async function runScenario(d: Driver, which: Scenario, hooks: Hooks = {})
       txs.push({ kind: e.kind, hash: e.txHash, url: e.explorerUrl });
     }
   }
-  const expectStatus: Record<Scenario, string> = { normal: "Settled", failover: "Settled", bothfail: "Refunded", baddest: "Refunded", dispute: "Refunded", deposit: "Settled", stray: "Settled", rejected: "Settled", quorum: "Settled", passkey: "Settled" };
+  const expectStatus: Record<Scenario, string> = { normal: "Settled", failover: "Settled", bothfail: "Refunded", baddest: "Refunded", dispute: "Refunded", deposit: "Settled", stray: "Settled", rejected: "Settled", quorum: "Settled", passkey: "Settled", ownership: "Settled" };
   let ok = final.status === expectStatus[which];
   if (which === "failover" && d.s.tbill) {
     // Provider A posts mock T-bills, so its late penalty must have been charged in mTBILL.

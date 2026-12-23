@@ -105,21 +105,22 @@ A sender can also pay from an ordinary wallet. The payout gets a one-time `W…`
 - **Dispute bonds.** A disputer posts a bond (5% in the demo): returned if the dispute is upheld or the arbiter is silent, paid to the provider if it is rejected.
 - **Mock T-bill collateral.** A provider can post an oracle-valued, 95%-haircut mock T-bill instead of USDC. Penalties are then paid in the same token. A stale price blocks new reserves but never a failover or refund.
 - **Passkey confirmation with sponsored fees (experimental).** A recipient with no XLM can confirm with a passkey smart account while a sponsor pays the fee. Proven on testnet end to end through the real web app in Chrome with a virtual (software) WebAuthn authenticator (`npm run ui-tour`); not yet tried with a physical fingerprint or face sensor.
+- **OpenZeppelin Stellar Contracts for ownership and pausing (version 3).** Two-step ownership with expiring offers, renounce disabled, pause that never blocks settlement or refunds. The saved testnet deployment was upgraded from version 2 in place and migrated; the `ownership` scenario passes on chain. Caveat: the dependency is an unreleased OpenZeppelin commit, because no release supports soroban-sdk 30 yet.
 - **Recipient wallet with Smart Account Kit (OpenZeppelin smart accounts) and a relayer.** An alternative to the project's own passkey account; the fee is paid by a relayer (OpenZeppelin Channels, directly with `CHANNELS_API_KEY` or through a proxy). Run end to end in real Chrome with a virtual authenticator; not on a physical sensor.
 - **Paystack test-mode bank driver** (`LANDED_BANK=paystack`) and **CCTP funding from Arc** (`npm run cctp:in`): built and unit tested, run only against stand-ins and Circle's live contract interfaces, not with real credentials. What was and was not run is spelled out in [DECISIONS.md](DECISIONS.md); how to get the credentials is in [docs/CREDENTIALS.md](docs/CREDENTIALS.md).
 
 ### Upgrading without redeploying
 
-`npm run upgrade` replaces the contract's code **in place**: same address, same payouts, deposits and balances. It uploads the new WASM, announces it on chain, waits out a timelock (60 s in the demo), executes it and checks the new code can still read the stored data. Proven on testnet: a contract with a settled payout went from version 1 to 2 and kept all its state, then passed new scenarios. Contracts deployed before this feature (including the current Circle-USDC instance) have no upgrade function and need one last redeploy. Details and the safety rules: [docs/UPGRADING.md](docs/UPGRADING.md).
+`npm run upgrade` replaces the contract's code **in place**: same address, same payouts, deposits and balances. It uploads the new WASM, announces it on chain, waits out a timelock (60 s in the demo), executes it and checks the new code can still read the stored data. Proven on testnet: a contract with a settled payout went from version 1 to 2 and kept all its state, then passed new scenarios. Contracts deployed before upgrades existed have no upgrade function and need one last redeploy; the current instances can be upgraded. From version 3 the contract uses OpenZeppelin's Ownable and Pausable (pinned to an unreleased commit, see [DECISIONS.md](DECISIONS.md)); upgrading from version 2 runs a one-time ownership migration. Details and the safety rules: [docs/UPGRADING.md](docs/UPGRADING.md).
 
 ## Testnet proof
 
 Everything below ran on **Stellar testnet** against the shipped contract. The bank and exchange rate are simulated; every contract call and token movement is real.
 
 <!-- evidence:start -->
-- **Landed contract:** [`CD47GZ7Z4KOJSXSGCOPWGHYW75ZPSILDN2WKISY2RJM3PKHARRMX2RZQ`](https://stellar.expert/explorer/testnet/contract/CD47GZ7Z4KOJSXSGCOPWGHYW75ZPSILDN2WKISY2RJM3PKHARRMX2RZQ) (WASM SHA-256 `5f3730071878…`, 2-of-3 attestors)
-- **Token contract (tUSDC, self-issued):** [`CD2ZRDDYDOQ3MOXL2UDFODSVEXGZQ2FIDY2TU4GDPV4BQSO7IZBCD7CK`](https://stellar.expert/explorer/testnet/contract/CD2ZRDDYDOQ3MOXL2UDFODSVEXGZQ2FIDY2TU4GDPV4BQSO7IZBCD7CK)
-- **Mock T-bill (mTBILL) token:** [`CCSVAV3ATD7KELBYC35U54H6YFFUP5DZAS7VCOUDTXUTFZWC2KSD3R32`](https://stellar.expert/explorer/testnet/contract/CCSVAV3ATD7KELBYC35U54H6YFFUP5DZAS7VCOUDTXUTFZWC2KSD3R32) with mock oracle [`CB5J3R7F232AWI4RUYANW6IHPT5BM7YN4FAF3V4FZJDIPD2BUCW2WGJ7`](https://stellar.expert/explorer/testnet/contract/CB5J3R7F232AWI4RUYANW6IHPT5BM7YN4FAF3V4FZJDIPD2BUCW2WGJ7)
+- **Landed contract:** [`CBHI4MBZ5VV2HDDUSC22ZJGOFIVWXOBKV4R3ZDJ3ME2YXV6LEJWG74Z4`](https://stellar.expert/explorer/testnet/contract/CBHI4MBZ5VV2HDDUSC22ZJGOFIVWXOBKV4R3ZDJ3ME2YXV6LEJWG74Z4) (WASM SHA-256 `11d89568ff67…`, version 3, 2-of-3 attestors; upgraded in place from version 2)
+- **Token contract (tUSDC, self-issued):** [`CAE2H4XWX4VZ3XMHKI4YB6WZJSPIBDD4XXDDC7PDLWNWVH6THDH7IYLU`](https://stellar.expert/explorer/testnet/contract/CAE2H4XWX4VZ3XMHKI4YB6WZJSPIBDD4XXDDC7PDLWNWVH6THDH7IYLU)
+- **Mock T-bill (mTBILL) token:** [`CADJX7G5HW2NZT2YCSN63E53GDJQ5YZT47NVFGMLMKZRAH7ZQEYA4OZT`](https://stellar.expert/explorer/testnet/contract/CADJX7G5HW2NZT2YCSN63E53GDJQ5YZT47NVFGMLMKZRAH7ZQEYA4OZT) with mock oracle [`CDCZOHJGV4HCLH6DDUAISLFWH52ICIAYQ4S7OUKS5MOU7BY5W4KC23RR`](https://stellar.expert/explorer/testnet/contract/CDCZOHJGV4HCLH6DDUAISLFWH52ICIAYQ4S7OUKS5MOU7BY5W4KC23RR)
 
 | Run | Result | Time | Key transactions |
 |---|---|---:|---|
@@ -174,8 +175,8 @@ npm run typecheck
 npm run ui-tour         # drives the real web app in Chrome (passkey flow, failover, deposit address); needs a running demo
 ```
 
-- **Contract (Rust):** 91 tests (83 for the main contract, 8 for the passkey account). Every row of the state-machine table and every invalid transition; the six worked examples to the unit; the exact boundary (at `end` proof works and failover fails; one second later the reverse); wrong signer, network, contract, attempt, amount, provider or expiry; reserved deposit; pause blocks only creation and deposit; a removed trustline becomes a claimable balance; **randomised tests** (one with T-bill collateral and a moving, sometimes stale, oracle) that mix every call, deposit-address payouts, stray deposits and dispute bonds and check every invariant (exact token accounting, `0 <= reserved <= deposit`, nothing paid twice, no tokens created or lost) after each step.
-- **TypeScript:** 91 tests. Golden vectors prove Rust and TypeScript hash and sign identically (quote, attestation, funding, stray); the attestor refuses pending, wrong-amount, wrong-destination, wrong-provider, stale-attempt and mismatched-terms transfers; a provider restarted after sending does **not** send twice; two keepers racing is safe; plus the API, bank and deposit-address logic.
+- **Contract (Rust):** 100 tests (92 for the main contract, 8 for the passkey account). Every row of the state-machine table and every invalid transition; the six worked examples to the unit; the exact boundary (at `end` proof works and failover fails; one second later the reverse); wrong signer, network, contract, attempt, amount, provider or expiry; reserved deposit; pause blocks only creation and deposit; a removed trustline becomes a claimable balance; **randomised tests** (one with T-bill collateral and a moving, sometimes stale, oracle) that mix every call, deposit-address payouts, stray deposits and dispute bonds and check every invariant (exact token accounting, `0 <= reserved <= deposit`, nothing paid twice, no tokens created or lost) after each step.
+- **TypeScript:** 116 tests. Golden vectors prove Rust and TypeScript hash and sign identically (quote, attestation, funding, stray); the attestor refuses pending, wrong-amount, wrong-destination, wrong-provider, stale-attempt and mismatched-terms transfers; a provider restarted after sending does **not** send twice; two keepers racing is safe; plus the API, bank and deposit-address logic.
 
 ## Repository layout
 
@@ -195,7 +196,7 @@ artifacts/landed.wasm  the built contract
 docs/TRUST.md  DECISIONS.md  AGENTS.md  LICENSE  .env.example
 ```
 
-The committed `artifacts/landed.wasm` is reproducible (SHA-256 `b129071c…c6080880`, the version 2 code that the upgrade test deployed). To rebuild the contract you need Rust, the `wasm32v1-none` target and [stellar-cli](https://github.com/stellar/stellar-cli) 30+, then `npm run build:contract` (`soroban-sdk` 30 refuses a plain `cargo build`).
+The committed `artifacts/landed.wasm` is reproducible (SHA-256 `11d89568…ee91456`, version 3; rebuilt twice with the same hash). To rebuild the contract you need Rust, the `wasm32v1-none` target and [stellar-cli](https://github.com/stellar/stellar-cli) 30+, then `npm run build:contract` (`soroban-sdk` 30 refuses a plain `cargo build`).
 
 ## Known limits
 

@@ -284,6 +284,8 @@ export interface UpgradeResult {
   proposeTx: string | null;
   executeTx: string;
   version: number;
+  /** Set when the admin was moved into OpenZeppelin ownership (contracts older than version 3). */
+  migrateTx: string | null;
 }
 
 /**
@@ -336,5 +338,18 @@ export async function upgradeContract(
   await chain.getTotals();
   await chain.getAttestors();
   log(`upgraded: version ${before ?? "?"} -> ${version}; stored data is readable`);
-  return { wasmHash, proposeTx, executeTx, version };
+
+  // Code from version 3 on uses OpenZeppelin's Ownable. A contract that was deployed before that still
+  // holds its admin under the legacy key, so move it once (it needs the admin's signature).
+  let migrateTx: string | null = null;
+  if (version >= 3) {
+    const owner = await chain.view<string | null | undefined>("get_owner").catch(() => undefined);
+    if (!owner) {
+      log("moving the admin into OpenZeppelin ownership");
+      migrateTx = (await chain.invoke(admin.secret, "migrate_to_openzeppelin")).hash;
+      const now = await chain.view<string | null | undefined>("get_owner");
+      if (now !== admin.public) throw new Error(`migration finished but the owner is ${now}, expected ${admin.public}`);
+    }
+  }
+  return { wasmHash, proposeTx, executeTx, version, migrateTx };
 }
