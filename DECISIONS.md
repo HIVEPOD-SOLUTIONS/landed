@@ -1,0 +1,117 @@
+# Decisions
+
+Where this build departs from, or fills a gap in, the PRD. Newest decisions last within each section. Money rules (PRD sections 6 and 7) are unchanged.
+
+## Differentiation check (the PRD's "owner task")
+
+On 22 December 2026 I read the OpenAnchor repository (`ezekiel6262/openanchor`, HEAD pushed 2026-12-22 16:40 UTC): its README, `anchor-server/src/matching.ts`, `keeper.ts` and the escrow contract `contracts/escrow/src/lib.rs`. The escrow's public functions are `open_trade`, `accept`, `mark_sent`, `release`, `refund_after_deadline`, `freeze`, `resolve`. A trade has **one** agent; if that agent never pays, anyone can call `refund_after_deadline` and the user is refunded. A search of the contract and server for backup, fallback, reassign and failover found nothing. So OpenAnchor has bonds, escrow, disputes and refunds, but **no automatic backup delivery**. That is Landed's lead claim.
+
+Not done: I did not search the DoraHacks builds page for "off-ramp", "payout" and "anchor" (it needs a browser session). The owner should still do that before submitting.
+
+## Tooling and versions
+
+- The committed `artifacts/landed.wasm` is reproducible: rebuilding it from this source with stellar-cli 30.1.0 gives SHA-256 `b129071c5d2c49864c5744ebde6fd3050d6ba0e89deeeb1b733bc2d1c6080880` (contract version 2), the same as the code the upgrade test installed on testnet.
+
+- Rust 1.96.1, `soroban-sdk = "=30.1.0"` (pinned, `Cargo.lock` committed), Stellar CLI **30.1.0**, Node **22.17.0**, `@stellar/stellar-sdk` **17.5.0**.
+- `soroban-sdk` 30 refuses a plain `cargo build` for a contract ("requires stellar-cli v30.0.0+"), so the WASM is built with `stellar contract build`. The built file is committed at `artifacts/landed.wasm` so the demo needs no Rust toolchain.
+- Deployment and all other chain calls go through `@stellar/stellar-sdk` (`scripts/setup.ts`), not the CLI. This keeps `npm run demo` independent of the CLI.
+- SDK 17 models XDR unions as classes with a `type` field (not `switch()`), so the transaction allowlist reads `fn.type` and `Address.fromScAddress`.
+- SQLite is Node's built-in `node:sqlite` (Node 22), loaded via `createRequire` in `packages/shared/src/sqlite.ts` because Vite 5 does not recognise it as a built-in. It prints an `ExperimentalWarning`. No native build step.
+- HTTP framework: Hono.
+- OpenZeppelin Stellar Contracts was not used. Pause and the two-step admin transfer are about 30 lines each and avoid a dependency whose SDK 30 support I could not confirm. Revisit before mainnet.
+
+## Contract
+
+- `Payout` has three fields beyond the PRD struct: `receipt_hash` (the accepted proof's receipt hash), `primary_reserved` and `backup_reserved` (whether each provider still has this payout's reserve locked). They make reserve release exact and invariant-checkable.
+- `get_totals()` returns a `Totals` struct: `deposits`, `active_funds`, `held_penalties`, `claimable`, `protocol_fees`, `insurance`. Their sum is exactly the token balance (invariant 1), which the tests check with equality after every call.
+- `Rules` is validated: all windows greater than zero, every bps at most 10,000, **`reserve_bps >= max(late_penalty_bps, fraud_slash_bps)`** (so a reserve can always cover the penalty charged against it) and `0 < min_amount <= max_amount`.
+- Penalties and slashes are `min(wanted, provider deposit)`. With valid rules the deposit always covers them; the cap only prevents a trap.
+- `delivered` increments when a payout **settles**, not when proof is submitted.
+- `report_bad_destination` also requires `paid_at` inside the attempt window. Returning A's held penalty also reverses A's `missed` count.
+- `fail_over` and `refund_expired` are callable by anyone, with no auth, as the PRD requires.
+- Quote and attestation signatures are verified with `ed25519_verify` over the 32-byte SHA-256 of the XDR. A bad signature traps (it is a host crypto failure, not a typed error); every other check returns a typed `Error`.
+- TTL: every write extends persistent entries and the instance to 535,680 ledgers (about 31 days) when under 100,000.
+
+## Services and API
+
+- `POST /v1/quotes` **requires `sender`** (a Stellar `G...` account). The PRD example omits it, but the sender is signed into every quote, so quotes cannot be gathered without it. `POST /v1/payouts` then takes the `quote_id` and returns the unsigned `create_payout` transaction.
+- Sender fee is a mock: 1% of the amount, never below 0.05. Provider rates are fixed mock values (A: 1,600.00 NGN per USDC, B: 1,590.00). Both are labelled as mock in the interface.
+- Both quotes pay the same naira amount: the **lower** offer, as the PRD says.
+- `POST /v1/transactions` relays only transactions that call the Landed contract or the demo token, or add a trustline to the demo token. It is not an open relay.
+- Provider agents wait `PROVIDER_SEND_DELAY_S` (default 10 s) before sending naira. Without it the agent paid within about two seconds, before a person could press **Kill provider A**, and the recipient was then paid twice in the simulated bank (A's transfer was real, only its proof was missing). Real providers are not instant, so the delay is realistic, not a trick; it never shortens the 15-second safety check.
+- "Kill provider A" stops the agent from quoting, sending and proving. It persists across restarts so tests can prove that, and `startStack` revives both providers when a demo starts.
+- When two keepers race, the loser's transaction can pass simulation and still end `FAILED` on chain. The keeper re-reads the payout and treats that as success if the payout has moved on.
+- The attestor reads off-chain terms from the API (`/internal/terms`, bearer token) and re-checks `SHA-256(salt + canonical JSON)` against the on-chain `terms_hash` before signing. Providers do the same before sending.
+- Recipient details and salts are stored AES-256-GCM encrypted in the API's SQLite. The encryption key is in `.landed/state.json` (testnet demo only). Logs never contain recipient details.
+
+## Demo
+
+- Local demo token is a self-issued classic asset `tUSDC` with a Stellar Asset Contract. `npm run setup -- --circle` switches to Circle's testnet USDC but needs a manual faucet step (a web faucet), so it is **not** the one-command path. **I did not deploy or record the public Circle-USDC instance in this build.** That remains an owner task (see README, "Known limits").
+- The demo wallet is a throwaway testnet keypair stored in the browser's `localStorage`, so a visitor can sign without an extension. This is clearly labelled and must never hold a real key.
+- Every key in `.landed/state.json` is a throwaway testnet key. The file is gitignored (mode 0600).
+
+## P1-a: deposit address per payout (built)
+
+Built after the P0 acceptance checks passed, on a branch, and merged only once every P0 test and testnet scenario still passed.
+
+- **Contract**: `Status` gains `AwaitingFunds` and `Cancelled`; `Rules` gains `funding_window`; `Payout` gains `deposit_id`, `funding_deadline` and `quotes_valid_until`. New functions: `create_deposit_payout`, `fund_from_deposit`, `cancel_unfunded`, `refund_stray`, plus views `get_deposit_payout`, `is_tx_used`, `get_unaccounted`. New signed messages `Funding` (`funded_v1`) and `Stray` (`stray_v1`) with golden vectors checked in Rust and TypeScript.
+- Both providers' deposits are reserved **only when funding is accepted**, and the first provider's deadline starts at funding time.
+- `fund_from_deposit` accepts a message only if: the attestor signed it, it matches the payout's deposit id and **exactly** `amount + fee`, the transaction hash was never used, the funding window and provider quotes are still open, and the contract holds **unaccounted** tokens of at least that amount (balance minus every bucket it accounts for). So even a perfectly signed message cannot spend deposits, live payouts, penalties, claims or fees. A test asserts exactly that.
+- **Refund rules for wrong, late and duplicate deposits** (the PRD says to define these before coding): the attestor signs `stray_v1` for any deposit-address transfer that is not the one valid funding, and `refund_stray` sends it back to the payer, again only out of unaccounted tokens and once per transaction. A wrong amount, a deposit after the window or after cancellation, a second deposit after funding and a deposit to an unknown id are all refunded. A deposit younger than 8 seconds is never refunded, in case it is about to fund. If the refund transfer fails (for example no trustline) the amount becomes claimable, like any other payout.
+- **Refunds go to the payer** (the `from` of the transfer). A payout's own refunds go to the account that created it (`sender`, who signs the creation and is signed into the quotes). That account is the refund account of record, which may differ from the wallet that pays the deposit address.
+- The attestor reads the token's transfer events (`topics: [transfer, from, to]`, data map with `to_muxed_id`). The keeper, not the attestor, submits the funding and refund transactions, so the attestor key never needs XLM and anyone could run that role.
+- A plain wallet transfer to a `W...` address does not run the contract. The contract is told about it only by the attestor's signed message. The attestor is therefore trusted for deposits too (see docs/TRUST.md); it can send back unaccounted tokens to an address of its choosing, but it can never touch accounted funds.
+- A plain transfer to the contract's ordinary address (no deposit id) is **not** refunded automatically: the attestor only watches transfers that carry a mux id. Those tokens stay unaccounted until an operator signs a `stray_v1` for them. Do not send tokens to the contract's plain address.
+- Functions that expect a plain address still reject `W...` addresses (the SDK's `assertNotMuxed`). The normal "pay from this wallet" path is kept as the fallback.
+- `npm run demo` now updates the contract automatically when `artifacts/landed.wasm` changes: in place if the deployment is upgradeable, otherwise by redeploying (see the upgrade section).
+
+## P2: several attestors (M-of-N)
+
+- The contract stores an **attestor set and a threshold** (`set_attestors`, `get_attestors`; the constructor takes both). It replaces the single `attestor_key`/`set_attestor_key`.
+- Every attested entry point (`submit_proof`, `report_bad_destination`, `fund_from_deposit`, `refund_stray`) now takes a **list of signatures, one slot per registered key**. An all-zero slot means "did not sign". Every non-zero slot must verify (a bad one traps), and at least `threshold` slots must be filled. Slot alignment plus a set with no duplicate keys means one key can never be counted twice; the set is limited to 10 keys and 1 <= threshold <= n.
+- All attestors must sign **byte-identical content**, so the signed expiry is now deterministic (the payment time plus an hour for receipts, the deposit's ledger time plus an hour for fundings, a 10-minute bucket for stray refunds) instead of "now plus N".
+- Each attestor is its own process with its own key and checks the bank and the chain independently. A shared collector (`packages/shared/src/quorum.ts`) asks all of them, keeps the largest group that signed the same message, and fills the slots. An attestor that is down just leaves its slot empty. The demo runs 2-of-3 (`ATTESTORS` and `ATTESTOR_THRESHOLD` change it).
+- **Honest limit:** in the demo all three attestors run on one machine, read the same simulated bank and are run by the same person. That protects against one crashed or compromised *process*, not against a compromised operator or a lying bank. Real independence needs different operators and different bank evidence.
+
+## P2: dispute bonds
+
+- `Rules.dispute_bond_bps` (demo: 500 = 5% of the amount; 0 disables). Opening a dispute moves the bond from the disputer (sender or confirmer) into a new `bonds` bucket.
+- **Upheld** (sender wins): the bond is returned. **Rejected** (provider wins): the bond goes to the provider, so a false dispute costs something. **Arbiter silent** (`resolve_timeout`): the bond is returned, because the arbiter's silence is not the disputer's fault (the provider still wins the payout, as before).
+- The bond is tracked per payout (`bond`, `bond_holder`) and in `Totals.bonds`, and is part of the exact accounting invariant.
+
+## P1-c: mock T-bill collateral
+
+- `set_tbill(token, oracle, haircut_bps, max_age)` (admin) enables a second collateral token. A provider posts it with `deposit_tbill` and withdraws the unreserved part with `withdraw_tbill`. USDC deposits are untouched.
+- **Valuation:** a T-bill counts at `haircut` (95%) of the oracle price. The reserve for a payout is the T-bill units whose haircut value covers the usual 100% reserve (rounded up). The oracle is a mock contract (`contracts/mock-oracle`) whose price is set by hand; in the demo the API refreshes it every two minutes. It is NOT a real price feed.
+- **Collateral choice:** a provider's free USDC is used first and needs no oracle. T-bills are used only when USDC is not enough.
+- **Stale prices:** reserving T-bills with a price older than `max_age` (or a non-positive price) is refused. The price used is **stored in the payout**, so later steps (penalty, refund, settlement) never need the oracle: a stale or broken oracle can never block a failover or a refund.
+- **Penalties in the same token:** a late penalty or fraud slash is taken from the token the provider posted, converted at the stored price (no haircut: penalties are paid at face value), capped at what it holds. A penalty held for the backup, a refund to the sender, or a bonus to the backup is therefore paid in T-bills. If a recipient cannot receive T-bills (no trustline), the amount becomes a claimable T-bill balance, like USDC. Fraud slashes go to a separate T-bill insurance pool.
+- The T-bill token has its own exact accounting: its balance equals deposits + held penalties + claimable + insurance, checked after every step of a randomised test that mixes in T-bill collateral, oracle moves and stale prices.
+- The demo gives provider A T-bill collateral only (320 mTBILL) and provider B USDC only, so one failover shows both. Anyone who can be paid a T-bill penalty (provider B, the sender) needs a trustline to the mTBILL asset; setup creates them.
+- It does not claim to earn yield and is not a real tokenized treasury.
+
+## P1-b: passkey confirmation and sponsored fees
+
+- **What exists:** `contracts/passkey-account` is a smart account controlled by one passkey (WebAuthn, ES256 / P-256). Its `__check_auth` accepts an authorisation only if the signed `clientDataJSON` carries that exact authorisation payload as its challenge, the authenticator reports user presence, and the P-256 signature over `authenticatorData || SHA-256(clientDataJSON)` verifies. Replays for a different payload, a lying challenge, a missing presence flag, a wrong key and tampered bytes are all rejected (8 tests). Set such an account as a payout's `confirmer` and the recipient can confirm; the Landed contract needed no change because `confirmer` is any address.
+- **Sponsored fees:** `POST /v1/sponsored/prepare` and `/submit`. The API's **sponsor account is the transaction source and pays the fee**; the recipient's account only signs the Soroban authorisation. The endpoint will only sponsor `confirm_received` on the Landed contract, and the signed payload is bound to that exact call.
+- **Proven on testnet** with a *software* authenticator that produces the same bytes a real one does: a passkey account holding no XLM confirmed a payout and the sponsor paid the fee. The web app has the matching WebAuthn code (creating a passkey, signing the payload), with the DER-to-raw and low-s conversions unit tested.
+- **Not done, and why:** the PRD names **Smart Account Kit** and **OpenZeppelin Relayer**. I did not use either. They need external services and a real authenticator to verify, neither of which I could run here, and the PRD itself flags them as unaudited. The passkey contract and the sponsor technique are my own small equivalents. **The browser's `navigator.credentials` calls have not been run on a physical device**, so the UI labels the feature experimental.
+- The passkey account does not check the relying-party id hash or the origin, has a single key and no recovery, and is not audited. Testnet only.
+
+## Not built
+
+- **CCTP deposits (P2).** Circle's cross-chain transfer on Stellar needs the CCTP contracts and an attestation service on testnet plus a second chain (such as Arc) to bridge from. I could not exercise any of that from here, and a version I could not run would be a guess. Not built.
+- **A real provider sandbox (P2).** It needs a licensed partner's credentials and API. The provider agent's bank calls (`sendTransfer`, `getTransfer`) are already injected, so a real adapter is a contained job once credentials exist, but none was written, because it could not be tested. Not built.
+## Timelocked upgrade (owner-requested change to the PRD)
+
+The PRD says the v1 contract has no upgrade function, which keeps users from having to trust the admin with the code. The owner asked for upgradeability so a deployment such as the Circle-USDC instance can be updated without a redeploy and a new faucet round, so this reverses that line. To keep it from being an instant backdoor it is **timelocked**: `propose_upgrade(wasm_hash)` announces it (event `upgrade_proposed`), `execute_upgrade` works only after the delay, `cancel_upgrade` withdraws it, and `raise_upgrade_delay` can only lengthen the delay. The delay is fixed in the constructor (demo 60 s; use days for real money). A multisig admin needs no code: make the admin a Stellar multisig account.
+
+- This is the largest power the admin has; the PRD's own safer route (a multisig plus a longer timelock, after an audit) is what a real deployment should use. `docs/TRUST.md` says so.
+- New code must keep the stored data layout. `npm run upgrade` verifies the new code can still read rules, totals and the attestor set after executing. To go back, announce the old WASM hash again (it takes another delay). A `version()` view tells you which code is live.
+- Deployments made before this change have no upgrade function and cannot gain one: they need a final redeploy.
+- Tests: announce, wait, execute (the contract address then runs different code and the stored data is still there), cancel, delay can only grow, admin-only.
+- Proven on testnet (`docs/EVIDENCE-upgrade.md`).
+
+## Not built (see above)
+
+- No other contract changes were made.

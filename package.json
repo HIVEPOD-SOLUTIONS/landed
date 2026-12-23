@@ -1,0 +1,35 @@
+{
+  "name": "landed",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "A payout network where the money still arrives when a provider fails.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "demo": "tsx scripts/demo.ts",
+    "setup": "tsx scripts/setup.ts",
+    "evidence": "tsx scripts/evidence.ts",
+    "build:contract": "stellar contract build --out-dir artifacts",
+    "test:contract": "cargo test --workspace",
+    "test:ts": "vitest run",
+    "test": "npm run test:contract && npm run test:ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
+    "build:web": "npm run build --workspace @landed/web",
+    "smoke": "tsx scripts/smoke.ts",
+    "upgrade": "tsx scripts/upgrade.ts"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "tsx": "4.19.2",
+    "typescript": "5.7.2",
+    "vitest": "2.1.8"
+  }
+}

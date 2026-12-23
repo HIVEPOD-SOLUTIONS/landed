@@ -1,0 +1,74 @@
+import { Account, Asset, Keypair, Operation, TransactionBuilder, Contract, BASE_FEE } from "@stellar/stellar-sdk";
+import { describe, expect, it } from "vitest";
+import { NETWORK_PASSPHRASE, ONE, StrKeyHelpers } from "./helpers.js";
+import { derivedStatus, describeEvent, feeFor, headline, transactionAllowed, type IndexedEvent } from "../src/logic.js";
+
+const CONTRACT = StrKeyHelpers.contract(0x11);
+const TOKEN = StrKeyHelpers.contract(0x22);
+const OTHER = StrKeyHelpers.contract(0x33);
+const issuer = Keypair.random().publicKey();
+const args = { passphrase: NETWORK_PASSPHRASE, contractId: CONTRACT, tokenId: TOKEN, tokenCode: "tUSDC", tokenIssuer: issuer };
+
+const txWith = (op: any) => {
+  const acct = new Account(Keypair.random().publicKey(), "1");
+  return new TransactionBuilder(acct, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE }).addOperation(op).setTimeout(60).build().toXDR();
+};
+
+describe("fee", () => {
+  it("is 1% with a 0.05 floor", () => {
+    expect(feeFor(100n * ONE)).toBe(1n * ONE);
+    expect(feeFor(1n * ONE)).toBe(ONE / 20n);
+  });
+});
+
+describe("status from events", () => {
+  const ev = (...names: string[]) => names.map((name) => ({ name }));
+  it("follows the lifecycle", () => {
+    expect(derivedStatus(ev())).toBeNull();
+    expect(derivedStatus(ev("created"))).toBe("ActivePrimary");
+    expect(derivedStatus(ev("created", "penalized", "failed_over"))).toBe("ActiveBackup");
+    expect(derivedStatus(ev("created", "proof"))).toBe("ProofSubmitted");
+    expect(derivedStatus(ev("created", "proof", "disputed"))).toBe("Disputed");
+    expect(derivedStatus(ev("created", "proof", "confirmed", "settled"))).toBe("Settled");
+    expect(derivedStatus(ev("created", "failed_over", "penalized", "refunded"))).toBe("Refunded");
+    expect(derivedStatus(ev("deposit_created"))).toBe("AwaitingFunds");
+    expect(derivedStatus(ev("deposit_created", "funded"))).toBe("ActivePrimary");
+    expect(derivedStatus(ev("deposit_created", "cancelled"))).toBe("Cancelled");
+  });
+});
+
+describe("plain-words text", () => {
+  const nameOf = (a: string) => (a === "GA" ? "Provider A" : a === "GB" ? "Provider B" : a);
+  const e = (name: string, data: Record<string, unknown>): IndexedEvent => ({ name, payoutId: "x", data, ledger: 1, txHash: "ab".repeat(32), closedAt: "2026-12-22T21:00:00Z" });
+
+  it("never shows contract state names", () => {
+    for (const s of ["ActivePrimary", "ActiveBackup", "ProofSubmitted", "Disputed", "Settled", "Refunded"] as const) {
+      expect(headline(s, 1, nameOf, "GB")).not.toMatch(/Active|Proof|Submitted/);
+    }
+  });
+  it("describes failover and settlement with amounts", () => {
+    expect(describeEvent(e("failed_over", { provider: "GB" }), nameOf)!.text).toBe("The deadline passed. Provider B is taking over as backup.");
+    const settled = describeEvent(e("settled", { provider: "GB", to_provider: "1028000000", bonus: "20000000" }), nameOf)!;
+    expect(settled.text).toContain("102.80 tUSDC");
+    expect(settled.text).toContain("2.00 tUSDC");
+    expect(settled.explorerUrl).toContain("/tx/");
+  });
+  it("describes refunds with a reason", () => {
+    expect(describeEvent(e("refunded", { to_sender: "1050000000", reason: 0 }), nameOf)!.text).toContain("both providers missed");
+    expect(describeEvent(e("refunded", { to_sender: "1010000000", reason: 1 }), nameOf)!.text).toContain("bank account was invalid");
+  });
+});
+
+describe("transaction relay allowlist", () => {
+  it("allows calls to Landed and the demo token, and the demo trustline", () => {
+    expect(transactionAllowed(txWith(new Contract(CONTRACT).call("confirm_received")), args).ok).toBe(true);
+    expect(transactionAllowed(txWith(new Contract(TOKEN).call("balance")), args).ok).toBe(true);
+    expect(transactionAllowed(txWith(Operation.changeTrust({ asset: new Asset("tUSDC", issuer) })), args).ok).toBe(true);
+  });
+  it("refuses everything else", () => {
+    expect(transactionAllowed(txWith(new Contract(OTHER).call("x")), args).ok).toBe(false);
+    expect(transactionAllowed(txWith(Operation.payment({ destination: issuer, asset: Asset.native(), amount: "1" })), args).ok).toBe(false);
+    expect(transactionAllowed(txWith(Operation.changeTrust({ asset: new Asset("EVIL", issuer) })), args).ok).toBe(false);
+    expect(transactionAllowed("not xdr", args).ok).toBe(false);
+  });
+});
