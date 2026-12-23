@@ -120,3 +120,10 @@ The PRD says the v1 contract has no upgrade function, which keeps users from hav
 ## Not built (see above)
 
 - No other contract changes were made.
+
+## Public reliability score (23 December 2026)
+
+- **What it is:** each provider gets a 0 to 100 score on the Providers page and in `GET /v1/providers`, computed as `(delivered + 1) / (delivered + missed + disputes lost + 2)`. A provider with no history scores 50 and shows as "New" until it has 5 jobs; then 90 and up is Good, 70 to 89 Fair, below 70 Poor.
+- **Source:** only the counters the contract already keeps, so anyone can recompute it. It needs no contract change and no upgrade.
+- **What it does not do:** it does not set fees or deposits. The PRD's pitch said a score would set them; that would change money rules, so I did not do it without your say-so. It only breaks ties: when two providers offer the same naira, the higher score is named main provider.
+- **Limits:** the counters are lifetime totals with no weighting for job size or recency, and the demo providers are simulated, so Provider A's low score comes from the Kill button, not from real failures.

@@ -37,7 +37,7 @@ export function Providers({ info }: { info: DemoInfo | null }) {
       <section className="card" aria-labelledby="pv-h">
         <h2 id="pv-h">Providers</h2>
         <p className="hint" style={{ marginTop: 0 }}>
-          Each provider keeps a deposit in the contract. It is reserved while a payout is live and is what pays the penalty if the provider misses its deadline. Read from the chain.
+          Each provider keeps a deposit in the contract. It is reserved while a payout is live and is what pays the penalty if the provider misses its deadline. Read from the chain. The reliability score is computed from the contract's own counters (delivered, missed, disputes lost), starts at 50 and is shown as "New" until a provider has 5 jobs. It is informational: it does not change fees or deposits.
         </p>
         <div style={{ overflowX: "auto" }}>
           <table>
@@ -48,6 +48,7 @@ export function Providers({ info }: { info: DemoInfo | null }) {
                 <th className="num">Deposit</th>
                 <th className="num">Reserved</th>
                 <th className="num">T-bill collateral</th>
+                <th className="num">Reliability</th>
                 <th className="num">Delivered</th>
                 <th className="num">Missed</th>
                 <th className="num">Disputes lost</th>
@@ -65,6 +66,14 @@ export function Providers({ info }: { info: DemoInfo | null }) {
                   <td className="num">{p.onchain ? usd(p.onchain.deposit, code) : "–"}</td>
                   <td className="num">{p.onchain ? usd(p.onchain.reserved, code) : "–"}</td>
                   <td className="num">{p.onchain && p.onchain.tbillDeposit && p.onchain.tbillDeposit !== "0" ? `${usd(p.onchain.tbillDeposit, "mTBILL")} (reserved ${usd(p.onchain.tbillReserved, "mTBILL")})` : "–"}</td>
+                  <td className="num" data-testid={`reliability-${p.id}`}>
+                    {p.reliability ? (
+                      <>
+                        <strong>{p.reliability.score}</strong>/100 <span className={`pill ${p.reliability.label === "Poor" ? "bad" : p.reliability.label === "New" ? "" : "ok"}`}>{p.reliability.label}</span>
+                        <div className="hint">{p.reliability.jobs} job{p.reliability.jobs === 1 ? "" : "s"}</div>
+                      </>
+                    ) : "–"}
+                  </td>
                   <td className="num">{p.onchain?.delivered ?? "–"}</td>
                   <td className="num">{p.onchain?.missed ?? "–"}</td>
                   <td className="num">{p.onchain?.disputesLost ?? "–"}</td>

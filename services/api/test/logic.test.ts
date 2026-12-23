@@ -1,7 +1,7 @@
 import { Account, Asset, Keypair, Operation, TransactionBuilder, Contract, BASE_FEE } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { NETWORK_PASSPHRASE, ONE, StrKeyHelpers } from "./helpers.js";
-import { derivedStatus, describeEvent, feeFor, headline, transactionAllowed, type IndexedEvent } from "../src/logic.js";
+import { derivedStatus, describeEvent, feeFor, headline, reliability, transactionAllowed, type IndexedEvent } from "../src/logic.js";
 
 const CONTRACT = StrKeyHelpers.contract(0x11);
 const TOKEN = StrKeyHelpers.contract(0x22);
@@ -70,5 +70,26 @@ describe("transaction relay allowlist", () => {
     expect(transactionAllowed(txWith(Operation.payment({ destination: issuer, asset: Asset.native(), amount: "1" })), args).ok).toBe(false);
     expect(transactionAllowed(txWith(Operation.changeTrust({ asset: new Asset("EVIL", issuer) })), args).ok).toBe(false);
     expect(transactionAllowed("not xdr", args).ok).toBe(false);
+  });
+});
+
+describe("reliability", () => {
+  it("starts a provider with no history at 50 and labels it New", () => {
+    expect(reliability(0, 0, 0)).toEqual({ score: 50, jobs: 0, label: "New" });
+  });
+  it("rewards deliveries and punishes misses and lost disputes", () => {
+    expect(reliability(9, 0, 0)).toEqual({ score: 91, jobs: 9, label: "Good" });
+    expect(reliability(8, 2, 0).label).toBe("Fair");
+    expect(reliability(3, 5, 2).label).toBe("Poor");
+  });
+  it("stays between 0 and 100 and falls as failures rise", () => {
+    let prev = 101;
+    for (let m = 0; m < 50; m++) {
+      const r = reliability(10, m, 0);
+      expect(r.score).toBeGreaterThanOrEqual(0);
+      expect(r.score).toBeLessThanOrEqual(100);
+      expect(r.score).toBeLessThanOrEqual(prev);
+      prev = r.score;
+    }
   });
 });

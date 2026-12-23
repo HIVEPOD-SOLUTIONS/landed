@@ -202,6 +202,7 @@ The committed `artifacts/landed.wasm` is reproducible (SHA-256 `b129071c…c6080
 - **The Circle-USDC instance uses small payouts (5 USDC)** because the faucet limits how much USDC a wallet can hold. It is not the one-command path: it needs the manual faucet step, and the web demo wallet's "Get test tokens" button only works with the self-issued token.
 - **Not built:** P2 CCTP deposits and a real provider sandbox (they need Circle's cross-chain infrastructure and a licensed partner's credentials). Everything else in the PRD's P0, P1 and P2 lists was built; passkeys are experimental (see above).
 - Penalties, windows and the 100% reserve are untested assumptions. A bank transfer stuck as "pending" costs the provider a penalty; that may be too harsh.
+- Reliability scores per provider are shown but do not set fees or deposits (see `DECISIONS.md`). Not built: CCTP deposits, a real provider sandbox, Smart Account Kit and OpenZeppelin Relayer.
 - Still needed: interview five people about failed payouts. The name "Landed" was checked on 23 Dec 2026: other uses exist (landed.com, npm `landed`); no trademark search was done.
 
 ## Comparison with similar projects

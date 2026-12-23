@@ -41,7 +41,7 @@ import {
   type Recipient,
   type TermsDetails,
 } from "@landed/shared";
-import { derivedStatus, describeEvent, feeFor, headline, isActiveStatus, transactionAllowed, type IndexedEvent } from "./logic.js";
+import { derivedStatus, describeEvent, feeFor, headline, isActiveStatus, reliability, transactionAllowed, type IndexedEvent } from "./logic.js";
 
 export interface ApiDeps {
   state: LandedState;
@@ -52,7 +52,7 @@ export interface ApiDeps {
   fetchTimeoutMs?: number;
 }
 
-type Offer = { id: "A" | "B"; name: string; address: string; fiat_minor: bigint; url: string };
+type Offer = { id: "A" | "B"; name: string; address: string; fiat_minor: bigint; url: string; score: number };
 
 export function createApi(deps: ApiDeps) {
   const s = deps.state;
@@ -295,7 +295,7 @@ export function createApi(deps: ApiDeps) {
           if (onchain.deposit - onchain.reserved < reserve && !(await tbillCovers(onchain, reserve))) return void excluded.push({ name: p.name, reason: "not enough free deposit for this amount" });
           const o = await fetchJson<{ fiat_minor: string }>(`${p.url}/offer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ amount: amount.toString() }) });
           if (!o.ok) return void excluded.push({ name: p.name, reason: "offline" });
-          offers.push({ id: p.id, name: p.name, address: p.address, fiat_minor: BigInt(o.body.fiat_minor), url: p.url });
+          offers.push({ id: p.id, name: p.name, address: p.address, fiat_minor: BigInt(o.body.fiat_minor), url: p.url, score: reliability(onchain.delivered, onchain.missed, onchain.disputesLost).score });
         } catch {
           excluded.push({ name: p.name, reason: "offline" });
         }
@@ -306,8 +306,9 @@ export function createApi(deps: ApiDeps) {
     }
 
     // Best naira amount is primary, next is backup. Both quotes pay the recipient
-    // the SAME naira amount: the lower offer.
-    offers.sort((x, y) => (x.fiat_minor === y.fiat_minor ? x.id.localeCompare(y.id) : x.fiat_minor > y.fiat_minor ? -1 : 1));
+    // the SAME naira amount: the lower offer. When two offers are equal the more
+    // reliable provider goes first (an off-chain choice; it moves no money differently).
+    offers.sort((x, y) => (x.fiat_minor === y.fiat_minor ? y.score - x.score || x.id.localeCompare(y.id) : x.fiat_minor > y.fiat_minor ? -1 : 1));
     const primary = offers[0]!;
     const backup = offers[1]!;
     const fiatMinor = backup.fiat_minor;
@@ -486,6 +487,7 @@ export function createApi(deps: ApiDeps) {
           name: p.name,
           address: p.address,
           rate_kobo_per_usdc: p.rate,
+          reliability: onchain ? reliability(onchain.delivered, onchain.missed, onchain.disputesLost) : null,
           online: Boolean(agent && agent.ok && !agent.body.killed),
           agent_state: !agent || !agent.ok ? "unreachable" : agent.body.killed ? "killed (demo)" : "running",
           onchain,

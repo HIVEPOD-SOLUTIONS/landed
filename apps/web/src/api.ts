@@ -89,6 +89,7 @@ export interface ProviderRow {
   address: string;
   rate_kobo_per_usdc: string;
   online: boolean;
+  reliability: { score: number; jobs: number; label: "New" | "Good" | "Fair" | "Poor" } | null;
   agent_state: string;
   onchain: { active: boolean; deposit: string; reserved: string; delivered: number; missed: number; disputesLost: number; tbillDeposit?: string; tbillReserved?: string } | null;
 }

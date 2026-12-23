@@ -180,3 +180,25 @@ export function transactionAllowed(envelopeXdr: string, a: AllowArgs): { ok: tru
   return { ok: true };
 }
 
+
+/** Jobs a provider needs before its score is shown as more than "New". */
+export const SCORE_MIN_JOBS = 5;
+
+export interface Reliability {
+  /** 0 to 100. Delivered jobs over all jobs, with one imagined success and one imagined failure so a provider with no history starts at 50. */
+  score: number;
+  jobs: number;
+  label: "New" | "Good" | "Fair" | "Poor";
+}
+
+/**
+ * A provider's public reliability, computed only from the counters the contract
+ * keeps (delivered, missed, disputes lost). It changes no money rule: it is shown
+ * to users and used to break ties when two providers offer the same naira.
+ */
+export function reliability(delivered: number, missed: number, disputesLost: number): Reliability {
+  const jobs = delivered + missed + disputesLost;
+  const score = Math.round((100 * (delivered + 1)) / (jobs + 2));
+  const label = jobs < SCORE_MIN_JOBS ? "New" : score >= 90 ? "Good" : score >= 70 ? "Fair" : "Poor";
+  return { score, jobs, label };
+}
