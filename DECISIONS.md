@@ -6,7 +6,11 @@ Where this build departs from, or fills a gap in, the PRD. Newest decisions last
 
 On 22 December 2026 I read the OpenAnchor repository (`ezekiel6262/openanchor`, HEAD pushed 2026-12-22 16:40 UTC): its README, `anchor-server/src/matching.ts`, `keeper.ts` and the escrow contract `contracts/escrow/src/lib.rs`. The escrow's public functions are `open_trade`, `accept`, `mark_sent`, `release`, `refund_after_deadline`, `freeze`, `resolve`. A trade has **one** agent; if that agent never pays, anyone can call `refund_after_deadline` and the user is refunded. A search of the contract and server for backup, fallback, reassign and failover found nothing. So OpenAnchor has bonds, escrow, disputes and refunds, but **no automatic backup delivery**. That is Landed's lead claim.
 
-Not done: I did not search the DoraHacks builds page for "off-ramp", "payout" and "anchor" (it needs a browser session). The owner should still do that before submitting.
+**DoraHacks builds search, 23 December 2026** (done by the owner, pasted in; I read titles and one-line descriptions only, not the code, and only the first page of each list):
+- *off-ramp* (24 builds): none describes a backup provider or automatic failover. Closest: **AnchorVault** (Stellar/Soroban; routes liquidity providers to authorised off-ramp anchors), Dotpay (USDC escrow, off-ramp via Stellar), x402-Ramp, Zend, MicoPay. These are escrow or ramp products.
+- *payout* (369 builds, mostly Stellar): arisan/savings circles, milestone escrow and split payouts. Overlaps in ideas only: **Relay** (recover interrupted payouts without paying a committed row twice, like our idempotent provider sends), **Windowproof** (finds when a payout can get stuck), **Verdict** (a unique deposit address per trader, like our `W...` addresses), **Locked Route** (cross-border escrow whose payout address cannot be redirected), Solidara (passkey claims).
+- *anchor* (224 builds): OpenAnchor (reviewed above), Titian (peer-to-peer on-ramp with a zkTLS bank-transfer proof), and many projects that anchor hashes on Stellar.
+- **Conclusion:** none of the listed blurbs describes a pre-chosen backup provider that takes over automatically and is paid from the first provider's penalty. That is a statement about descriptions, not a guarantee: a project could do it without saying so. Reading AnchorVault's repository is the check still worth doing before claiming uniqueness.
 
 ## Tooling and versions
 
