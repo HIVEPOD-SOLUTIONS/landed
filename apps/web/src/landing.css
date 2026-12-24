@@ -466,3 +466,12 @@ main.lp-main { padding: 0; animation: none; }
   .lp-block, .lp-card, .lp-nav { transition: none; }
   .lp-block:hover, .lp-card:hover { transform: none; }
 }
+
+/* ---------- Signed-out app pages (sign in, providers, a shared payout link): no sidebar ---------- */
+
+.lp.public main { animation: rise 520ms var(--ease-calm) both; }
+.lp-nav-links a[aria-current="page"] { color: var(--tx-0); background: var(--bg-1); }
+
+@media (max-width: 560px) {
+  .public-pill { display: none; }
+}

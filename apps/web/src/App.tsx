@@ -8,6 +8,7 @@ import { ExternalIcon, LandedMark, NavIcon } from "./icons";
 import { Auth } from "./Auth";
 import { Landing } from "./Landing";
 import { signOut, useSession } from "./session";
+import "./landing.css";
 
 type Route = { name: "home" } | { name: "signin" } | { name: "send" } | { name: "providers" } | { name: "payout"; id: string };
 
@@ -101,6 +102,73 @@ export function App() {
 
   if (route.name === "home") return <Landing info={info} signedIn={session !== null} />;
 
+  const wide = route.name === "providers" || route.name === "signin" || (route.name === "send" && !session);
+  const page = (
+    <main className={wide ? "col-wide" : "col"} key={route.name === "payout" ? route.id : route.name}>
+      <div className="stack-24">
+        {route.name === "send" && session && (
+          <header className="stack-8">
+            <h1 className="page-heading">Send money to a bank account</h1>
+            <p className="support">The provider failed. The payment didn't. A backup provider takes over automatically if the first one misses its deadline.</p>
+          </header>
+        )}
+        {(route.name === "signin" || (route.name === "send" && !session)) && (
+          <header className="stack-8">
+            <h1 className="page-heading">Sign in to Landed</h1>
+            <p className="support">{route.name === "send" ? "Sign in with a passkey to send a payout." : "Landed uses passkeys instead of passwords."}</p>
+          </header>
+        )}
+        {infoError && (
+          <Notice kind="error">
+            The Landed API is not reachable right now. Start it with <code>./landed start</code>.
+          </Notice>
+        )}
+        {route.name === "signin" && (session ? <Notice kind="ok">You are signed in. <a href="#/send">Send a payout</a>.</Notice> : <Auth onDone={() => (location.hash = "#/send")} />)}
+        {route.name === "send" && (session ? <Send info={info} session={session} onSent={sent} /> : <Auth />)}
+        {route.name === "providers" && <Providers info={info} />}
+        {route.name === "payout" && <Payout id={route.id} info={info} />}
+
+        <footer className="footer caption">
+          Landed is a hackathon demo on Stellar testnet. The bank and exchange rate are simulated, and the attestor and arbiter are trusted in this version.
+          {info && (
+            <>
+              {" "}
+              <a href={info.contract_url} target="_blank" rel="noreferrer">
+                View the contract <ExternalIcon size={12} />
+                <span className="sr-only">(opens in a new tab)</span>
+              </a>
+            </>
+          )}
+        </footer>
+      </div>
+    </main>
+  );
+
+  // Signed out: no app sidebar. The same top bar as the landing page, and the page underneath.
+  if (!session) {
+    const onAuth = route.name === "signin" || route.name === "send";
+    return (
+      <div className="lp public">
+        <header className="lp-nav scrolled">
+          <div className="lp-wrap lp-nav-in">
+            {brand}
+            <nav aria-label="Main" className="lp-nav-links">
+              <a href="#/">Home</a>
+              <a href="#/providers" aria-current={route.name === "providers" ? "page" : undefined}>Providers</a>
+            </nav>
+            <div className="lp-nav-cta">
+              <span className="env-pill banner public-pill" role="note" title="Stellar testnet. The bank and the exchange rate are simulated. No real money.">
+                Testnet · simulated bank
+              </span>
+              {!onAuth && <a href="#/signin" className="btn btn-primary btn-compact">Sign in</a>}
+            </div>
+          </div>
+        </header>
+        {page}
+      </div>
+    );
+  }
+
   return (
     <div className={`shell${collapsed ? " collapsed" : ""}${drawer ? " drawer-open" : ""}`}>
       <aside className="sidebar" id="sidebar" aria-label="Sidebar">
@@ -133,7 +201,7 @@ export function App() {
                 <span className="side-text">Contract</span>
               </a>
             )}
-            {session ? (
+            {session && (
               <div className="account" title={session.account}>
                 <span className="avatar" aria-hidden="true">{session.kind === "passkey" ? NavIcon.signin() : "D"}</span>
                 <span className="side-text account-text">
@@ -144,8 +212,6 @@ export function App() {
                   {NavIcon.signout()}
                 </button>
               </div>
-            ) : (
-              link("signin", "Sign in", "#/signin", NavIcon.signin)
             )}
           </div>
         </div>
@@ -169,44 +235,7 @@ export function App() {
         </header>
 
         <div className="frame">
-          <main className={route.name === "providers" || route.name === "signin" || (route.name === "send" && !session) ? "col-wide" : "col"} key={route.name === "payout" ? route.id : route.name}>
-            <div className="stack-24">
-              {route.name === "send" && (
-                <header className="stack-8">
-                  <h1 className="page-heading">Send money to a bank account</h1>
-                  <p className="support">The provider failed. The payment didn't. A backup provider takes over automatically if the first one misses its deadline.</p>
-                </header>
-              )}
-              {(route.name === "signin" || (route.name === "send" && !session)) && (
-                <header className="stack-8">
-                  {route.name === "signin" && <h1 className="page-heading">Sign in to Landed</h1>}
-                  <p className="support">{route.name === "signin" ? "Landed uses passkeys instead of passwords." : "Sign in with a passkey to send a payout."}</p>
-                </header>
-              )}
-              {infoError && (
-                <Notice kind="error">
-                  The Landed API is not reachable right now. Start it with <code>./landed start</code>.
-                </Notice>
-              )}
-              {route.name === "signin" && (session ? <Notice kind="ok">You are signed in. <a href="#/send">Send a payout</a>.</Notice> : <Auth onDone={() => (location.hash = "#/send")} />)}
-              {route.name === "send" && (session ? <Send info={info} session={session} onSent={sent} /> : <Auth />)}
-              {route.name === "providers" && <Providers info={info} />}
-              {route.name === "payout" && <Payout id={route.id} info={info} />}
-
-              <footer className="footer caption">
-                Landed is a hackathon demo on Stellar testnet. The bank and exchange rate are simulated, and the attestor and arbiter are trusted in this version.
-                {info && (
-                  <>
-                    {" "}
-                    <a href={info.contract_url} target="_blank" rel="noreferrer">
-                      View the contract <ExternalIcon size={12} />
-                      <span className="sr-only">(opens in a new tab)</span>
-                    </a>
-                  </>
-                )}
-              </footer>
-            </div>
-          </main>
+          {page}
         </div>
       </div>
     </div>
