@@ -72,6 +72,13 @@ export function Auth({ onDone }: { onDone?: () => void }) {
           <Notice kind="error">{error}</Notice>
         </div>
       )}
+      <div className="caption" style={{ gridColumn: "1 / -1" }}>
+        No passkey on this device?{" "}
+        <button type="button" className="text-action" style={{ minHeight: 32, fontSize: 13 }} onClick={() => { startDemoKey(); onDone?.(); }} disabled={busy !== null}>
+          Continue with a demo key
+        </button>
+        . It is a throwaway testnet key kept in this browser, not protected by a passkey.
+      </div>
       <p className="caption" style={{ gridColumn: "1 / -1" }}>
         Testnet only. Passkey accounts are not audited and have one key with no recovery: if you delete the passkey, the account cannot be used again. Tested with Chrome's virtual authenticator, not yet with a physical sensor.
       </p>

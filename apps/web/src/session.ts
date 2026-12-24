@@ -3,8 +3,9 @@
 // and checked on chain by their passkey account. A sponsor pays the network fee, so the
 // account never needs XLM.
 //
-// Fallback: a browser without passkeys can still use a throwaway testnet key kept in
-// localStorage (wallet.ts). It is labelled as such and only offered when passkeys are missing.
+// Fallback: someone with no passkey on their device can still use a throwaway testnet key
+// kept in localStorage (wallet.ts). It is labelled "Demo key" and offered as a small link
+// under the passkey buttons, so a judge without a passkey is never stuck.
 
 import { useSyncExternalStore } from "react";
 import { api, type SponsoredAction } from "./api";
@@ -70,7 +71,7 @@ export async function signIn(): Promise<Session> {
   return s;
 }
 
-/** Only for browsers without passkeys: a throwaway testnet key kept in this browser. */
+/** For devices with no passkey: a throwaway testnet key kept in this browser. */
 export function startDemoKey(): Session {
   const s: Session = { kind: "demo-key", account: getWallet().public };
   write(s);

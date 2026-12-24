@@ -156,7 +156,7 @@ export function Send({ info, session, onSent }: { info: DemoInfo | null; session
         <p className="small">
           {session.kind === "passkey"
             ? "A smart account on the Stellar test network that only your passkey controls. Every payout you send is signed with your passkey; a sponsor pays the network fee."
-            : "A throwaway key kept in this browser, because it cannot use passkeys. It only works on the Stellar test network."}
+            : "A throwaway key kept in this browser, not protected by a passkey. It only works on the Stellar test network. Sign out and create a passkey account to protect it."}
         </p>
         <dl className="rows">
           <Row label="Account">
