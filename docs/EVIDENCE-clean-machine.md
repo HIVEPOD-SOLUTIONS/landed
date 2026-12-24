@@ -16,3 +16,15 @@ Attempt 1 exposed a real weakness: the client waited for a dropped transaction a
 ## Real-browser check of the same build
 
 `npm run ui-tour` ran against this clean-clone demo in headless Chrome 148: the recipient-passkey flow (the web app's own `navigator.credentials` code against Chrome's virtual WebAuthn authenticator, confirming a payout on testnet), a failover with the Kill button at 375 px, and a deposit-address payout. 7 of 7 checks passed in a single run (an earlier run's deposit flow failed because of a bug in the tour script, which had left provider A killed; fixed and re-run).
+
+## Re-run on 24 December 2026, contract version 4
+
+The same test, repeated on the final code. A fresh `git clone` of the repository at commit `b665129` (the public repository also clones without any login and shows the same commit), then `npm install` (210 packages, 45 s), `npm run demo` (it deployed a brand-new contract, `CDV2NIAVDD5YDBLJSLQ63FPZZBU4R6OA47Q72BLBRLJSW7YKZFMAHMNV`, with no saved state) and `npm run smoke`.
+
+- `npm run smoke`: **PASS**, the failover settled in 140 s.
+- create_payout: [`2fd3637d…`](https://stellar.expert/explorer/testnet/tx/2fd3637dbc0e796673697a9d38db81aad2dd700d5361e96159037d196f30383f)
+- penalized (provider A, killed): [`e1945f81…`](https://stellar.expert/explorer/testnet/tx/e1945f811c537d393e3bcd21951594726adb268e0c71b5f152cbb1b51b495c2c)
+- proof (provider B): [`2850c2d3…`](https://stellar.expert/explorer/testnet/tx/2850c2d3b673ed46b829763c0a22d85dd1c6febc1e3898ef7757e2c9e048127e)
+- confirm_received: [`0fc715ba…`](https://stellar.expert/explorer/testnet/tx/0fc715ba79f9248a93d6458c93306eef6cfa1af854da8bc154a25b82e077ac42)
+
+Not re-run on the clean clone: `npm run ui-tour` (it passed 9 of 9 on the working copy, see `docs/EVIDENCE.md` notes) and the full scenario evidence.
