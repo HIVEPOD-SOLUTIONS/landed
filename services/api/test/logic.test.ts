@@ -106,3 +106,19 @@ describe("reliability", () => {
     }
   });
 });
+
+describe("reliability matches the contract's integer formula", () => {
+  // contracts/landed/src/lib.rs computes score = (200 * (d + 1) + denom) / (2 * denom) on integers.
+  const contractScore = (d: number, jobs: number): number => Number((200n * BigInt(d + 1) + BigInt(jobs + 2)) / (2n * BigInt(jobs + 2)));
+  it("gives the same score and label over a grid", () => {
+    for (let d = 0; d < 40; d++)
+      for (let m = 0; m < 40; m++)
+        for (let l = 0; l < 4; l++) {
+          const jobs = d + m + l;
+          const r = reliability(d, m, l);
+          expect(r.score, `d=${d} m=${m} l=${l}`).toBe(contractScore(d, jobs));
+          const label = jobs < 5 ? "New" : r.score >= 90 ? "Good" : r.score >= 70 ? "Fair" : "Poor";
+          expect(r.label).toBe(label);
+        }
+  });
+});

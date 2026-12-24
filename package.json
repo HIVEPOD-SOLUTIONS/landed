@@ -26,6 +26,7 @@
     "fake-paystack": "tsx scripts/fake-paystack.ts",
     "cctp:in": "tsx scripts/cctp-in.ts",
     "unpause": "tsx scripts/unpause.ts",
+    "multisig": "tsx scripts/multisig.ts",
     "smoke": "tsx scripts/smoke.ts",
     "upgrade": "tsx scripts/upgrade.ts",
     "ui-tour": "tsx scripts/ui-tour.ts"

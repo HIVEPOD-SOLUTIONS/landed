@@ -1,0 +1,1478 @@
+{
+  "contractId": "CBHI4MBZ5VV2HDDUSC22ZJGOFIVWXOBKV4R3ZDJ3ME2YXV6LEJWG74Z4",
+  "tokenId": "CAE2H4XWX4VZ3XMHKI4YB6WZJSPIBDD4XXDDC7PDLWNWVH6THDH7IYLU",
+  "results": [
+    {
+      "name": "normal",
+      "payoutId": "c5aed9bf8b8682d5ee7097c37e1119612ad2719fbfac597b57521e54b78cbac5",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 64,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "895c0fda5b112723d9dca6414cc875ad1e66860b651939a492ece6cc754a33d6",
+          "url": "https://stellar.expert/explorer/testnet/tx/895c0fda5b112723d9dca6414cc875ad1e66860b651939a492ece6cc754a33d6"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "c0ddb3016d711c70ce5facc8d2b2bf87bb4f62f7a6c8e5408e4d19de1b9d6990",
+          "url": "https://stellar.expert/explorer/testnet/tx/c0ddb3016d711c70ce5facc8d2b2bf87bb4f62f7a6c8e5408e4d19de1b9d6990"
+        },
+        {
+          "kind": "proof",
+          "hash": "5f02442d1f474f68c3efce0d449d277d922395b76c3b28d259433f0289f02a83",
+          "url": "https://stellar.expert/explorer/testnet/tx/5f02442d1f474f68c3efce0d449d277d922395b76c3b28d259433f0289f02a83"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "1075.25",
+          "providerAWallet": "5700.005",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4129.665",
+          "providerBDeposit": "298.00",
+          "providerATbillDeposit": "291.4285709",
+          "providerBTbillWallet": "45.8095261",
+          "senderTbillWallet": "5.8095241",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.08",
+          "insurance": "0.00",
+          "contractHolds": "310.08"
+        },
+        "after": {
+          "sender": "973.75",
+          "providerAWallet": "5801.305",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4129.665",
+          "providerBDeposit": "298.00",
+          "providerATbillDeposit": "291.4285709",
+          "providerBTbillWallet": "45.8095261",
+          "senderTbillWallet": "5.8095241",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.28",
+          "insurance": "0.00",
+          "contractHolds": "310.28"
+        }
+      },
+      "notes": [
+        "payout c5aed9bf8b8682d5ee7097c37e1119612ad2719fbfac597b57521e54b78cbac5",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)"
+      ]
+    },
+    {
+      "name": "failover",
+      "payoutId": "132f0bb6b2dc802f5a26f18d92a8969da613a265f2727a6d3094c37f81df0a25",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 131,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "58484706cdd93ada3fdf54313ff6538fef12ec90ee60849812bdad2434caa022",
+          "url": "https://stellar.expert/explorer/testnet/tx/58484706cdd93ada3fdf54313ff6538fef12ec90ee60849812bdad2434caa022"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "cd511d253221205dce9b417dfabe3fa8ae1bdd8f905df25c8cc69be95239377f",
+          "url": "https://stellar.expert/explorer/testnet/tx/cd511d253221205dce9b417dfabe3fa8ae1bdd8f905df25c8cc69be95239377f"
+        },
+        {
+          "kind": "penalized",
+          "hash": "26c2251389ae2ff4d676f0bedff31cfceb3f1c9bef69601fb84d00c7785b61e4",
+          "url": "https://stellar.expert/explorer/testnet/tx/26c2251389ae2ff4d676f0bedff31cfceb3f1c9bef69601fb84d00c7785b61e4"
+        },
+        {
+          "kind": "proof",
+          "hash": "9e59654f19234c4ee76a3f0d55f5c7c911db6821286d39988669e4db3cd0c5c1",
+          "url": "https://stellar.expert/explorer/testnet/tx/9e59654f19234c4ee76a3f0d55f5c7c911db6821286d39988669e4db3cd0c5c1"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "973.75",
+          "providerAWallet": "5801.305",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4129.665",
+          "providerBDeposit": "298.00",
+          "providerATbillDeposit": "291.4285709",
+          "providerBTbillWallet": "45.8095261",
+          "senderTbillWallet": "5.8095241",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.28",
+          "insurance": "0.00",
+          "contractHolds": "310.28"
+        },
+        "after": {
+          "sender": "872.25",
+          "providerAWallet": "5801.305",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "298.00",
+          "providerATbillDeposit": "289.5238089",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "5.8095241",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.48",
+          "insurance": "0.00",
+          "contractHolds": "310.48"
+        }
+      },
+      "notes": [
+        "payout 132f0bb6b2dc802f5a26f18d92a8969da613a265f2727a6d3094c37f81df0a25",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "killed provider A right after the payout was created",
+        "A's late penalty was charged in mTBILL: \"Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty.\""
+      ]
+    },
+    {
+      "name": "bothfail",
+      "payoutId": "a8232885b56df276eaf1fb3f4b85bc08e22efc9bce5375b1bc654f6b1f966a1a",
+      "finalStatus": "Refunded",
+      "ok": true,
+      "seconds": 189,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "b4f44dd4d3e767e4a01f276bd0effeb01d83a33cc5d80aab1a850ff94fe2179f",
+          "url": "https://stellar.expert/explorer/testnet/tx/b4f44dd4d3e767e4a01f276bd0effeb01d83a33cc5d80aab1a850ff94fe2179f"
+        },
+        {
+          "kind": "penalized",
+          "hash": "6e93cf1ab8c61e57340a30daac0bbc01fc85f596f8b49ba7c5a8b6d934c94ccb",
+          "url": "https://stellar.expert/explorer/testnet/tx/6e93cf1ab8c61e57340a30daac0bbc01fc85f596f8b49ba7c5a8b6d934c94ccb"
+        },
+        {
+          "kind": "penalized",
+          "hash": "9b74547022a7a63501f5379e59c31c606bb77d02915873a3bf1b9f1691a47a64",
+          "url": "https://stellar.expert/explorer/testnet/tx/9b74547022a7a63501f5379e59c31c606bb77d02915873a3bf1b9f1691a47a64"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "872.25",
+          "providerAWallet": "5801.305",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "298.00",
+          "providerATbillDeposit": "289.5238089",
+          "providerBTbillWallet": "0.00",
+          "senderTbillWallet": "5.8095241",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.48",
+          "insurance": "0.00",
+          "contractHolds": "310.48"
+        },
+        "after": {
+          "sender": "874.25",
+          "providerAWallet": "5801.305",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "287.6190469",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.48",
+          "insurance": "0.00",
+          "contractHolds": "308.48"
+        }
+      },
+      "notes": [
+        "payout a8232885b56df276eaf1fb3f4b85bc08e22efc9bce5375b1bc654f6b1f966a1a",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "killed both providers"
+      ]
+    },
+    {
+      "name": "baddest",
+      "payoutId": "cdd7c095bf2d214765ee638417cd26ac809e5b307617dd8f1bae9a0c391d704f",
+      "finalStatus": "Refunded",
+      "ok": true,
+      "seconds": 43,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "453aa0bbb8fc277c8e469bd5fac31d7e6fd0614cb21cb60cd33b6bd09f462f7d",
+          "url": "https://stellar.expert/explorer/testnet/tx/453aa0bbb8fc277c8e469bd5fac31d7e6fd0614cb21cb60cd33b6bd09f462f7d"
+        },
+        {
+          "kind": "refunded",
+          "hash": "33636a63fbab5ac94aeb2c10c397e55a54f6cdb761534d09d58e96a2df53731d",
+          "url": "https://stellar.expert/explorer/testnet/tx/33636a63fbab5ac94aeb2c10c397e55a54f6cdb761534d09d58e96a2df53731d"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "874.25",
+          "providerAWallet": "5801.305",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "287.6190469",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.48",
+          "insurance": "0.00",
+          "contractHolds": "308.48"
+        },
+        "after": {
+          "sender": "874.25",
+          "providerAWallet": "5801.305",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "287.6190469",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.48",
+          "insurance": "0.00",
+          "contractHolds": "308.48"
+        }
+      },
+      "notes": [
+        "payout cdd7c095bf2d214765ee638417cd26ac809e5b307617dd8f1bae9a0c391d704f",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)"
+      ]
+    },
+    {
+      "name": "dispute",
+      "payoutId": "70846e6eca40b102899536d8268264578535c390e62746aadf179c9c2b9363a6",
+      "finalStatus": "Refunded",
+      "ok": true,
+      "seconds": 61,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "708814d8bbaaa569b943615264a7fddaca343187706e055dfd129611feeead1e",
+          "url": "https://stellar.expert/explorer/testnet/tx/708814d8bbaaa569b943615264a7fddaca343187706e055dfd129611feeead1e"
+        },
+        {
+          "kind": "open_dispute (sender)",
+          "hash": "73208ab6e71d1b868b0f17dab6b9fd5ccc4c8fb96d608e05ff0692ab22011601",
+          "url": "https://stellar.expert/explorer/testnet/tx/73208ab6e71d1b868b0f17dab6b9fd5ccc4c8fb96d608e05ff0692ab22011601"
+        },
+        {
+          "kind": "resolve_dispute: sender wins (arbiter)",
+          "hash": "a10d857c8c01c2e3990e18b02120780bae9ceedeaff19a2a92c2f2504157e639",
+          "url": "https://stellar.expert/explorer/testnet/tx/a10d857c8c01c2e3990e18b02120780bae9ceedeaff19a2a92c2f2504157e639"
+        },
+        {
+          "kind": "proof",
+          "hash": "97a6e1bd083ede754d2db170ad2186c5b8054e186207efd9a86671915a17a4cb",
+          "url": "https://stellar.expert/explorer/testnet/tx/97a6e1bd083ede754d2db170ad2186c5b8054e186207efd9a86671915a17a4cb"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "874.25",
+          "providerAWallet": "5801.305",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "287.6190469",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.48",
+          "insurance": "0.00",
+          "contractHolds": "308.48"
+        },
+        "after": {
+          "sender": "874.25",
+          "providerAWallet": "5801.305",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.48",
+          "insurance": "0.00",
+          "contractHolds": "308.48"
+        }
+      },
+      "notes": [
+        "payout 70846e6eca40b102899536d8268264578535c390e62746aadf179c9c2b9363a6",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "claimant record for the disputing sender: 4 opened, 2 rejected, 2 upheld (flagged as a repeat claimant)"
+      ]
+    },
+    {
+      "name": "deposit",
+      "payoutId": "2ffffd5a684a0805840252b3c73752c40da2a5087a985290d1548d06cada704b",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 69,
+      "txs": [
+        {
+          "kind": "create_deposit_payout (sender)",
+          "hash": "6d11c22bf1ef2f5a10b4d270a48987787e15a6716ab0334a95c4a449db4b910d",
+          "url": "https://stellar.expert/explorer/testnet/tx/6d11c22bf1ef2f5a10b4d270a48987787e15a6716ab0334a95c4a449db4b910d"
+        },
+        {
+          "kind": "token transfer to the W... deposit address (sender wallet)",
+          "hash": "6272511dbcc0619521a386171a7dd852acc7d506352fb944b019271bd3d3c935",
+          "url": "https://stellar.expert/explorer/testnet/tx/6272511dbcc0619521a386171a7dd852acc7d506352fb944b019271bd3d3c935"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "e1f0b9e7f15f21424b79fdaeee6357852432aa0b18eb5f4ce8114fa1bd72c278",
+          "url": "https://stellar.expert/explorer/testnet/tx/e1f0b9e7f15f21424b79fdaeee6357852432aa0b18eb5f4ce8114fa1bd72c278"
+        },
+        {
+          "kind": "funded",
+          "hash": "2384a752467377bf2accd9a858bad148f770ec221e314a88e42e94ba86324295",
+          "url": "https://stellar.expert/explorer/testnet/tx/2384a752467377bf2accd9a858bad148f770ec221e314a88e42e94ba86324295"
+        },
+        {
+          "kind": "proof",
+          "hash": "384b46abca6bd560a03e1215ee22e37653fceeb966f72cdf29ce07d0623c5e5a",
+          "url": "https://stellar.expert/explorer/testnet/tx/384b46abca6bd560a03e1215ee22e37653fceeb966f72cdf29ce07d0623c5e5a"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "874.25",
+          "providerAWallet": "5801.305",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.48",
+          "insurance": "0.00",
+          "contractHolds": "308.48"
+        },
+        "after": {
+          "sender": "772.75",
+          "providerAWallet": "5902.605",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.68",
+          "insurance": "0.00",
+          "contractHolds": "308.68"
+        }
+      },
+      "notes": [
+        "deposit address WBHI4MBZ5VV2HDDUSC22ZJGOFIVWXOBKV4R3ZDJ3ME2YXV6LEJWG6KSZY3IOWCOSDQ7L4",
+        "payout 2ffffd5a684a0805840252b3c73752c40da2a5087a985290d1548d06cada704b"
+      ]
+    },
+    {
+      "name": "stray",
+      "payoutId": "91108765f2f5ba3fb1025afdd8c0a3f308ebda0a79b5b27c55cb980155b2b2d3",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 110,
+      "txs": [
+        {
+          "kind": "create_deposit_payout (sender)",
+          "hash": "35ee8ed1d8313cf869b926f65ede9cc5d487d87caa1e16e45ec89a254b7b0510",
+          "url": "https://stellar.expert/explorer/testnet/tx/35ee8ed1d8313cf869b926f65ede9cc5d487d87caa1e16e45ec89a254b7b0510"
+        },
+        {
+          "kind": "WRONG-amount transfer to the deposit address (50 of 101)",
+          "hash": "fbee7c44ed8bac8dabea644b365e68deee5d07447cd3d2d510055f719209bd42",
+          "url": "https://stellar.expert/explorer/testnet/tx/fbee7c44ed8bac8dabea644b365e68deee5d07447cd3d2d510055f719209bd42"
+        },
+        {
+          "kind": "refund_stray: 50.00 sent back",
+          "hash": "6b3e003a9245eff854696e5cd0c50b0d4443a08e766837645e89848e243bc2b5",
+          "url": "https://stellar.expert/explorer/testnet/tx/6b3e003a9245eff854696e5cd0c50b0d4443a08e766837645e89848e243bc2b5"
+        },
+        {
+          "kind": "exact transfer to the deposit address",
+          "hash": "6da7cb132e4247e192eb9f00826049ab49109b4045d8bec94a4cde41ce44a42c",
+          "url": "https://stellar.expert/explorer/testnet/tx/6da7cb132e4247e192eb9f00826049ab49109b4045d8bec94a4cde41ce44a42c"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "d8dde3ed7708e86f2225769cd3f0d8432e809ec3f6611e10c6d483df6720d218",
+          "url": "https://stellar.expert/explorer/testnet/tx/d8dde3ed7708e86f2225769cd3f0d8432e809ec3f6611e10c6d483df6720d218"
+        },
+        {
+          "kind": "funded",
+          "hash": "1f694c06dd68efc8142eccf5ff177914e4c9f84361d473f4608c2df7ed2046a4",
+          "url": "https://stellar.expert/explorer/testnet/tx/1f694c06dd68efc8142eccf5ff177914e4c9f84361d473f4608c2df7ed2046a4"
+        },
+        {
+          "kind": "proof",
+          "hash": "151c2315b9fe9a2994e170466745882e428f56e49bb3948b647a24bbbfcfecb9",
+          "url": "https://stellar.expert/explorer/testnet/tx/151c2315b9fe9a2994e170466745882e428f56e49bb3948b647a24bbbfcfecb9"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "772.75",
+          "providerAWallet": "5902.605",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.68",
+          "insurance": "0.00",
+          "contractHolds": "308.68"
+        },
+        "after": {
+          "sender": "671.25",
+          "providerAWallet": "6003.905",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.88",
+          "insurance": "0.00",
+          "contractHolds": "308.88"
+        }
+      },
+      "notes": [
+        "deposit address WBHI4MBZ5VV2HDDUSC22ZJGOFIVWXOBKV4R3ZDJ3ME2YXV6LEJWG76WKEUYHGGG34NUCC",
+        "payout 91108765f2f5ba3fb1025afdd8c0a3f308ebda0a79b5b27c55cb980155b2b2d3",
+        "unaccounted tokens in the contract afterwards: 0.00"
+      ]
+    },
+    {
+      "name": "rejected",
+      "payoutId": "e256bacd2c1cc4d97d49cbe716760b6b04a35011dc858e24786210c89d7a7fcf",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 72,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "aee6667aa9cd06e944528bf26d9778d6695be22b3432fed3aae13575cc273c37",
+          "url": "https://stellar.expert/explorer/testnet/tx/aee6667aa9cd06e944528bf26d9778d6695be22b3432fed3aae13575cc273c37"
+        },
+        {
+          "kind": "open_dispute + bond (sender)",
+          "hash": "4c0ee6368a3b6f2623b97e38ded695f1ce2ca2abc6a07274fe7e2a3b85b39589",
+          "url": "https://stellar.expert/explorer/testnet/tx/4c0ee6368a3b6f2623b97e38ded695f1ce2ca2abc6a07274fe7e2a3b85b39589"
+        },
+        {
+          "kind": "resolve_dispute: provider wins, bond forfeited (arbiter)",
+          "hash": "93a885e8baaf3b2d3ed576d25afbd44cae2c3dc01bec789f7349a2f15aaa497b",
+          "url": "https://stellar.expert/explorer/testnet/tx/93a885e8baaf3b2d3ed576d25afbd44cae2c3dc01bec789f7349a2f15aaa497b"
+        },
+        {
+          "kind": "proof",
+          "hash": "ff1e92844be6fe0777a1f707eb479de0a66b5e1d58333899d3974b92629788f5",
+          "url": "https://stellar.expert/explorer/testnet/tx/ff1e92844be6fe0777a1f707eb479de0a66b5e1d58333899d3974b92629788f5"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "671.25",
+          "providerAWallet": "6003.905",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "12.88",
+          "insurance": "0.00",
+          "contractHolds": "308.88"
+        },
+        "after": {
+          "sender": "564.75",
+          "providerAWallet": "6110.205",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "13.08",
+          "insurance": "0.00",
+          "contractHolds": "309.08"
+        }
+      },
+      "notes": [
+        "payout e256bacd2c1cc4d97d49cbe716760b6b04a35011dc858e24786210c89d7a7fcf",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "claimant record for the disputing sender: 5 opened, 3 rejected, 2 upheld (flagged as a repeat claimant)",
+        "the dispute bond was forfeited to the provider"
+      ]
+    },
+    {
+      "name": "quorum",
+      "payoutId": "e1135c6da6aabb9a35dfbfe83bef6f88eb168e98eb10da15da5d3443606776e1",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 50,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "702b30d08245c95a797943c7e609c26fb7723c9f366a0cbd8101d6a17120ae7d",
+          "url": "https://stellar.expert/explorer/testnet/tx/702b30d08245c95a797943c7e609c26fb7723c9f366a0cbd8101d6a17120ae7d"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "7b7b43a9a90cbb48be340e2cba653c700f0565fe919f51a513117c3f08f7e8bd",
+          "url": "https://stellar.expert/explorer/testnet/tx/7b7b43a9a90cbb48be340e2cba653c700f0565fe919f51a513117c3f08f7e8bd"
+        },
+        {
+          "kind": "proof",
+          "hash": "0fc75388c27314da667f1b6a5a17e9e254292d47ef916f86e929c88216642d85",
+          "url": "https://stellar.expert/explorer/testnet/tx/0fc75388c27314da667f1b6a5a17e9e254292d47ef916f86e929c88216642d85"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "564.75",
+          "providerAWallet": "6110.205",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "13.08",
+          "insurance": "0.00",
+          "contractHolds": "309.08"
+        },
+        "after": {
+          "sender": "463.25",
+          "providerAWallet": "6211.505",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "13.28",
+          "insurance": "0.00",
+          "contractHolds": "309.28"
+        }
+      },
+      "notes": [
+        "payout e1135c6da6aabb9a35dfbfe83bef6f88eb168e98eb10da15da5d3443606776e1",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "attestor-1 stopped (2 of 3 left, 2 needed)"
+      ]
+    },
+    {
+      "name": "passkey",
+      "payoutId": "3cd4a66acbad88c1691a2594476bed7534db93390d60056289cbaa7eab3fd92b",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 69,
+      "txs": [
+        {
+          "kind": "passkey smart account deployed (sponsor pays)",
+          "hash": "CBLG25ZRK67QHMJ6UE7ITBNZKDEYQHOXGX4ZX26OSTR6Z5IPYOQHR25P",
+          "url": "https://stellar.expert/explorer/testnet/contract/CBLG25ZRK67QHMJ6UE7ITBNZKDEYQHOXGX4ZX26OSTR6Z5IPYOQHR25P"
+        },
+        {
+          "kind": "create_payout (sender)",
+          "hash": "d3abde664966a6ac1842e3fadf324158cfec21cd872794f08bc57d877a103ebd",
+          "url": "https://stellar.expert/explorer/testnet/tx/d3abde664966a6ac1842e3fadf324158cfec21cd872794f08bc57d877a103ebd"
+        },
+        {
+          "kind": "confirm_received by the passkey account (fee paid by sponsor)",
+          "hash": "c630122c13e7f1e4448aacd570701e77621ba0f3dfc23646c54670dc9905f2e9",
+          "url": "https://stellar.expert/explorer/testnet/tx/c630122c13e7f1e4448aacd570701e77621ba0f3dfc23646c54670dc9905f2e9"
+        },
+        {
+          "kind": "proof",
+          "hash": "9716109be08613a0040053621d2a6dadd79faf86067d9bcc13bdf6faa01a6b08",
+          "url": "https://stellar.expert/explorer/testnet/tx/9716109be08613a0040053621d2a6dadd79faf86067d9bcc13bdf6faa01a6b08"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "463.25",
+          "providerAWallet": "6211.505",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "13.28",
+          "insurance": "0.00",
+          "contractHolds": "309.28"
+        },
+        "after": {
+          "sender": "361.75",
+          "providerAWallet": "6312.805",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "13.48",
+          "insurance": "0.00",
+          "contractHolds": "309.48"
+        }
+      },
+      "notes": [
+        "passkey smart account CBLG25ZRK67QHMJ6UE7ITBNZKDEYQHOXGX4ZX26OSTR6Z5IPYOQHR25P (public key 040ef978ff55efac…)",
+        "payout 3cd4a66acbad88c1691a2594476bed7534db93390d60056289cbaa7eab3fd92b",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "fee paid by the sponsor account GDBFLHZCXYNIMJOQQCHPJBJZESIWGJNJNRI5WHI7XZSRFUNHGVGANYTU",
+        "replay with a different expiry: refused"
+      ]
+    },
+    {
+      "name": "ownership",
+      "payoutId": "9a704d852b7925defb35745af4d0f3f542bbe0a51d22d9f99b12eb7d94c88357",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 116,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "a1cea403b6f4b0c986cbd4ba70072f6e6a5ffadea38be751737d846a700d1392",
+          "url": "https://stellar.expert/explorer/testnet/tx/a1cea403b6f4b0c986cbd4ba70072f6e6a5ffadea38be751737d846a700d1392"
+        },
+        {
+          "kind": "pause (owner)",
+          "hash": "fd2001628e24b89c49bb47aac5c4395ed9eec6dc31ed78bfcee9f158b97069cd",
+          "url": "https://stellar.expert/explorer/testnet/tx/fd2001628e24b89c49bb47aac5c4395ed9eec6dc31ed78bfcee9f158b97069cd"
+        },
+        {
+          "kind": "confirm_received while PAUSED (settlement is never blocked)",
+          "hash": "c2497447cf2451f3fc247ae55a1614ee57da4a8858cedf27e90c0a17518fcb9c",
+          "url": "https://stellar.expert/explorer/testnet/tx/c2497447cf2451f3fc247ae55a1614ee57da4a8858cedf27e90c0a17518fcb9c"
+        },
+        {
+          "kind": "unpause (owner)",
+          "hash": "6ee0ba6dfbe2037e37d6450c9ccaab81304aa856cbbb9717d188b26125ed79c7",
+          "url": "https://stellar.expert/explorer/testnet/tx/6ee0ba6dfbe2037e37d6450c9ccaab81304aa856cbbb9717d188b26125ed79c7"
+        },
+        {
+          "kind": "transfer_ownership (offer; nothing changes yet)",
+          "hash": "2563f0d1865e84543684526e02b962fb702cbfb1538b7ac10f5dba6aaf5b21ff",
+          "url": "https://stellar.expert/explorer/testnet/tx/2563f0d1865e84543684526e02b962fb702cbfb1538b7ac10f5dba6aaf5b21ff"
+        },
+        {
+          "kind": "accept_ownership (new owner)",
+          "hash": "8cfb8e981245060a93525cecefcb7780f506aa34c672343a3fbbda4c1f3acb16",
+          "url": "https://stellar.expert/explorer/testnet/tx/8cfb8e981245060a93525cecefcb7780f506aa34c672343a3fbbda4c1f3acb16"
+        },
+        {
+          "kind": "transfer_ownership back (new owner offers)",
+          "hash": "69871915b0bcd6b8dc4463faa6b1e06305ba5a09e4bd0ddbb9981ce4fa6d265c",
+          "url": "https://stellar.expert/explorer/testnet/tx/69871915b0bcd6b8dc4463faa6b1e06305ba5a09e4bd0ddbb9981ce4fa6d265c"
+        },
+        {
+          "kind": "accept_ownership (original owner)",
+          "hash": "04a07d21a1b6b9552bd1cdbd4a4caf154aa7e767d8cbbcea1b406ba2117463c8",
+          "url": "https://stellar.expert/explorer/testnet/tx/04a07d21a1b6b9552bd1cdbd4a4caf154aa7e767d8cbbcea1b406ba2117463c8"
+        },
+        {
+          "kind": "proof",
+          "hash": "7549b2f14706b5756ef444b201249ca4b7ac4ffb7c11207197475ee05d3cb938",
+          "url": "https://stellar.expert/explorer/testnet/tx/7549b2f14706b5756ef444b201249ca4b7ac4ffb7c11207197475ee05d3cb938"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "361.75",
+          "providerAWallet": "6312.805",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "13.48",
+          "insurance": "0.00",
+          "contractHolds": "309.48"
+        },
+        "after": {
+          "sender": "260.25",
+          "providerAWallet": "6414.105",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "13.68",
+          "insurance": "0.00",
+          "contractHolds": "309.68"
+        }
+      },
+      "notes": [
+        "payout 9a704d852b7925defb35745af4d0f3f542bbe0a51d22d9f99b12eb7d94c88357",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "a new payout while paused: refused as expected (quote failed after 4 tries: POST /v1/payouts -> 502 HostError: Error(Contract, #1))",
+        "pause by a non-owner: refused as expected (pause: HostError: Error(Contract, #48))",
+        "renounce_ownership: refused as expected (renounce_ownership: HostError: Error(Contract, #47))",
+        "pause by the OLD owner: refused as expected (pause: HostError: Error(Contract, #48))",
+        "contract version 4, owner GDDGTXF32DVJSZY4PXKDJQMXBXIKQQR7PASW7RI466ESUWHC2RHECJNS"
+      ]
+    },
+    {
+      "name": "multisig",
+      "payoutId": "98baf00240664ac97939eba3afe122ee5033d450679ded65b9b6ec3e0d85ba77",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 104,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "0068db29e267ef04a1439a6f02dbf0633f2d92a1544452101abd25a7c3b996f3",
+          "url": "https://stellar.expert/explorer/testnet/tx/0068db29e267ef04a1439a6f02dbf0633f2d92a1544452101abd25a7c3b996f3"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "9181a41a7f771660737e75b40ed4f83904ed86653e609b947efc74fcf2b85eef",
+          "url": "https://stellar.expert/explorer/testnet/tx/9181a41a7f771660737e75b40ed4f83904ed86653e609b947efc74fcf2b85eef"
+        },
+        {
+          "kind": "transfer_ownership: the admin offers ownership to the multisig account",
+          "hash": "12b14b373b86b564afb0edcc01760e26bed9323da2bf6c435601c191be8f4899",
+          "url": "https://stellar.expert/explorer/testnet/tx/12b14b373b86b564afb0edcc01760e26bed9323da2bf6c435601c191be8f4899"
+        },
+        {
+          "kind": "accept_ownership: signed by 2 of 3 keys",
+          "hash": "bfb265a7437cdf2c4d3447d0a257f51255601d23b93cc4b42c95b0e40818947e",
+          "url": "https://stellar.expert/explorer/testnet/tx/bfb265a7437cdf2c4d3447d0a257f51255601d23b93cc4b42c95b0e40818947e"
+        },
+        {
+          "kind": "pause: signed by keys 1 and 3",
+          "hash": "8228c97298739fca75ce99863c84f311a4ec2c4592915db1d7a52c9ffa006dcf",
+          "url": "https://stellar.expert/explorer/testnet/tx/8228c97298739fca75ce99863c84f311a4ec2c4592915db1d7a52c9ffa006dcf"
+        },
+        {
+          "kind": "unpause: signed by keys 2 and 3",
+          "hash": "e415a6895a7f6bdf127dadf276f4de30d51d136432ff4669f1aa6e4b69396074",
+          "url": "https://stellar.expert/explorer/testnet/tx/e415a6895a7f6bdf127dadf276f4de30d51d136432ff4669f1aa6e4b69396074"
+        },
+        {
+          "kind": "transfer_ownership back: signed by 2 of 3 keys",
+          "hash": "4491c9a8962ab3fd2aecd5c9e59565914deaf083d7c3f5fc922ca9610ef63137",
+          "url": "https://stellar.expert/explorer/testnet/tx/4491c9a8962ab3fd2aecd5c9e59565914deaf083d7c3f5fc922ca9610ef63137"
+        },
+        {
+          "kind": "accept_ownership: the admin takes it back",
+          "hash": "ed2ade6808ec38057c7725800214f87e128902acd0f29f5736571983dcc3d803",
+          "url": "https://stellar.expert/explorer/testnet/tx/ed2ade6808ec38057c7725800214f87e128902acd0f29f5736571983dcc3d803"
+        },
+        {
+          "kind": "proof",
+          "hash": "9402cc55a73d1165c0e0af7b037591fab0cd76ae9f8aebf9a6715d4b5e94e34a",
+          "url": "https://stellar.expert/explorer/testnet/tx/9402cc55a73d1165c0e0af7b037591fab0cd76ae9f8aebf9a6715d4b5e94e34a"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "260.25",
+          "providerAWallet": "6414.105",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "13.68",
+          "insurance": "0.00",
+          "contractHolds": "309.68"
+        },
+        "after": {
+          "sender": "158.75",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "13.88",
+          "insurance": "0.00",
+          "contractHolds": "309.88"
+        }
+      },
+      "notes": [
+        "payout 98baf00240664ac97939eba3afe122ee5033d450679ded65b9b6ec3e0d85ba77",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "multisig account CDVPL6PFZNTN5TBOSFJ6XPUWZLLXPE67STLRQWNLKGT7NRFNOOTE5ZQM: 2 of 3 ed25519 keys; it now owns the contract",
+        "pause with ONE of the three keys: refused as expected (pause: HostError: Error(Auth, InvalidAction))",
+        "pause by the old admin key: refused as expected (pause: HostError: Error(Contract, #48))",
+        "pause signed twice by the SAME key: refused as expected (pause: HostError: Error(Auth, InvalidAction))",
+        "ownership is back with GDDGTXF32DVJSZY4PXKDJQMXBXIKQQR7PASW7RI466ESUWHC2RHECJNS"
+      ]
+    },
+    {
+      "name": "failover-repeat-1",
+      "payoutId": "115608e17fc7432f257921b4f6a4b8ecc1701a7583d005e7ec8a5031d4b58b03",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 129,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "32f8f3e0a91baa7c8e5fe5e9d57cced60fab15ae4d926c24038cd947220afc55",
+          "url": "https://stellar.expert/explorer/testnet/tx/32f8f3e0a91baa7c8e5fe5e9d57cced60fab15ae4d926c24038cd947220afc55"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "466e369f18d51916804a60e20bc994e2ce17b34b35f94a3da5027a34bf7df676",
+          "url": "https://stellar.expert/explorer/testnet/tx/466e369f18d51916804a60e20bc994e2ce17b34b35f94a3da5027a34bf7df676"
+        },
+        {
+          "kind": "penalized",
+          "hash": "65870e6c6db103c7b41884de187316405781c40619f63473dbb06f468d54d76e",
+          "url": "https://stellar.expert/explorer/testnet/tx/65870e6c6db103c7b41884de187316405781c40619f63473dbb06f468d54d76e"
+        },
+        {
+          "kind": "proof",
+          "hash": "b98efd12bd64f79acb41c3d3474eb7fa539cc37ff67b260ac19c30c688d97aa4",
+          "url": "https://stellar.expert/explorer/testnet/tx/b98efd12bd64f79acb41c3d3474eb7fa539cc37ff67b260ac19c30c688d97aa4"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "1158.75",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4230.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "268.5714278",
+          "providerBTbillWallet": "47.7142881",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "13.88",
+          "insurance": "0.00",
+          "contractHolds": "309.88"
+        },
+        "after": {
+          "sender": "1057.25",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4332.265",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "266.6666658",
+          "providerBTbillWallet": "49.6190501",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "14.08",
+          "insurance": "0.00",
+          "contractHolds": "310.08"
+        }
+      },
+      "notes": [
+        "payout 115608e17fc7432f257921b4f6a4b8ecc1701a7583d005e7ec8a5031d4b58b03",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "killed provider A right after the payout was created",
+        "A's late penalty was charged in mTBILL: \"Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty.\""
+      ]
+    },
+    {
+      "name": "failover-repeat-2",
+      "payoutId": "1cc4181f7e488f083338fa17d326100a0f492277a89f700023285a25d1e56d16",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 132,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "4f1af31f98ab6e8df5603a9eed941c0206aef47904808c454b0b1dca7f1eea2d",
+          "url": "https://stellar.expert/explorer/testnet/tx/4f1af31f98ab6e8df5603a9eed941c0206aef47904808c454b0b1dca7f1eea2d"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "6f2ddeadecac35a4ab549685bf050c94a8e3fd0f04f7c0e93375e5d5b03f3ef0",
+          "url": "https://stellar.expert/explorer/testnet/tx/6f2ddeadecac35a4ab549685bf050c94a8e3fd0f04f7c0e93375e5d5b03f3ef0"
+        },
+        {
+          "kind": "penalized",
+          "hash": "05b205af66335b1013957ebf9425289b9eb3c96d73c1422eced1e458558483f2",
+          "url": "https://stellar.expert/explorer/testnet/tx/05b205af66335b1013957ebf9425289b9eb3c96d73c1422eced1e458558483f2"
+        },
+        {
+          "kind": "proof",
+          "hash": "b380783b62518410c3455d421b13d4c23b5763c8b862f58614ef3b34da998da2",
+          "url": "https://stellar.expert/explorer/testnet/tx/b380783b62518410c3455d421b13d4c23b5763c8b862f58614ef3b34da998da2"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "1057.25",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4332.265",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "266.6666658",
+          "providerBTbillWallet": "49.6190501",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "14.08",
+          "insurance": "0.00",
+          "contractHolds": "310.08"
+        },
+        "after": {
+          "sender": "955.75",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4433.565",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "264.7619038",
+          "providerBTbillWallet": "51.5238121",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "14.28",
+          "insurance": "0.00",
+          "contractHolds": "310.28"
+        }
+      },
+      "notes": [
+        "payout 1cc4181f7e488f083338fa17d326100a0f492277a89f700023285a25d1e56d16",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "killed provider A right after the payout was created",
+        "A's late penalty was charged in mTBILL: \"Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty.\""
+      ]
+    },
+    {
+      "name": "failover-repeat-3",
+      "payoutId": "cfdf645971af9b524962959a3a7b9ccaf81ee98202a1418dc64051f57ef92178",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 122,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "008fbc52a14fe011ec2ed9459dbf1fba8595a44d9726b9a21d7511ee3b9f4473",
+          "url": "https://stellar.expert/explorer/testnet/tx/008fbc52a14fe011ec2ed9459dbf1fba8595a44d9726b9a21d7511ee3b9f4473"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "cf3ea5582079029bb5017f21c04f9df4bbe64f9330fb5d2de4d722b054a32c67",
+          "url": "https://stellar.expert/explorer/testnet/tx/cf3ea5582079029bb5017f21c04f9df4bbe64f9330fb5d2de4d722b054a32c67"
+        },
+        {
+          "kind": "penalized",
+          "hash": "22037a7284be8b7f93f6dc162cbac62ef43d0a1dabce81038f5ac13568bad4c4",
+          "url": "https://stellar.expert/explorer/testnet/tx/22037a7284be8b7f93f6dc162cbac62ef43d0a1dabce81038f5ac13568bad4c4"
+        },
+        {
+          "kind": "proof",
+          "hash": "e248479151d2e46b3c1178108c00f318bc0c9897ab293b9e1994a54eead15b70",
+          "url": "https://stellar.expert/explorer/testnet/tx/e248479151d2e46b3c1178108c00f318bc0c9897ab293b9e1994a54eead15b70"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "955.75",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4433.565",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "264.7619038",
+          "providerBTbillWallet": "51.5238121",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "14.28",
+          "insurance": "0.00",
+          "contractHolds": "310.28"
+        },
+        "after": {
+          "sender": "854.25",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4534.865",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "262.8571418",
+          "providerBTbillWallet": "53.4285741",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "14.48",
+          "insurance": "0.00",
+          "contractHolds": "310.48"
+        }
+      },
+      "notes": [
+        "payout cfdf645971af9b524962959a3a7b9ccaf81ee98202a1418dc64051f57ef92178",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "killed provider A right after the payout was created",
+        "A's late penalty was charged in mTBILL: \"Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty.\""
+      ]
+    },
+    {
+      "name": "failover-repeat-4",
+      "payoutId": "e781573c3ba687871e5860b0c00f99702fac6686974eb954b73148fc0823af1b",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 133,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "1ffab63f3f67ae1a7e6c955a470b588cdcc92e23bcdbef6b4407a5139e46d3ce",
+          "url": "https://stellar.expert/explorer/testnet/tx/1ffab63f3f67ae1a7e6c955a470b588cdcc92e23bcdbef6b4407a5139e46d3ce"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "387be95c155570aa539e7ce30c46a5ec697435edb8b4986b95197aab61c18267",
+          "url": "https://stellar.expert/explorer/testnet/tx/387be95c155570aa539e7ce30c46a5ec697435edb8b4986b95197aab61c18267"
+        },
+        {
+          "kind": "penalized",
+          "hash": "b44b2526ac22d286382ab7349e8b596afd8b944ca658b6555111022bfd80cc45",
+          "url": "https://stellar.expert/explorer/testnet/tx/b44b2526ac22d286382ab7349e8b596afd8b944ca658b6555111022bfd80cc45"
+        },
+        {
+          "kind": "proof",
+          "hash": "3a964b2c54dd4a182733f9180eeccf24b2f3c6d875b60b37514eee8ff90c853e",
+          "url": "https://stellar.expert/explorer/testnet/tx/3a964b2c54dd4a182733f9180eeccf24b2f3c6d875b60b37514eee8ff90c853e"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "854.25",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4534.865",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "262.8571418",
+          "providerBTbillWallet": "53.4285741",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "14.48",
+          "insurance": "0.00",
+          "contractHolds": "310.48"
+        },
+        "after": {
+          "sender": "752.75",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4636.165",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "260.9523798",
+          "providerBTbillWallet": "55.3333361",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "14.68",
+          "insurance": "0.00",
+          "contractHolds": "310.68"
+        }
+      },
+      "notes": [
+        "payout e781573c3ba687871e5860b0c00f99702fac6686974eb954b73148fc0823af1b",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "killed provider A right after the payout was created",
+        "A's late penalty was charged in mTBILL: \"Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty.\""
+      ]
+    },
+    {
+      "name": "failover-repeat-5",
+      "payoutId": "ac2bbe6eca6c1a027dd2e0378b2a3726a8a4d6653fad7b10632ce10504423435",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 129,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "b76ae51cb98d42d995c5ff3d83f7172db1c558c1885d744e5c8d46ea62b66e68",
+          "url": "https://stellar.expert/explorer/testnet/tx/b76ae51cb98d42d995c5ff3d83f7172db1c558c1885d744e5c8d46ea62b66e68"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "c0dd5067295e9445fcacab0a5eb30393f42a8c694c9000f22dbbbcd0e78a53cd",
+          "url": "https://stellar.expert/explorer/testnet/tx/c0dd5067295e9445fcacab0a5eb30393f42a8c694c9000f22dbbbcd0e78a53cd"
+        },
+        {
+          "kind": "penalized",
+          "hash": "05cc3bb459d5fd50809831b6b9b4b59cd9117c0e61a5c786c5129e3506baefb1",
+          "url": "https://stellar.expert/explorer/testnet/tx/05cc3bb459d5fd50809831b6b9b4b59cd9117c0e61a5c786c5129e3506baefb1"
+        },
+        {
+          "kind": "proof",
+          "hash": "6377184a5dd0dca0f7888bd6d3e3e12fdee3aef9c72146dd3bcfb3da16628ffb",
+          "url": "https://stellar.expert/explorer/testnet/tx/6377184a5dd0dca0f7888bd6d3e3e12fdee3aef9c72146dd3bcfb3da16628ffb"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "752.75",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4636.165",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "260.9523798",
+          "providerBTbillWallet": "55.3333361",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "14.68",
+          "insurance": "0.00",
+          "contractHolds": "310.68"
+        },
+        "after": {
+          "sender": "651.25",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4737.465",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "259.0476178",
+          "providerBTbillWallet": "57.2380981",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "14.88",
+          "insurance": "0.00",
+          "contractHolds": "310.88"
+        }
+      },
+      "notes": [
+        "payout ac2bbe6eca6c1a027dd2e0378b2a3726a8a4d6653fad7b10632ce10504423435",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "killed provider A right after the payout was created",
+        "A's late penalty was charged in mTBILL: \"Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty.\""
+      ]
+    },
+    {
+      "name": "failover-repeat-6",
+      "payoutId": "9d31f065e7868bc876d130367713d492a348e2426ac19e75a0644e5cf46d7a76",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 134,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "dd650eff9ed4cf58e3de92f75c96f832a4a521025488b4d5f8ba43f80dfe53d5",
+          "url": "https://stellar.expert/explorer/testnet/tx/dd650eff9ed4cf58e3de92f75c96f832a4a521025488b4d5f8ba43f80dfe53d5"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "30cd96806a11961cf2e1ac798553a4c2c445859aa6a2f9cd80ee4b3ab62ec72c",
+          "url": "https://stellar.expert/explorer/testnet/tx/30cd96806a11961cf2e1ac798553a4c2c445859aa6a2f9cd80ee4b3ab62ec72c"
+        },
+        {
+          "kind": "penalized",
+          "hash": "c63bdf670fda198e4e3a8601233b0ed1f75c74dc1a7d2058587c21f9a2fe7753",
+          "url": "https://stellar.expert/explorer/testnet/tx/c63bdf670fda198e4e3a8601233b0ed1f75c74dc1a7d2058587c21f9a2fe7753"
+        },
+        {
+          "kind": "proof",
+          "hash": "f5e9eed04ea8b054be12f740ec7e9c0e75e9d33cbadf6669111a254a35a12b69",
+          "url": "https://stellar.expert/explorer/testnet/tx/f5e9eed04ea8b054be12f740ec7e9c0e75e9d33cbadf6669111a254a35a12b69"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "651.25",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4737.465",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "259.0476178",
+          "providerBTbillWallet": "57.2380981",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "14.88",
+          "insurance": "0.00",
+          "contractHolds": "310.88"
+        },
+        "after": {
+          "sender": "549.75",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4838.765",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "257.1428558",
+          "providerBTbillWallet": "59.1428601",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "15.08",
+          "insurance": "0.00",
+          "contractHolds": "311.08"
+        }
+      },
+      "notes": [
+        "payout 9d31f065e7868bc876d130367713d492a348e2426ac19e75a0644e5cf46d7a76",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "killed provider A right after the payout was created",
+        "A's late penalty was charged in mTBILL: \"Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty.\""
+      ]
+    },
+    {
+      "name": "failover-repeat-7",
+      "payoutId": "2737848e5194b21c886ef8779c5e1ddd6f6b8bb7b2c0f9338c8e6f8da29d64e0",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 117,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "10a101a860a4e3bff5c5548e3ffb90b424f3a2a629d19e568599de0602c6b7e6",
+          "url": "https://stellar.expert/explorer/testnet/tx/10a101a860a4e3bff5c5548e3ffb90b424f3a2a629d19e568599de0602c6b7e6"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "6d5a594b2eead5822e53130620ad4e4ae84ac23dc22dc8ebdeaf320a871e6aab",
+          "url": "https://stellar.expert/explorer/testnet/tx/6d5a594b2eead5822e53130620ad4e4ae84ac23dc22dc8ebdeaf320a871e6aab"
+        },
+        {
+          "kind": "penalized",
+          "hash": "9a8255006aa8bac2aad9eee471ffb5ecdc3707b7b351e93bab525f556eb0664c",
+          "url": "https://stellar.expert/explorer/testnet/tx/9a8255006aa8bac2aad9eee471ffb5ecdc3707b7b351e93bab525f556eb0664c"
+        },
+        {
+          "kind": "proof",
+          "hash": "ef942824c880f53ced43741d1aa60b583220804b6d9b0a68796effbebcf15964",
+          "url": "https://stellar.expert/explorer/testnet/tx/ef942824c880f53ced43741d1aa60b583220804b6d9b0a68796effbebcf15964"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "549.75",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4838.765",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "257.1428558",
+          "providerBTbillWallet": "59.1428601",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "15.08",
+          "insurance": "0.00",
+          "contractHolds": "311.08"
+        },
+        "after": {
+          "sender": "448.25",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4940.065",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "255.2380938",
+          "providerBTbillWallet": "61.0476221",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "15.28",
+          "insurance": "0.00",
+          "contractHolds": "311.28"
+        }
+      },
+      "notes": [
+        "payout 2737848e5194b21c886ef8779c5e1ddd6f6b8bb7b2c0f9338c8e6f8da29d64e0",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "killed provider A right after the payout was created",
+        "A's late penalty was charged in mTBILL: \"Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty.\""
+      ]
+    },
+    {
+      "name": "failover-repeat-8",
+      "payoutId": "49a41ffabf999d71296ba56cce83fae655d79c90b3332d5c33271442dc076bf0",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 146,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "c7ad5057f72b8e4cc346f4ceecaf8ba021403f309101c6ce0659bdd4eade850e",
+          "url": "https://stellar.expert/explorer/testnet/tx/c7ad5057f72b8e4cc346f4ceecaf8ba021403f309101c6ce0659bdd4eade850e"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "85783374faccbac972c2944ce3db1007cf39e253bb9b44b3ed42d13c9d158dd4",
+          "url": "https://stellar.expert/explorer/testnet/tx/85783374faccbac972c2944ce3db1007cf39e253bb9b44b3ed42d13c9d158dd4"
+        },
+        {
+          "kind": "penalized",
+          "hash": "1ca83634b49e87fbbdf1bb04e1652f88029cf71b8f9ddbcb6923e284756dc0ff",
+          "url": "https://stellar.expert/explorer/testnet/tx/1ca83634b49e87fbbdf1bb04e1652f88029cf71b8f9ddbcb6923e284756dc0ff"
+        },
+        {
+          "kind": "proof",
+          "hash": "488d09d9874b5fb52b4363c236ecaa799a541a030ca49f76e47ba567c60421d9",
+          "url": "https://stellar.expert/explorer/testnet/tx/488d09d9874b5fb52b4363c236ecaa799a541a030ca49f76e47ba567c60421d9"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "448.25",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "4940.065",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "255.2380938",
+          "providerBTbillWallet": "61.0476221",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "15.28",
+          "insurance": "0.00",
+          "contractHolds": "311.28"
+        },
+        "after": {
+          "sender": "346.75",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "5041.365",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "253.3333318",
+          "providerBTbillWallet": "62.9523841",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "15.48",
+          "insurance": "0.00",
+          "contractHolds": "311.48"
+        }
+      },
+      "notes": [
+        "payout 49a41ffabf999d71296ba56cce83fae655d79c90b3332d5c33271442dc076bf0",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "killed provider A right after the payout was created",
+        "A's late penalty was charged in mTBILL: \"Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty.\""
+      ]
+    },
+    {
+      "name": "failover-repeat-9",
+      "payoutId": "57246e7993b6f286afd4cedd4b3039565c6dab64f3e874206aed32434677db55",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 129,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "0e8f79724aa7e218dea00755f06267e028a359da117affe136d887f5d72dfeae",
+          "url": "https://stellar.expert/explorer/testnet/tx/0e8f79724aa7e218dea00755f06267e028a359da117affe136d887f5d72dfeae"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "af1ba4bef8925bf481dd43f855cdde76ab357e335e764dee670fb387c2aae83f",
+          "url": "https://stellar.expert/explorer/testnet/tx/af1ba4bef8925bf481dd43f855cdde76ab357e335e764dee670fb387c2aae83f"
+        },
+        {
+          "kind": "penalized",
+          "hash": "d6babed788df29894c09c19f4813ca0cf2228ee66f1b19ffc89c433df5ff93b5",
+          "url": "https://stellar.expert/explorer/testnet/tx/d6babed788df29894c09c19f4813ca0cf2228ee66f1b19ffc89c433df5ff93b5"
+        },
+        {
+          "kind": "proof",
+          "hash": "5df5cd785e46afa44d82d9f8a2b5ad4023aecc356afe70a8057495df7cf1d2df",
+          "url": "https://stellar.expert/explorer/testnet/tx/5df5cd785e46afa44d82d9f8a2b5ad4023aecc356afe70a8057495df7cf1d2df"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "346.75",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "5041.365",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "253.3333318",
+          "providerBTbillWallet": "62.9523841",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "15.48",
+          "insurance": "0.00",
+          "contractHolds": "311.48"
+        },
+        "after": {
+          "sender": "245.25",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "5142.665",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "251.4285698",
+          "providerBTbillWallet": "64.8571461",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "15.68",
+          "insurance": "0.00",
+          "contractHolds": "311.68"
+        }
+      },
+      "notes": [
+        "payout 57246e7993b6f286afd4cedd4b3039565c6dab64f3e874206aed32434677db55",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "killed provider A right after the payout was created",
+        "A's late penalty was charged in mTBILL: \"Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty.\""
+      ]
+    },
+    {
+      "name": "failover-repeat-10",
+      "payoutId": "189013820c151c402b57c73ce773cb4ce933c4ae3c4c68c0719f8dce4a09fe1c",
+      "finalStatus": "Settled",
+      "ok": true,
+      "seconds": 136,
+      "txs": [
+        {
+          "kind": "create_payout (sender)",
+          "hash": "7a5bd3c68641cd2aed34e9ff605d5ba0057773843d0de69f980c0d78f34c3122",
+          "url": "https://stellar.expert/explorer/testnet/tx/7a5bd3c68641cd2aed34e9ff605d5ba0057773843d0de69f980c0d78f34c3122"
+        },
+        {
+          "kind": "confirm_received (sender)",
+          "hash": "d0f044a17f9e68484233db3def7cb842a55962b6fa1e978aa2848dd6e5226c85",
+          "url": "https://stellar.expert/explorer/testnet/tx/d0f044a17f9e68484233db3def7cb842a55962b6fa1e978aa2848dd6e5226c85"
+        },
+        {
+          "kind": "penalized",
+          "hash": "cd48fd55166744ba45e9cfdfc94706f36c159a5ef7ca7145c5d567723f59bc1c",
+          "url": "https://stellar.expert/explorer/testnet/tx/cd48fd55166744ba45e9cfdfc94706f36c159a5ef7ca7145c5d567723f59bc1c"
+        },
+        {
+          "kind": "proof",
+          "hash": "d77b2243893b575913a342e88b46f48d816cc8a4381f6617fb2833df9fd97c3d",
+          "url": "https://stellar.expert/explorer/testnet/tx/d77b2243893b575913a342e88b46f48d816cc8a4381f6617fb2833df9fd97c3d"
+        }
+      ],
+      "balances": {
+        "before": {
+          "sender": "245.25",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "5142.665",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "251.4285698",
+          "providerBTbillWallet": "64.8571461",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "15.68",
+          "insurance": "0.00",
+          "contractHolds": "311.68"
+        },
+        "after": {
+          "sender": "143.75",
+          "providerAWallet": "6515.405",
+          "providerADeposit": "0.00",
+          "providerBWallet": "5243.965",
+          "providerBDeposit": "296.00",
+          "providerATbillDeposit": "249.5238078",
+          "providerBTbillWallet": "66.7619081",
+          "senderTbillWallet": "7.7142861",
+          "bondsHeld": "0.00",
+          "protocolFees": "15.88",
+          "insurance": "0.00",
+          "contractHolds": "311.88"
+        }
+      },
+      "notes": [
+        "payout 189013820c151c402b57c73ce773cb4ce933c4ae3c4c68c0719f8dce4a09fe1c",
+        "reserve taken: primary 120% (rated Poor), backup 100% (rated Fair)",
+        "killed provider A right after the payout was created",
+        "A's late penalty was charged in mTBILL: \"Provider A missed its deadline and was charged a 1.904762 mTBILL late penalty.\""
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiFailure, type DemoInfo, type PayoutSnapshot } from "./api";
-import { Notice, Skeleton, StatusPill, mmss, naira, usd, useNow } from "./ui";
+import { Notice, Skeleton, StatusPill, mmss, naira, short, usd, useNow } from "./ui";
 import { loadPasskey, signPayload } from "./passkey";
 import { confirmWithOzWallet, loadOzWallet } from "./ozwallet";
 import { getWallet } from "./wallet";
@@ -117,6 +117,23 @@ export function Payout({ id, info }: { id: string; info: DemoInfo | null }) {
             <>
               <dt>Collateral posted</dt>
               <dd>{snap.primary.name}: {snap.collateral.primary} · {snap.backup.name}: {snap.collateral.backup}</dd>
+            </>
+          )}
+          {snap.reserve_bps && (
+            <>
+              <dt>Deposit reserved</dt>
+              <dd>
+                {snap.primary.name}: {snap.reserve_bps.primary / 100}%{snap.reserve_bps.primary > 10_000 ? " (raised: rated Poor)" : ""} · {snap.backup.name}: {snap.reserve_bps.backup / 100}%{snap.reserve_bps.backup > 10_000 ? " (raised: rated Poor)" : ""}
+              </dd>
+            </>
+          )}
+          {snap.dispute?.record && (
+            <>
+              <dt>Dispute opened by</dt>
+              <dd data-testid="dispute-claimant">
+                {short(snap.dispute.by)}: {snap.dispute.record.opened} opened, {snap.dispute.record.rejected} rejected, {snap.dispute.record.upheld} upheld{" "}
+                {snap.dispute.record.flagged && <span className="pill bad">Repeat claimant</span>}
+              </dd>
             </>
           )}
           {snap.bond_held && snap.bond_held !== "0" && (

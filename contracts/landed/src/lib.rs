@@ -29,7 +29,7 @@ const TTL_THRESHOLD: u32 = 100_000; // about 5.8 days of ledgers
 const TTL_EXTEND: u32 = 535_680; // about 31 days of ledgers (>= 30 days for active payouts)
 const BPS: i128 = 10_000;
 /// Contract code version (see `version()`).
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// What the T-bill oracle must provide: the price of one T-bill unit in the main
 /// token (7 decimals) and when it was last updated.
@@ -182,8 +182,77 @@ fn bps_of(env: &Env, amount: i128, bps: u32) -> i128 {
     }
 }
 
-fn reserve_of(env: &Env, p: &Payout) -> i128 {
-    bps_of(env, p.amount, p.rules.reserve_bps)
+/// Jobs a provider needs before its reliability is more than "New".
+pub const SCORE_MIN_JOBS: u32 = 5;
+/// A Poor provider reserves 12/10 of the normal reserve (so 120% when the rule is 100%). Only ever
+/// more than the rule, never less, so a sender is never less covered than the rule says.
+const POOR_RESERVE_NUM: u32 = 12;
+const POOR_RESERVE_DEN: u32 = 10;
+
+/// Reliability tiers, from the provider's own counters. Same formula as the API's TypeScript:
+/// score = round(100 * (delivered + 1) / (jobs + 2)), shown as New below 5 jobs.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Tier {
+    New,
+    Good,
+    Fair,
+    Poor,
+}
+
+fn reliability_of(prov: &Provider) -> (u32, u32, Tier) {
+    let jobs = prov.delivered.saturating_add(prov.missed).saturating_add(prov.disputes_lost);
+    let denom = jobs as u64 + 2;
+    // Integer form of Math.round(100 * (d + 1) / denom), rounding halves up.
+    let score = ((200 * (prov.delivered as u64 + 1) + denom) / (2 * denom)) as u32;
+    let tier = if jobs < SCORE_MIN_JOBS {
+        Tier::New
+    } else if score >= 90 {
+        Tier::Good
+    } else if score >= 70 {
+        Tier::Fair
+    } else {
+        Tier::Poor
+    };
+    (score, jobs, tier)
+}
+
+fn tier_symbol(env: &Env, t: Tier) -> Symbol {
+    Symbol::new(
+        env,
+        match t {
+            Tier::New => "New",
+            Tier::Good => "Good",
+            Tier::Fair => "Fair",
+            Tier::Poor => "Poor",
+        },
+    )
+}
+
+/// The reserve (basis points of the payout) this provider must hold for a new payout.
+fn reserve_bps_for(rules: &Rules, prov: &Provider) -> u32 {
+    match reliability_of(prov).2 {
+        Tier::Poor => rules.reserve_bps.saturating_mul(POOR_RESERVE_NUM) / POOR_RESERVE_DEN,
+        _ => rules.reserve_bps,
+    }
+}
+
+fn write_reserve_bps(env: &Env, id: &BytesN<32>, primary_bps: u32, backup_bps: u32) {
+    let key = DataKey::ReserveBps(id.clone());
+    env.storage().persistent().set(&key, &(primary_bps, backup_bps));
+    extend_persistent(env, &key);
+}
+
+/// What one provider reserved (or must reserve) for this payout, in the main token.
+fn reserve_of(env: &Env, p: &Payout, backup: bool) -> i128 {
+    let bps = match env
+        .storage()
+        .persistent()
+        .get::<_, (u32, u32)>(&DataKey::ReserveBps(p.id.clone()))
+    {
+        Some((a, b)) => if backup { b } else { a },
+        None => p.rules.reserve_bps,
+    };
+    bps_of(env, p.amount, bps)
 }
 
 fn validate_rules(env: &Env, r: &Rules) {
@@ -478,7 +547,7 @@ fn release_reserve(env: &Env, p: &mut Payout, backup: bool) {
     if in_tbill {
         prov.tbill_reserved = sub(prov.tbill_reserved, units);
     } else {
-        prov.reserved = sub(prov.reserved, reserve_of(env, p));
+        prov.reserved = sub(prov.reserved, reserve_of(env, p, backup));
     }
     write_provider(env, &addr, &prov);
     if backup {
@@ -708,6 +777,48 @@ fn take_bond(env: &Env, p: &mut Payout) -> (i128, Option<Address>) {
     }
     p.bond = 0;
     (bond, holder)
+}
+
+fn read_claimant(env: &Env, who: &Address) -> ClaimantRecord {
+    env.storage().persistent().get(&DataKey::Claimant(who.clone())).unwrap_or_default()
+}
+
+fn write_claimant(env: &Env, who: &Address, r: &ClaimantRecord) {
+    let key = DataKey::Claimant(who.clone());
+    env.storage().persistent().set(&key, r);
+    extend_persistent(env, &key);
+}
+
+fn record_dispute_opened(env: &Env, id: &BytesN<32>, by: &Address) {
+    let mut r = read_claimant(env, by);
+    r.opened = r.opened.saturating_add(1);
+    write_claimant(env, by, &r);
+    let key = DataKey::Disputer(id.clone());
+    env.storage().persistent().set(&key, by);
+    extend_persistent(env, &key);
+}
+
+/// The arbiter ruled. Recorded against whoever opened the dispute (nothing for a payout whose
+/// dispute was opened before version 4).
+fn record_dispute_outcome(env: &Env, id: &BytesN<32>, upheld: bool) {
+    let who: Option<Address> = env.storage().persistent().get(&DataKey::Disputer(id.clone()));
+    if let Some(who) = who {
+        let mut r = read_claimant(env, &who);
+        if upheld {
+            r.upheld = r.upheld.saturating_add(1);
+        } else {
+            r.rejected = r.rejected.saturating_add(1);
+        }
+        write_claimant(env, &who, &r);
+    }
+}
+
+/// A repeat claimant: at least two rejected disputes, and at least half of everything they opened.
+/// Informational only.
+pub const FLAG_MIN_REJECTED: u32 = 2;
+
+fn is_flagged(r: &ClaimantRecord) -> bool {
+    r.rejected >= FLAG_MIN_REJECTED && (r.rejected as u64) * 2 >= r.opened as u64
 }
 
 const REASON_BOTH_FAILED: u32 = 0;
@@ -1069,10 +1180,11 @@ impl LandedContract {
         let (rules, mut prim, mut back) =
             precheck(&env, &sender, &request, &primary_quote, &primary_sig, &backup_quote, &backup_sig)?;
         // 6. Both providers can cover the reserve (in the main token, or in T-bills).
-        let reserve = bps_of(&env, request.amount, rules.reserve_bps);
+        let (a_bps, b_bps) = (reserve_bps_for(&rules, &prim), reserve_bps_for(&rules, &back));
         let mut px: Option<i128> = None;
-        let (a_tbill, a_units) = reserve_for(&env, &mut prim, reserve, &mut px)?;
-        let (b_tbill, b_units) = reserve_for(&env, &mut back, reserve, &mut px)?;
+        let (a_tbill, a_units) = reserve_for(&env, &mut prim, bps_of(&env, request.amount, a_bps), &mut px)?;
+        let (b_tbill, b_units) = reserve_for(&env, &mut back, bps_of(&env, request.amount, b_bps), &mut px)?;
+        write_reserve_bps(&env, &request.id, a_bps, b_bps);
         // 7. Take the money, reserve, save, emit.
         let funds = add(request.amount, request.fee);
         token_client(&env).transfer(&sender, &env.current_contract_address(), &funds);
@@ -1341,6 +1453,7 @@ impl LandedContract {
         p.status = Status::Disputed;
         p.arbiter_deadline = now.saturating_add(p.rules.arbiter_window);
         write_payout(&env, &p);
+        record_dispute_opened(&env, &p.id, &caller);
         extend_instance(&env);
         events::Disputed {
             payout_id,
@@ -1387,6 +1500,7 @@ impl LandedContract {
         }
         .publish(&env);
         let (bond, holder) = take_bond(&env, &mut p);
+        record_dispute_outcome(&env, &p.id, !provider_wins);
         if provider_wins {
             settle(&env, &mut p);
             // A rejected dispute: the disputer's bond compensates the provider.
@@ -1590,10 +1704,11 @@ impl LandedContract {
         if !prim.active || !back.active {
             return Err(Error::ProviderInactive);
         }
-        let reserve = reserve_of(&env, &p);
+        let (a_bps, b_bps) = (reserve_bps_for(&p.rules, &prim), reserve_bps_for(&p.rules, &back));
         let mut px: Option<i128> = None;
-        let (a_tbill, a_units) = reserve_for(&env, &mut prim, reserve, &mut px)?;
-        let (b_tbill, b_units) = reserve_for(&env, &mut back, reserve, &mut px)?;
+        let (a_tbill, a_units) = reserve_for(&env, &mut prim, bps_of(&env, p.amount, a_bps), &mut px)?;
+        let (b_tbill, b_units) = reserve_for(&env, &mut back, bps_of(&env, p.amount, b_bps), &mut px)?;
+        write_reserve_bps(&env, &p.id, a_bps, b_bps);
         mark_tx_used(&env, &funding.tx_hash);
         write_provider(&env, &p.primary, &prim);
         write_provider(&env, &p.backup, &back);
@@ -1721,6 +1836,40 @@ impl LandedContract {
 
     pub fn is_paused(env: Env) -> bool {
         is_paused(&env)
+    }
+
+    /// A provider's reliability from its own counters: (score 0 to 100, jobs, "New" | "Good" | "Fair" | "Poor").
+    pub fn get_reliability(env: Env, provider: Address) -> Result<(u32, u32, Symbol), Error> {
+        let prov = read_provider(&env, &provider)?;
+        let (score, jobs, tier) = reliability_of(&prov);
+        Ok((score, jobs, tier_symbol(&env, tier)))
+    }
+
+    /// The reserve (basis points of a payout) this provider must hold for its NEXT payout.
+    pub fn get_reserve_bps(env: Env, provider: Address) -> Result<u32, Error> {
+        let prov = read_provider(&env, &provider)?;
+        Ok(reserve_bps_for(&read_rules(&env), &prov))
+    }
+
+    /// The reserve basis points actually taken from (primary, backup) for a payout. A payout made
+    /// before version 4 reports the rule's value for both.
+    pub fn get_payout_reserve_bps(env: Env, payout_id: BytesN<32>) -> Result<(u32, u32), Error> {
+        let p = read_payout(&env, &payout_id)?;
+        Ok(env
+            .storage()
+            .persistent()
+            .get(&DataKey::ReserveBps(payout_id))
+            .unwrap_or((p.rules.reserve_bps, p.rules.reserve_bps)))
+    }
+
+    /// Disputes this address opened, and how they ended. Informational.
+    pub fn get_claimant(env: Env, who: Address) -> ClaimantRecord {
+        read_claimant(&env, &who)
+    }
+
+    /// Whether this address is a repeat claimant (see `FLAG_MIN_REJECTED`). Informational.
+    pub fn is_flagged_claimant(env: Env, who: Address) -> bool {
+        is_flagged(&read_claimant(&env, &who))
     }
 
     pub fn get_arbiter(env: Env) -> Address {

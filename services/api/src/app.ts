@@ -218,6 +218,10 @@ export function createApi(deps: ApiDeps) {
       });
     }
     const active = p.attempt === 0 ? p.primary : p.backup;
+    const reserveBps = await chain.getPayoutReserveBps(id);
+    // Who opened a dispute, and their record (an informational flag for the arbiter; it moves no money).
+    const disputedBy = (evs.find((e) => e.name === "disputed")?.data as { by?: string } | undefined)?.by;
+    const claimant = disputedBy ? await chain.getClaimant(disputedBy) : null;
     const live = p.status === "ActivePrimary" || p.status === "ActiveBackup";
     const awaiting = p.status === "AwaitingFunds";
     const deadline = awaiting ? (p.fundingDeadline < p.quotesValidUntil ? p.fundingDeadline : p.quotesValidUntil) : live ? p.currentDeadline : p.status === "ProofSubmitted" ? p.disputeDeadline : p.status === "Disputed" ? p.arbiterDeadline : 0n;
@@ -235,6 +239,8 @@ export function createApi(deps: ApiDeps) {
       backup: { address: p.backup, name: nameOf(p.backup) },
       active_provider: { address: active, name: nameOf(active) },
       attempt: p.attempt,
+      reserve_bps: reserveBps ? { primary: reserveBps[0], backup: reserveBps[1] } : null,
+      dispute: disputedBy ? { by: disputedBy, record: claimant } : null,
       held_penalty: p.heldPenalty,
       held_penalty_tbill: p.heldPenaltyT,
       dispute_bond: bpsOf(p.amount, p.rules.disputeBondBps),
@@ -289,7 +295,6 @@ export function createApi(deps: ApiDeps) {
     if (amount < rules.minAmount || amount > rules.maxAmount) {
       return c.json({ error: "amount_out_of_range", message: `Amount must be between ${rules.minAmount / ONE} and ${rules.maxAmount / ONE} ${s.tokenCode}.` }, 400);
     }
-    const reserve = bpsOf(amount, rules.reserveBps);
 
     // Offers from every provider that is online, active and has enough deposit.
     const excluded: { name: string; reason: string }[] = [];
@@ -299,6 +304,8 @@ export function createApi(deps: ApiDeps) {
         try {
           const onchain = await chain.getProvider(p.address);
           if (!onchain.active) return void excluded.push({ name: p.name, reason: "not active on chain" });
+          // A Poor provider must reserve more (version 4): ask the contract what THIS provider needs.
+          const reserve = bpsOf(amount, await chain.getReserveBps(p.address));
           if (onchain.deposit - onchain.reserved < reserve && !(await tbillCovers(onchain, reserve))) return void excluded.push({ name: p.name, reason: "not enough free deposit for this amount" });
           const o = await fetchJson<{ fiat_minor: string }>(`${p.url}/offer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ amount: amount.toString() }) });
           if (!o.ok) return void excluded.push({ name: p.name, reason: "offline" });
@@ -498,6 +505,7 @@ export function createApi(deps: ApiDeps) {
           name: p.name,
           address: p.address,
           rate_kobo_per_usdc: p.rate,
+          reserve_bps: await chain.getReserveBps(p.address).catch(() => null),
           reliability: onchain ? reliability(onchain.delivered, onchain.missed, onchain.disputesLost) : null,
           online: Boolean(agent && agent.ok && !agent.body.killed),
           agent_state: !agent || !agent.ok ? "unreachable" : agent.body.killed ? "killed (demo)" : "running",

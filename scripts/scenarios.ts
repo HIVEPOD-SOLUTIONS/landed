@@ -3,7 +3,7 @@
 // transaction as the sender, then watch the chain-derived timeline.
 
 import { TransactionBuilder, Keypair } from "@stellar/stellar-sdk";
-import { LandedChain, ONE, SoftwarePasskey, addr, formatUnits, passkeySignatureScVal, sleep, u32, type LandedState } from "@landed/shared";
+import { LandedChain, ONE, SoftwarePasskey, addr, adoptMultisig, bytes, formatUnits, handBackFromMultisig, invokeAsMultisig, passkeySignatureScVal, sleep, u32, type LandedState } from "@landed/shared";
 
 export interface Snapshot {
   // (timeline entries carry the plain-words text the user sees)
@@ -85,6 +85,20 @@ export class Driver {
     throw new Error(`timed out waiting for ${wants.join("/")}${label ? ` (${label})` : ""}; last status ${last?.status}`);
   }
 
+  /**
+   * The self-issued demo token only: top the sender up from the demo faucet when it runs low, so a long
+   * evidence run (22 payouts of 100) cannot stall on an empty wallet. The Circle USDC instance has no
+   * faucet we control, so it is left alone.
+   */
+  async ensureSenderFunds(): Promise<void> {
+    if (this.s.tokenMode !== "self-issued") return;
+    const need = BigInt(process.env.PAYOUT_USDC ?? "100") * ONE * 2n;
+    for (let i = 0; i < 5; i++) {
+      if ((await this.chain.tokenBalance(this.s.tokenId, this.s.sender.public)) >= need) return;
+      await this.http("POST", "/demo/wallet/fund", { public: this.s.sender.public }).catch(() => null);
+    }
+  }
+
   async balances(): Promise<Record<string, string>> {
     const { s, chain } = this;
     const out: Record<string, string> = {};
@@ -161,7 +175,7 @@ export class Driver {
   revive = (p: "A" | "B") => this.http("POST", `/demo/providers/${p}/revive`);
 }
 
-type Scenario = "normal" | "failover" | "bothfail" | "baddest" | "dispute" | "deposit" | "stray" | "rejected" | "quorum" | "passkey" | "ownership";
+type Scenario = "normal" | "failover" | "bothfail" | "baddest" | "dispute" | "deposit" | "stray" | "rejected" | "quorum" | "passkey" | "ownership" | "multisig";
 
 export interface Hooks {
   stopService?: (name: string) => Promise<void>;
@@ -174,6 +188,7 @@ export async function runScenario(d: Driver, which: Scenario, hooks: Hooks = {})
   const t0 = Date.now();
   const notes: string[] = [];
   const extra: { kind: string; hash: string; url: string }[] = [];
+  await retry("sender funds", () => d.ensureSenderFunds());
   const before = await retry("balances", () => d.balances());
   await retry("revive", () => Promise.all([d.revive("A"), d.revive("B")]));
   await sleep(1500);
@@ -193,7 +208,22 @@ export async function runScenario(d: Driver, which: Scenario, hooks: Hooks = {})
   extra.push({ kind: depositMode ? "create_deposit_payout (sender)" : "create_payout (sender)", hash: createTx, url: EXPLORER + createTx });
   if (depositAddress) notes.push(`deposit address ${depositAddress}`);
   notes.push(`payout ${id}`);
+  // Version 4: a Poor provider reserves 120% for a payout, everyone else 100%. The counters cannot have
+  // moved yet (nothing has completed since this payout was created), so the label read now is the one used.
+  let reserveOk = true;
+  if (!depositMode) {
+    const created = await d.chain.getPayout(id);
+    if (!created) throw new Error("the payout is not on chain");
+    const [aBps, bBps] = (await d.chain.view<[number, number]>("get_payout_reserve_bps", bytes(Buffer.from(id, "hex")))).map(Number) as [number, number];
+    const labelOf = async (who: string) => String((await d.chain.view<[number, number, unknown]>("get_reliability", addr(who)))[2]);
+    const [la, lb] = [await labelOf(created.primary), await labelOf(created.backup)];
+    const want = (l: string) => (l === "Poor" ? 12_000 : 10_000);
+    reserveOk = aBps === want(la) && bBps === want(lb);
+    notes.push(`reserve taken: primary ${aBps / 100}% (rated ${la}), backup ${bBps / 100}% (rated ${lb})${reserveOk ? "" : " - EXPECTED " + want(la) / 100 + "% and " + want(lb) / 100 + "%"}`);
+  }
   let final: Snapshot;
+  // Version 4: the record of who opens disputes. The sender account opens them in these two scenarios.
+  const claimantBefore = which === "dispute" || which === "rejected" ? await d.chain.getClaimant(d.s.sender.public) : null;
 
   switch (which) {
     case "normal": {
@@ -296,6 +326,50 @@ export async function runScenario(d: Driver, which: Scenario, hooks: Hooks = {})
       notes.push(`contract version ${await view<number>("version")}, owner ${admin.public}`);
       break;
     }
+    case "multisig": {
+      // Own the contract with a 2-of-3 multisig account and use it. The keys are saved before ownership
+      // moves (STATE_DIR/multisig.json) so a run that dies halfway can still hand it back.
+      const admin = d.s.admin, feePayer = d.s.keeper;
+      await d.waitFor(id, "ProofSubmitted", 120, "provider A proof");
+      // Confirm first: the dispute window is short and a keeper finalises when it ends.
+      const h = await d.confirm(id);
+      extra.push({ kind: "confirm_received (sender)", hash: h, url: EXPLORER + h });
+      final = await d.waitFor(id, "Settled", 60);
+      const expectFail = async (label: string, run: () => Promise<unknown>) => {
+        try {
+          await run();
+        } catch (e) {
+          notes.push(`${label}: refused as expected (${(e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 120)})`);
+          return;
+        }
+        throw new Error(`EXPECTED "${label}" to be refused, but it went through`);
+      };
+      const { file, txs: adoption } = await adoptMultisig(d.chain, admin, feePayer, { signers: 3, threshold: 2 });
+      for (const t of adoption) extra.push({ kind: t.kind, hash: t.hash, url: EXPLORER + t.hash });
+      notes.push(`multisig account ${file.contractId}: 2 of 3 ed25519 keys; it now owns the contract`);
+      const keys = file.signers.map((k) => Keypair.fromSecret(k.secret));
+      const as = (ks: Keypair[], method: string, ...a: Parameters<typeof addr>[0][] | any[]) => invokeAsMultisig(d.chain, feePayer, file.contractId, ks, method, ...a);
+      try {
+        await expectFail("pause with ONE of the three keys", () => as([keys[0]!], "pause", addr(file.contractId)));
+        await expectFail("pause by the old admin key", () => d.chain.invoke(admin.secret, "pause", addr(admin.public)));
+        await expectFail("pause signed twice by the SAME key", () => as([keys[1]!, keys[1]!], "pause", addr(file.contractId)));
+        const p = await as([keys[0]!, keys[2]!], "pause", addr(file.contractId));
+        extra.push({ kind: "pause: signed by keys 1 and 3", hash: p.hash, url: EXPLORER + p.hash });
+        if (!(await d.chain.view<boolean>("paused"))) throw new Error("paused() is false after the multisig paused it");
+        const u = await as([keys[1]!, keys[2]!], "unpause", addr(file.contractId));
+        extra.push({ kind: "unpause: signed by keys 2 and 3", hash: u.hash, url: EXPLORER + u.hash });
+        if (await d.chain.view<boolean>("paused")) throw new Error("paused() is still true after unpause");
+      } finally {
+        // Always hand ownership back, even if a step above failed, so the contract is never left stranded.
+        for (const t of await handBackFromMultisig(d.chain, file, admin, feePayer)) extra.push({ kind: t.kind, hash: t.hash, url: EXPLORER + t.hash });
+        if (await d.chain.view<boolean>("paused").catch(() => false)) {
+          const r = await d.chain.invoke(admin.secret, "unpause", addr(admin.public));
+          extra.push({ kind: "unpause (cleanup)", hash: r.hash, url: EXPLORER + r.hash });
+        }
+      }
+      notes.push(`ownership is back with ${admin.public}`);
+      break;
+    }
     case "rejected": {
       // The sender disputes, the arbiter rejects the dispute: the provider is paid and keeps the bond.
       await d.waitFor(id, "ProofSubmitted", 120, "provider A proof");
@@ -362,14 +436,21 @@ export async function runScenario(d: Driver, which: Scenario, hooks: Hooks = {})
       txs.push({ kind: e.kind, hash: e.txHash, url: e.explorerUrl });
     }
   }
-  const expectStatus: Record<Scenario, string> = { normal: "Settled", failover: "Settled", bothfail: "Refunded", baddest: "Refunded", dispute: "Refunded", deposit: "Settled", stray: "Settled", rejected: "Settled", quorum: "Settled", passkey: "Settled", ownership: "Settled" };
-  let ok = final.status === expectStatus[which];
+  const expectStatus: Record<Scenario, string> = { normal: "Settled", failover: "Settled", bothfail: "Refunded", baddest: "Refunded", dispute: "Refunded", deposit: "Settled", stray: "Settled", rejected: "Settled", quorum: "Settled", passkey: "Settled", ownership: "Settled", multisig: "Settled" };
+  let ok = final.status === expectStatus[which] && reserveOk;
   if (which === "failover" && d.s.tbill) {
     // Provider A posts mock T-bills, so its late penalty must have been charged in mTBILL.
     const pen = final.timeline.find((t) => t.kind === "penalized");
     const inTbill = Boolean(pen && /mTBILL/.test(pen.text));
     notes.push(inTbill ? `A's late penalty was charged in mTBILL: "${pen!.text}"` : "EXPECTED the late penalty in mTBILL but it was not");
     ok = ok && inTbill;
+  }
+  if (claimantBefore) {
+    const after = await d.chain.getClaimant(d.s.sender.public);
+    const ruling = which === "rejected" ? "rejected" : "upheld";
+    const good = Boolean(after) && after!.opened === claimantBefore.opened + 1 && after![ruling] === claimantBefore[ruling] + 1;
+    notes.push(good ? `claimant record for the disputing sender: ${after!.opened} opened, ${after!.rejected} rejected, ${after!.upheld} upheld${after!.flagged ? " (flagged as a repeat claimant)" : ""}` : `EXPECTED the claimant record to gain one opened and one ${ruling}, got ${JSON.stringify(after)} from ${JSON.stringify(claimantBefore)}`);
+    ok = ok && good;
   }
   if (which === "rejected") {
     const forfeited = final.timeline.some((t) => t.kind === "bond_released" && /went to/.test(t.text));

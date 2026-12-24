@@ -216,6 +216,36 @@ export class LandedChain {
     return providerFromNative(await this.view("get_provider", addr(address)));
   }
 
+  /** Reserve (basis points of a payout) this provider must hold for its next payout. Version 4+; older contracts answer with the rule. */
+  async getReserveBps(address: string): Promise<number> {
+    try {
+      return Number(await this.view("get_reserve_bps", addr(address)));
+    } catch {
+      return (await this.getRules()).reserveBps;
+    }
+  }
+
+  /** The reserve basis points actually taken from (primary, backup) for a payout; null if the contract cannot say. */
+  async getPayoutReserveBps(idHex: string): Promise<[number, number] | null> {
+    try {
+      const [a, b] = await this.view<[number, number]>("get_payout_reserve_bps", bytes(unhex(idHex)));
+      return [Number(a), Number(b)];
+    } catch {
+      return null;
+    }
+  }
+
+  /** Disputes an address opened and how they ended (version 4+). */
+  async getClaimant(who: string): Promise<{ opened: number; rejected: number; upheld: number; flagged: boolean } | null> {
+    try {
+      const r = await this.view<{ opened: number; rejected: number; upheld: number }>("get_claimant", addr(who));
+      const flagged = Boolean(await this.view("is_flagged_claimant", addr(who)));
+      return { opened: Number(r.opened), rejected: Number(r.rejected), upheld: Number(r.upheld), flagged };
+    } catch {
+      return null;
+    }
+  }
+
   async getTotals(): Promise<Totals> {
     return totalsFromNative(await this.view("get_totals"));
   }

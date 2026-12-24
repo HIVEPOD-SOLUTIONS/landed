@@ -115,6 +115,8 @@ These four were first left out because they needed outside services. Each was th
 ## Still not done
 
 - **A licensed payout partner who agrees to a test.** That is a business step, not code.
+- **CCTP straight into a deposit address.** Circle documents only G, C and M recipients for its forwarder, and a wrong recipient loses the funds for good. I cannot verify a muxed-contract (`W...`) recipient without a funded cross-chain transfer, so I did not build it. CCTP funds the sender's wallet instead (see above).
+- **An independent audit, and a hardened multisig.** The demo multisig has a fixed 2-of-3 signer set, no spending policy and no recovery; see "Multisig owner" below.
 
 ## OpenZeppelin Stellar Contracts (version 3, 23 December 2026)
 
@@ -131,6 +133,28 @@ The contract now uses OpenZeppelin's **Ownable** (two-step ownership) and **Paus
 - **Proven on testnet:** the saved deployment (`CBHI4MBZ…74Z4`) was upgraded in place from version 2 to 3 through the 60 s timelock, migrated, and then passed the `ownership` scenario: pause blocks a new payout (contract error #1) while the live payout still settles, a non-owner cannot pause (#48), renounce is refused (#47), ownership moves in two steps and back.
 - **Not used:** OpenZeppelin's `upgradeable` helper (this project's timelocked upgrade is stricter: announce, public delay, then execute), access-control roles (one admin and one arbiter are enough for the demo), and the other modules.
 - **Cost:** the contract grew from 59.9 KB to 65.5 KB of WASM (limit 128 KB).
+
+## Contract version 4 (23 December 2026)
+
+Three changes, each tested in Rust, run on testnet after an in-place upgrade of the saved deployment from version 3, and covered by the final evidence run. The contract WASM is now `dfc8218ab64322cb3e5086b1af3906911c0859b8bad245fe8e1bd6c5244318e0` (68.9 KB, rebuilt twice with the same hash).
+
+### 1. Poor providers reserve 120% (owner-approved option: "raise only for Poor")
+- **The rule:** the reserve per payout is the rules' `reserve_bps` (100%) for Good, Fair and New providers and **120%** for a provider rated Poor (below a score of 70 after at least 5 jobs). Senders are never less covered than before. It was the owner's choice among three options; the other two (discount Good providers to 90%, or no change) were not built.
+- **The rating is computed on chain** from the provider's own counters, with the same formula as the API (a test compares them over a grid). `get_reliability(provider)`, `get_reserve_bps(provider)` and `get_payout_reserve_bps(payout)` are new views. At quote time the API asks the contract what each provider must reserve, so it never offers a provider that cannot cover its own reserve.
+- **Storage compatibility:** the reserve actually taken is kept in a separate key (`ReserveBps`), not as a new field of the stored `Payout`, because adding a field would make payouts made by older versions unreadable after an in-place upgrade. A payout without the key (made by version 1 to 3) falls back to the rule, as before. A reserve is released at exactly the amount taken, even if the provider's rating changes mid-payout (tested), and the exact token-accounting invariant still holds in the randomised tests.
+- **Seen on testnet:** Provider A (rated Poor after the Kill-button runs) reserved 120% and Provider B (Fair) 100% (`docs/EVIDENCE.md`, "reserve taken").
+- **Limit:** the demo providers' ratings come from simulated runs. The 120% is a starting assumption, not validated pricing.
+
+### 2. Repeat-claimant record (informational, moves no money)
+- **What:** the contract keeps, per address, how many disputes it opened and how many the arbiter rejected or upheld (`get_claimant`, `is_flagged_claimant`). An address is flagged as a **repeat claimant** with at least 2 rejected disputes making up at least half of those it opened. The payout page shows the record to the arbiter and the user.
+- **What it does not do:** it does not change bonds, fees, deposits or who wins. The dispute bond (which a rejected claimant already forfeits) is the money consequence; the flag only makes the pattern visible, as the PRD's risk table asked ("flag repeat offenders").
+- **Limits:** only disputes opened from version 4 on are recorded; an arbiter that stays silent counts as opened but neither rejected nor upheld; one person using many addresses is not caught.
+
+### 3. Multisig owner (`contracts/multisig-account`)
+- **What:** an M-of-N ed25519 account contract that can own the Landed contract, so upgrading, pausing, changing rules and withdrawing fees need M keys instead of one. The signer set and threshold are **fixed at deployment** (up to 10 signers); to change them, deploy a new account and move ownership to it (two steps). WASM `70c88949909a86470fc0478d6148042cd6a1b904f0fa19b5a99f24ce4a664bd9` (5.3 KB).
+- **Use:** `npm run multisig -- adopt` deploys a 2-of-3 account, saves its keys to `.landed/multisig.json` (git-ignored, testnet secrets, saved BEFORE ownership moves) and hands it ownership; `handback` returns ownership to the admin key; `status` shows who owns the contract.
+- **Proven on testnet:** the `multisig` scenario deploys the account, moves ownership to it (admin offers, the account accepts with 2 signatures), shows that one key, a repeated key and the old admin key are all refused, pauses and unpauses with two different pairs of keys, and hands ownership back. Seven Rust tests cover the signature rules (two distinct keys needed, a key counted once, unknown keys, replays, bad setups).
+- **Limits, stated plainly:** NOT AUDITED. It authorises any call its signers agree on (no spending policy). No recovery: lose M keys and the contract is stranded, which is why the keys are saved and why `handback` exists. The demo keys sit in one file on one machine, so the demo multisig is NOT real separation of duties; a real one needs keys held by different people on different devices, a longer upgrade timelock, and an audit. A rejected authorisation shows up from the host as `Error(Auth, InvalidAction)` rather than the account's own error code (the Rust tests check the specific code).
 
 ## Timelocked upgrade (owner-requested change to the PRD)
 
@@ -152,5 +176,5 @@ The PRD says the v1 contract has no upgrade function, which keeps users from hav
 - **Source:** only the counters the contract already keeps, so anyone can recompute it. It needs no contract change and no upgrade.
 - **What it sets (approved by the owner, 23 December 2026): the sender fee, nothing else.** The fee follows the MAIN provider's label: Good 0.8%, Fair 1%, New 1%, Poor 1.5%, never below 0.05. It is worked out in the API when the quote is made, and both signed quotes carry the same fee. The contract takes the fee as given (it only checks it is not negative and caps the protocol's cut at 0.2%), so **no contract change or upgrade was needed**. The 100% deposit reserve, penalties and slashes are unchanged, so refunds and penalties stay fully covered.
 - **Tie-break:** when two providers offer the same naira, the higher score is named main provider. Otherwise the best naira offer is still main, so a Poor provider with a better rate can be main and cost the sender 1.5%.
-- **Not done on purpose:** deposits are not reduced for good scores (that would weaken the cover for senders).
+- **Deposits:** see "Contract version 4" above. Deposits are never reduced for good scores (that would weaken the cover for senders); they are only raised for Poor providers.
 - **Limits:** the counters are lifetime totals with no weighting for job size or recency, and the demo providers are simulated, so Provider A's low score comes from the Kill button, not from real failures, so on the demo A's quotes often cost 1.5%.

@@ -297,6 +297,25 @@ pub enum DataKey {
     Paused,
     Totals,
     Provider(Address),
+    /// Version 4: the reserve basis points taken from (primary, backup) for a payout, written when
+    /// the reserve is taken. A payout without this key (made by version 1 to 3) used `rules.reserve_bps`.
+    ReserveBps(BytesN<32>),
+    /// Version 4: how often an address opened disputes and how they ended.
+    Claimant(Address),
+    /// Version 4: who opened the dispute on a payout, so the outcome can be recorded against them.
+    Disputer(BytesN<32>),
     Payout(BytesN<32>),
     Claimable(Address),
+}
+
+/// Version 4. A running record of the disputes an address has opened. Informational: it is shown to
+/// the arbiter and in the app, and it moves no money.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq, Default)]
+pub struct ClaimantRecord {
+    pub opened: u32,
+    /// The arbiter ruled for the provider (the bond was forfeited).
+    pub rejected: u32,
+    /// The arbiter ruled for the disputer.
+    pub upheld: u32,
 }

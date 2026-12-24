@@ -1,6 +1,6 @@
 extern crate std;
 
-use crate::types::DataKey;
+use crate::types::{ClaimantRecord, DataKey, Provider};
 use crate::{
     Attestation, Error, Funding, Stray, LandedContract, LandedContractClient, Payout, PayoutRequest, Quote, Rules,
     Status,
@@ -342,6 +342,18 @@ impl F {
     }
 
     /// Create a standard 100 USDC payout (fee 1) from A, backed by B.
+    /// Writes a provider's job counters directly, to set up a reliability tier.
+    fn set_record(&self, who: &Address, delivered: u32, missed: u32, lost: u32) {
+        self.env.as_contract(&self.contract, || {
+            let key = DataKey::Provider(who.clone());
+            let mut p: Provider = self.env.storage().persistent().get(&key).unwrap();
+            p.delivered = delivered;
+            p.missed = missed;
+            p.disputes_lost = lost;
+            self.env.storage().persistent().set(&key, &p);
+        });
+    }
+
     fn create(&self) -> BytesN<32> {
         let id = self.id();
         let req = self.request(&id);
@@ -562,11 +574,12 @@ impl F {
                 assert_eq!(p.held_penalty, 0, "terminal payout still holds a penalty");
                 assert!(!p.primary_reserved && !p.backup_reserved, "terminal payout still reserves");
             }
-            let r = p.amount * p.rules.reserve_bps as i128 / 10_000;
-            for (flag, who, in_t, units) in [
-                (p.primary_reserved, &p.primary, p.primary_tbill, p.primary_res_t),
-                (p.backup_reserved, &p.backup, p.backup_tbill, p.backup_res_t),
+            let (a_bps, b_bps) = c.get_payout_reserve_bps(id);
+            for (flag, who, in_t, units, bps) in [
+                (p.primary_reserved, &p.primary, p.primary_tbill, p.primary_res_t, a_bps),
+                (p.backup_reserved, &p.backup, p.backup_tbill, p.backup_res_t, b_bps),
             ] {
+                let r = p.amount * bps as i128 / 10_000;
                 if flag {
                     let idx = self.all_providers().iter().position(|a| *a == who).unwrap();
                     if in_t {
@@ -2350,7 +2363,7 @@ const OTHER_WASM: &[u8] = include_bytes!("../../../artifacts/mock_oracle.wasm");
 fn an_upgrade_is_announced_waits_out_the_delay_and_then_swaps_the_code() {
     let f = F::new();
     let c = f.c();
-    assert_eq!(c.version(), 3);
+    assert_eq!(c.version(), crate::VERSION);
     assert_eq!(c.get_upgrade_delay(), 60);
     let id = f.create(); // state that must survive
     let hash = f.env.deployer().upload_contract_wasm(OTHER_WASM);
@@ -2794,4 +2807,170 @@ fn random_sequences_with_tbill_collateral_keep_every_invariant() {
     for seed in 100..=111u64 {
         run_sequence(seed, 60, true);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Version 4: reliability-based reserve
+// ---------------------------------------------------------------------------
+
+#[test]
+fn reliability_matches_the_documented_formula_over_a_grid() {
+    let f = F::new();
+    for d in 0u32..14 {
+        for m in 0u32..14 {
+            for l in 0u32..4 {
+                f.set_record(&f.pa, d, m, l);
+                let (score, jobs, label) = f.c().get_reliability(&f.pa);
+                let want = (100.0 * (d as f64 + 1.0) / ((d + m + l) as f64 + 2.0) + 0.5).floor() as u32;
+                assert_eq!((score, jobs), (want, d + m + l), "d={d} m={m} l={l}");
+                let name = if jobs < 5 { "New" } else if score >= 90 { "Good" } else if score >= 70 { "Fair" } else { "Poor" };
+                assert_eq!(label, Symbol::new(&f.env, name), "label for d={d} m={m} l={l}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_poor_provider_reserves_120_percent_and_gets_exactly_that_back() {
+    let f = F::new();
+    f.set_record(&f.pa, 1, 6, 0); // 7 jobs, score 22: Poor
+    assert_eq!(f.c().get_reserve_bps(&f.pa), 12_000);
+    assert_eq!(f.c().get_reserve_bps(&f.pb), 10_000);
+    let id = f.create(); // primary A (Poor), backup B
+    assert_eq!(f.c().get_payout_reserve_bps(&id), (12_000, 10_000));
+    assert_eq!(f.c().get_provider(&f.pa).reserved, 120 * U);
+    assert_eq!(f.c().get_provider(&f.pb).reserved, 100 * U);
+    f.check_invariants(&[id.clone()]);
+    f.proof(&id);
+    f.confirm(&id);
+    // Settled: every reserve is released, to the unit.
+    assert_eq!(f.c().get_provider(&f.pa).reserved, 0);
+    assert_eq!(f.c().get_provider(&f.pb).reserved, 0);
+    f.check_invariants(&[id]);
+}
+
+#[test]
+fn a_poor_provider_needs_the_extra_deposit_and_others_do_not() {
+    let f = F::new();
+    f.set_record(&f.pa, 0, 8, 0); // Poor
+    // 110 USDC of free deposit covers 100% but not 120%.
+    f.c().withdraw_deposit(&f.pa, &(190 * U));
+    assert_eq!(f.c().get_provider(&f.pa).deposit, 110 * U);
+    let id = f.id();
+    let req = f.request(&id);
+    let (pq, bq) = (f.quote(&req, &f.pa, 0), f.quote(&req, &f.pb, 1));
+    assert_err!(f.try_create(&req, &pq, &f.sign(&f.ka, &pq), &bq, &f.sign(&f.kb, &bq)), Error::InsufficientDeposit);
+    // The same provider with a clean record only needs 100%.
+    f.set_record(&f.pa, 9, 0, 0);
+    f.create();
+    assert_eq!(f.c().get_provider(&f.pa).reserved, 100 * U);
+}
+
+#[test]
+fn a_provider_that_becomes_poor_mid_payout_still_releases_what_it_reserved() {
+    let f = F::new();
+    let id = f.create(); // A reserved 100% while it had no record
+    f.set_record(&f.pa, 0, 20, 0); // now Poor
+    assert_eq!(f.c().get_reserve_bps(&f.pa), 12_000);
+    assert_eq!(f.c().get_payout_reserve_bps(&id), (10_000, 10_000));
+    f.proof(&id);
+    f.confirm(&id);
+    assert_eq!(f.c().get_provider(&f.pa).reserved, 0);
+    f.check_invariants(&[id]);
+}
+
+#[test]
+fn a_payout_made_before_version_4_falls_back_to_the_rule() {
+    let f = F::new();
+    let id = f.create();
+    // Erase the version 4 key, as if the payout came from an older version.
+    f.env.as_contract(&f.contract, || f.env.storage().persistent().remove(&DataKey::ReserveBps(id.clone())));
+    assert_eq!(f.c().get_payout_reserve_bps(&id), (10_000, 10_000));
+    f.proof(&id);
+    f.confirm(&id);
+    assert_eq!(f.c().get_provider(&f.pa).reserved, 0);
+    assert_eq!(f.c().get_provider(&f.pb).reserved, 0);
+    f.check_invariants(&[id]);
+}
+
+#[test]
+fn failover_and_refund_release_the_right_reserve_for_a_poor_primary() {
+    let f = F::new();
+    f.set_record(&f.pa, 0, 9, 0); // Poor
+    let id = f.create();
+    assert_eq!(f.c().get_provider(&f.pa).reserved, 120 * U);
+    f.pass_end(&id);
+    f.c().fail_over(&id);
+    // A's reserve is released at failover; B still holds its own.
+    assert_eq!(f.c().get_provider(&f.pa).reserved, 0);
+    assert_eq!(f.c().get_provider(&f.pb).reserved, 100 * U);
+    f.pass_end(&id);
+    f.c().refund_expired(&id);
+    assert_eq!(f.c().get_provider(&f.pb).reserved, 0);
+    f.check_invariants(&[id]);
+}
+
+// ---------------------------------------------------------------------------
+// Version 4: repeat-claimant record
+// ---------------------------------------------------------------------------
+
+fn dispute_and_rule(f: &F, who: &Address, provider_wins: bool) {
+    let id = f.create();
+    f.proof(&id);
+    f.c().open_dispute(&id, who, &f.reason());
+    f.c().resolve_dispute(&id, &provider_wins);
+}
+
+#[test]
+fn a_claimant_record_counts_opened_rejected_and_upheld_disputes() {
+    let f = F::new();
+    assert_eq!(f.c().get_claimant(&f.sender), ClaimantRecord { opened: 0, rejected: 0, upheld: 0 });
+    dispute_and_rule(&f, &f.sender, true); // rejected
+    assert_eq!(f.c().get_claimant(&f.sender), ClaimantRecord { opened: 1, rejected: 1, upheld: 0 });
+    assert!(!f.c().is_flagged_claimant(&f.sender)); // one rejection is not a pattern
+    dispute_and_rule(&f, &f.sender, false); // upheld
+    assert_eq!(f.c().get_claimant(&f.sender), ClaimantRecord { opened: 2, rejected: 1, upheld: 1 });
+    // The confirmer's own record is separate.
+    assert_eq!(f.c().get_claimant(&f.confirmer), ClaimantRecord::default());
+}
+
+#[test]
+fn a_repeat_claimant_is_flagged_only_after_two_rejections_and_a_majority() {
+    let f = F::new();
+    dispute_and_rule(&f, &f.sender, true);
+    dispute_and_rule(&f, &f.sender, true);
+    assert!(f.c().is_flagged_claimant(&f.sender)); // 2 rejected of 2 opened
+    // Mostly upheld disputes are not a pattern: 2 rejected of 5 opened.
+    let g = F::new();
+    for won in [true, false, false, false, true] {
+        dispute_and_rule(&g, &g.sender, won);
+    }
+    assert_eq!(g.c().get_claimant(&g.sender), ClaimantRecord { opened: 5, rejected: 2, upheld: 3 });
+    assert!(!g.c().is_flagged_claimant(&g.sender));
+}
+
+#[test]
+fn an_arbiter_that_stays_silent_records_an_opened_dispute_but_no_ruling() {
+    let f = F::new();
+    let id = f.create();
+    f.proof(&id);
+    f.c().open_dispute(&id, &f.sender, &f.reason());
+    f.set_time(f.payout(&id).arbiter_deadline + 1);
+    f.c().resolve_timeout(&id);
+    assert_eq!(f.c().get_claimant(&f.sender), ClaimantRecord { opened: 1, rejected: 0, upheld: 0 });
+    assert!(!f.c().is_flagged_claimant(&f.sender));
+    f.check_invariants(&[id]);
+}
+
+#[test]
+fn the_claimant_record_changes_no_money() {
+    let f = F::new();
+    let s = snap(&f);
+    let id = f.create();
+    f.proof(&id);
+    f.c().open_dispute(&id, &f.confirmer, &f.reason());
+    f.c().resolve_dispute(&id, &true);
+    // Same payoff as before version 4 (see dispute_won_by_provider_settles_normally).
+    assert_eq!(f.net(&f.pa) - s.a, 1_008_000_000);
+    f.check_invariants(&[id]);
 }

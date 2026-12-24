@@ -14,3 +14,4 @@ export * from "./passkey-node.js";
 export * from "./submit.js";
 export * from "./bank.js";
 export * from "./cctp.js";
+export * from "./multisig.js";

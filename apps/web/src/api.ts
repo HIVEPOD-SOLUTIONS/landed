@@ -72,6 +72,9 @@ export interface PayoutSnapshot {
   backup: { address: string; name: string };
   active_provider?: { address: string; name: string };
   attempt?: number;
+  reserve_bps?: { primary: number; backup: number } | null;
+  /** Who opened a dispute and their record (informational: it moves no money). */
+  dispute?: { by: string; record: { opened: number; rejected: number; upheld: number; flagged: boolean } | null } | null;
   held_penalty?: string;
   held_penalty_tbill?: string;
   dispute_bond?: string;
@@ -93,6 +96,8 @@ export interface ProviderRow {
   name: string;
   address: string;
   rate_kobo_per_usdc: string;
+  /** Reserve (basis points of a payout) this provider must hold for its next payout; 12000 for a Poor provider. */
+  reserve_bps?: number | null;
   online: boolean;
   reliability: { score: number; jobs: number; label: "New" | "Good" | "Fair" | "Poor" } | null;
   agent_state: string;

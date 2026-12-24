@@ -37,7 +37,7 @@ export function Providers({ info }: { info: DemoInfo | null }) {
       <section className="card" aria-labelledby="pv-h">
         <h2 id="pv-h">Providers</h2>
         <p className="hint" style={{ marginTop: 0 }}>
-          Each provider keeps a deposit in the contract. It is reserved while a payout is live and is what pays the penalty if the provider misses its deadline. Read from the chain. The reliability score is computed from the contract's own counters (delivered, missed, disputes lost), starts at 50 and is shown as "New" until a provider has 5 jobs. It is informational: it does not change fees or deposits.
+          Each provider keeps a deposit in the contract. It is reserved while a payout is live and is what pays the penalty if the provider misses its deadline. Read from the chain. The reliability score is computed from the contract's own counters (delivered, missed, disputes lost), starts at 50 and is shown as "New" until a provider has 5 jobs. It sets the sender fee and, for a Poor provider, raises the deposit it must reserve per payout to 120% (everyone else reserves 100%).
         </p>
         <div style={{ overflowX: "auto" }}>
           <table>
@@ -48,6 +48,7 @@ export function Providers({ info }: { info: DemoInfo | null }) {
                 <th className="num">Deposit</th>
                 <th className="num">Reserved</th>
                 <th className="num">T-bill collateral</th>
+                <th className="num">Reserve per payout</th>
                 <th className="num">Reliability</th>
                 <th className="num">Delivered</th>
                 <th className="num">Missed</th>
@@ -66,6 +67,9 @@ export function Providers({ info }: { info: DemoInfo | null }) {
                   <td className="num">{p.onchain ? usd(p.onchain.deposit, code) : "–"}</td>
                   <td className="num">{p.onchain ? usd(p.onchain.reserved, code) : "–"}</td>
                   <td className="num">{p.onchain && p.onchain.tbillDeposit && p.onchain.tbillDeposit !== "0" ? `${usd(p.onchain.tbillDeposit, "mTBILL")} (reserved ${usd(p.onchain.tbillReserved, "mTBILL")})` : "–"}</td>
+                  <td className="num" data-testid={`reserve-${p.id}`}>
+                    {p.reserve_bps ? <>{p.reserve_bps / 100}%{p.reserve_bps > 10_000 && <div className="hint">raised: rated Poor</div>}</> : "–"}
+                  </td>
                   <td className="num" data-testid={`reliability-${p.id}`}>
                     {p.reliability ? (
                       <>
