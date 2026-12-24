@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiFailure, type DemoInfo, type PayoutSnapshot } from "./api";
-import { Notice, Skeleton, StatusPill, mmss, naira, short, usd, useNow } from "./ui";
+import { Badge, Busy, HeroAmount, Notice, Row, Skeleton, StatusPill, mmss, naira, short, usd, useNow } from "./ui";
+import { BlockIcon, CheckIcon, ClockIcon, CopyIcon, DotIcon, ExternalIcon } from "./icons";
 import { loadPasskey, signPayload } from "./passkey";
 import { confirmWithOzWallet, loadOzWallet } from "./ozwallet";
 import { getWallet } from "./wallet";
@@ -54,7 +55,7 @@ export function Payout({ id, info }: { id: string; info: DemoInfo | null }) {
   }, [id]);
 
   if (error && !snap) return <Notice kind="error">{error}</Notice>;
-  if (!snap) return <div className="card"><Skeleton lines={4} /></div>;
+  if (!snap) return <div className="panel"><Skeleton lines={4} /></div>;
 
   const serverNow = now + offset.current;
   const left = snap.deadline && snap.deadline !== "0" ? Number(snap.deadline) - serverNow : null;
@@ -64,96 +65,85 @@ export function Payout({ id, info }: { id: string; info: DemoInfo | null }) {
   const awaiting = snap.status === "AwaitingFunds";
   const pct = active && left !== null ? Math.max(0, Math.min(100, (left / (snap.status === "ActivePrimary" ? 45 : 60)) * 100)) : 0;
 
+  const late = left !== null && left < 0;
+
   return (
     <>
-      <section className="card hero" aria-live="polite">
-        <StatusPill status={snap.status} />
-        <div className="headline">{snap.headline}</div>
+      <section className="panel stack-16" aria-live="polite">
+        <div className="panel-head" style={{ marginBottom: 0, alignItems: "center", flexWrap: "wrap" }}>
+          <StatusPill status={snap.status} />
+          <span className="caption">{live ? "Live from the Stellar test network" : "Updating every 2 seconds"}</span>
+        </div>
+        <h1 className="page-heading">{snap.headline}</h1>
         {(active || awaiting || snap.status === "ProofSubmitted" || snap.status === "Disputed") && left !== null && (
-          <>
-            <div className={`countdown ${left < 0 ? "late" : ""}`} aria-label={`${Math.max(0, Math.floor(left))} seconds left`}>
+          <div className="stack-8">
+            <span className="label">{snap.deadline_label}</span>
+            <div className={`countdown ${late ? "late" : ""}`} aria-label={`${Math.max(0, Math.floor(left))} seconds left`}>
               {left >= 0 ? mmss(left) : "0:00"}
             </div>
-            <div className="hint">{snap.deadline_label}</div>
             {active && (
-              <div className="bar" aria-hidden="true">
+              <div className={`bar ${late ? "late" : ""}`} aria-hidden="true">
                 <span style={{ width: `${pct}%` }} />
               </div>
             )}
-            {active && left < 0 && graceLeft !== null && graceLeft > 0 && (
-              <p className="hint">Deadline reached. A short grace period ({mmss(graceLeft)}) lets a proof of delivery reach the chain before the backup takes over.</p>
+            {active && late && graceLeft !== null && graceLeft > 0 && (
+              <p className="caption">Deadline reached. A short grace period ({mmss(graceLeft)}) lets a proof of delivery reach the chain before the backup takes over.</p>
             )}
-            {active && left < 0 && graceLeft !== null && graceLeft <= 0 && <p className="hint">Waiting for the next ledger so anyone can trigger the handover.</p>}
-          </>
+            {active && late && graceLeft !== null && graceLeft <= 0 && <p className="caption">Waiting for the next ledger so anyone can trigger the handover.</p>}
+          </div>
         )}
-        {done && <div className="big">{snap.status === "Settled" ? naira(snap.fiat_minor) : usd(snap.amount, code)}</div>}
-        <p className="hint" style={{ marginTop: 8 }}>
-          {live ? "Live from the Stellar test network" : "Updating every 2 seconds"}
-        </p>
+        {done && <HeroAmount value={snap.status === "Settled" ? naira(snap.fiat_minor) : usd(snap.amount, code)} label={snap.status === "Settled" ? "Paid to the recipient" : "Returned to the sender"} />}
       </section>
 
       {awaiting && snap.deposit && <DepositPanel snap={snap} code={code} />}
 
-      <section className="card" aria-labelledby="prov-h">
-        <h2 id="prov-h">Who is paying</h2>
-        <div className="providers">
+      <section className="panel stack-16" aria-labelledby="prov-h">
+        <h2 id="prov-h" className="section-heading">Who is paying</h2>
+        <div className="grid-2">
           {[{ ...snap.primary, role: "Main provider" }, { ...snap.backup, role: "Backup provider" }].map((p) => {
             const isActive = snap.active_provider?.address === p.address && !done;
             return (
-              <div key={p.address} className={`prov ${isActive ? "active" : ""}`}>
-                <h3>{p.name}</h3>
-                <div className="role">{p.role}</div>
-                {isActive ? <span className="pill info">● Active now</span> : <span className="pill">Standing by</span>}
+              <div key={p.address} className={`prov stack-8 ${isActive ? "active" : ""}`}>
+                <span className="label">{p.role}</span>
+                <div className="prov-name">{p.name}</div>
+                {isActive ? (
+                  <Badge tone="blue" icon={<DotIcon size={14} />}>Active now</Badge>
+                ) : (
+                  <Badge icon={<ClockIcon size={14} />}>Standing by</Badge>
+                )}
               </div>
             );
           })}
         </div>
-        <dl className="kv" style={{ marginTop: 12 }}>
-          <dt>Recipient gets</dt>
-          <dd>{naira(snap.fiat_minor)}</dd>
-          <dt>Locked in the contract</dt>
-          <dd>{usd((BigInt(snap.amount) + BigInt(snap.fee)).toString(), code)}</dd>
+        <dl className="rows">
+          <Row label="Recipient gets">{naira(snap.fiat_minor)}</Row>
+          <Row label="Locked in the contract">{usd((BigInt(snap.amount) + BigInt(snap.fee)).toString(), code)}</Row>
           {snap.collateral && snap.status !== "AwaitingFunds" && (
-            <>
-              <dt>Collateral posted</dt>
-              <dd>{snap.primary.name}: {snap.collateral.primary} · {snap.backup.name}: {snap.collateral.backup}</dd>
-            </>
+            <Row label="Collateral posted">
+              {snap.primary.name}: {snap.collateral.primary}
+              <span className="row-note">{snap.backup.name}: {snap.collateral.backup}</span>
+            </Row>
           )}
           {snap.reserve_bps && (
-            <>
-              <dt>Deposit reserved</dt>
-              <dd>
-                {snap.primary.name}: {snap.reserve_bps.primary / 100}%{snap.reserve_bps.primary > 10_000 ? " (raised: rated Poor)" : ""} · {snap.backup.name}: {snap.reserve_bps.backup / 100}%{snap.reserve_bps.backup > 10_000 ? " (raised: rated Poor)" : ""}
-              </dd>
-            </>
+            <Row label="Deposit reserved">
+              {snap.primary.name}: {snap.reserve_bps.primary / 100}%{snap.reserve_bps.primary > 10_000 ? " (raised: rated Poor)" : ""}
+              <span className="row-note">
+                {snap.backup.name}: {snap.reserve_bps.backup / 100}%{snap.reserve_bps.backup > 10_000 ? " (raised: rated Poor)" : ""}
+              </span>
+            </Row>
           )}
           {snap.dispute?.record && (
-            <>
-              <dt>Dispute opened by</dt>
-              <dd data-testid="dispute-claimant">
-                {short(snap.dispute.by)}: {snap.dispute.record.opened} opened, {snap.dispute.record.rejected} rejected, {snap.dispute.record.upheld} upheld{" "}
-                {snap.dispute.record.flagged && <span className="pill bad">Repeat claimant</span>}
-              </dd>
-            </>
+            <Row label="Dispute opened by" testId="dispute-claimant">
+              <span className="mono">{short(snap.dispute.by)}</span>
+              <span className="row-note">
+                {snap.dispute.record.opened} opened, {snap.dispute.record.rejected} rejected, {snap.dispute.record.upheld} upheld
+              </span>
+              {snap.dispute.record.flagged && <Badge tone="bad" icon={<BlockIcon size={14} />}>Repeat claimant</Badge>}
+            </Row>
           )}
-          {snap.bond_held && snap.bond_held !== "0" && (
-            <>
-              <dt>Dispute bond held</dt>
-              <dd>{usd(snap.bond_held, code)}</dd>
-            </>
-          )}
-          {snap.held_penalty && snap.held_penalty !== "0" && (
-            <>
-              <dt>Penalty held for the backup</dt>
-              <dd>{usd(snap.held_penalty, code)}</dd>
-            </>
-          )}
-          {snap.held_penalty_tbill && snap.held_penalty_tbill !== "0" && (
-            <>
-              <dt>Penalty held for the backup</dt>
-              <dd>{usd(snap.held_penalty_tbill, "mTBILL")}</dd>
-            </>
-          )}
+          {snap.bond_held && snap.bond_held !== "0" && <Row label="Dispute bond held">{usd(snap.bond_held, code)}</Row>}
+          {snap.held_penalty && snap.held_penalty !== "0" && <Row label="Penalty held for the backup">{usd(snap.held_penalty, code)}</Row>}
+          {snap.held_penalty_tbill && snap.held_penalty_tbill !== "0" && <Row label="Penalty held for the backup">{usd(snap.held_penalty_tbill, "mTBILL")}</Row>}
         </dl>
       </section>
 
@@ -161,57 +151,70 @@ export function Payout({ id, info }: { id: string; info: DemoInfo | null }) {
       <PasskeyConfirm snap={snap} />
       <OzConfirm snap={snap} info={info} />
 
-      <section className="card" aria-labelledby="tl-h">
-        <h2 id="tl-h">What happened</h2>
+      <section className="panel stack-16" aria-labelledby="tl-h">
+        <h2 id="tl-h" className="section-heading">What happened</h2>
         <ol className="timeline">
           {snap.timeline.map((t, i) => (
             <li key={`${t.txHash}-${i}`}>
-              <span className="dot" aria-hidden="true">✓</span>
-              <p className="txt">{t.text}</p>
-              <span className="when">
-                {new Date(t.at).toLocaleTimeString()} ·{" "}
-                <a href={t.explorerUrl} target="_blank" rel="noreferrer">view transaction <span className="sr">(opens in a new tab)</span></a>
-              </span>
+              <span className="tl-dot" aria-hidden="true"><CheckIcon size={13} /></span>
+              <div>
+                <p className="tl-text">{t.text}</p>
+                <span className="caption">
+                  <span className="num">{new Date(t.at).toLocaleTimeString()}</span> ·{" "}
+                  <a href={t.explorerUrl} target="_blank" rel="noreferrer">view transaction <ExternalIcon size={11} /><span className="sr-only">(opens in a new tab)</span></a>
+                </span>
+              </div>
             </li>
           ))}
           {!done && (
             <li className="wait">
-              <span className="dot" aria-hidden="true">…</span>
-              <p className="txt">{nextStep(snap)}</p>
+              <span className="tl-dot" aria-hidden="true"><ClockIcon size={13} /></span>
+              <p className="tl-text" style={{ color: "var(--tx-1)" }}>{nextStep(snap)}</p>
             </li>
           )}
         </ol>
         {snap.contract_url && (
-          <p className="hint">
-            <a href={snap.contract_url} target="_blank" rel="noreferrer">Landed contract on Stellar Expert</a>
-          </p>
+          <a className="text-action" href={snap.contract_url} target="_blank" rel="noreferrer">
+            Landed contract on Stellar Expert <ExternalIcon size={14} />
+          </a>
         )}
       </section>
 
-      <section className="card" aria-labelledby="bank-h">
-        <h2 id="bank-h">Simulated bank</h2>
-        <p className="hint" style={{ marginTop: 0 }}>These transfers are mock. No real naira moves.</p>
+      <section className="panel stack-12" aria-labelledby="bank-h">
+        <div className="panel-head" style={{ marginBottom: 0 }}>
+          <h2 id="bank-h" className="section-heading">Simulated bank</h2>
+          <Badge tone="gold">Mock</Badge>
+        </div>
+        <p className="small">These transfers are mock. No real naira moves.</p>
         {snap.transfers.length === 0 ? (
-          <div className="empty">No transfer yet. The active provider is preparing it. A provider only sends naira while it is the active provider.</div>
+          <p className="empty">No transfer yet. The active provider is preparing it. A provider only sends naira while it is the active provider.</p>
         ) : (
-          <table>
-            <thead><tr><th>Provider</th><th>Status</th><th className="num">Amount</th></tr></thead>
-            <tbody>
-              {snap.transfers.map((t) => (
-                <tr key={t.reference}>
-                  <td>{t.provider === snap.primary.address ? snap.primary.name : snap.backup.name}</td>
-                  <td>{{ pending: "… Pending", success: "✓ Delivered", failed: "✗ Failed", invalid_account: "✗ Invalid account" }[t.status]}</td>
-                  <td className="num">{naira(t.amountMinor)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Provider</th><th>Status</th><th className="num">Amount</th></tr></thead>
+              <tbody>
+                {snap.transfers.map((t) => (
+                  <tr key={t.reference}>
+                    <td>{t.provider === snap.primary.address ? snap.primary.name : snap.backup.name}</td>
+                    <td><TransferStatus status={t.status} /></td>
+                    <td className="num">{naira(t.amountMinor)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 
       <DemoControls active={!done} />
     </>
   );
+}
+
+function TransferStatus({ status }: { status: "pending" | "success" | "failed" | "invalid_account" }) {
+  if (status === "success") return <span className="status status-ok"><CheckIcon size={14} />Delivered</span>;
+  if (status === "pending") return <span className="status status-warn"><ClockIcon size={14} />Pending</span>;
+  return <span className="status status-error"><BlockIcon size={14} />{status === "failed" ? "Failed" : "Invalid account"}</span>;
 }
 
 function nextStep(s: PayoutSnapshot): string {
@@ -254,16 +257,16 @@ function Confirm({ snap }: { snap: PayoutSnapshot }) {
   }
 
   return (
-    <section className="card" aria-labelledby="conf-h">
-      <h2 id="conf-h">Did the recipient get the money?</h2>
-      <p>The provider says it paid {naira(snap.fiat_minor)} and the attestors checked the bank. Confirm to release the funds to the provider, or dispute if it did not arrive.</p>
+    <section className="panel stack-16" aria-labelledby="conf-h">
+      <h2 id="conf-h" className="section-heading">Did the recipient get the money?</h2>
+      <p className="support">The provider says it paid {naira(snap.fiat_minor)} and the attestors checked the bank. Confirm to release the funds to the provider, or dispute if it did not arrive.</p>
       {snap.dispute_bond && snap.dispute_bond !== "0" && (
-        <p className="hint">Disputing needs a bond of <strong>{usd(snap.dispute_bond)}</strong>. You get it back if the dispute is upheld or the arbiter does not answer. If the arbiter rejects it, the provider keeps it.</p>
+        <p className="caption">Disputing needs a bond of <strong>{usd(snap.dispute_bond)}</strong>. You get it back if the dispute is upheld or the arbiter does not answer. If the arbiter rejects it, the provider keeps it.</p>
       )}
       {!mine && <Notice kind="info">Only the sender (or a named confirmer) can answer. This wallet did not create the payout.</Notice>}
       <div className="actions">
-        <button className="btn primary" disabled={!mine || busy !== null} onClick={() => act("confirm")}>{busy?.startsWith("Confirm") ? busy : "Yes, I got it"}</button>
-        <button className="btn danger" disabled={!mine || busy !== null} onClick={() => act("dispute")}>{busy?.startsWith("Opening") ? busy : "I did not get it"}</button>
+        <button className="btn btn-primary" disabled={!mine || busy !== null} onClick={() => act("confirm")}>{busy?.startsWith("Confirm") ? <Busy label={busy} /> : "Yes, I got it"}</button>
+        <button className="btn btn-danger" disabled={!mine || busy !== null} onClick={() => act("dispute")}>{busy?.startsWith("Opening") ? <Busy label={busy} /> : "I did not get it"}</button>
       </div>
       {sent && <Notice kind="ok">{sent}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
@@ -288,17 +291,20 @@ function DemoControls({ active }: { active: boolean }) {
     }
   }
   return (
-    <section className="card demo" aria-labelledby="demo-h">
-      <h2 id="demo-h"><span className="pill demo">Demo</span> Demo controls</h2>
-      <p className="hint" style={{ marginTop: 0 }}>These simulate a provider outage by stopping its agent. They never touch the contract or anyone's funds.</p>
-      <div className="actions">
-        <button className="btn demo" disabled={busy !== null || !active} onClick={() => run("Kill provider A", () => api.kill("A"))}>Kill provider A</button>
-        <button className="btn" disabled={busy !== null} onClick={() => run("Revive provider A", () => api.revive("A"))}>Revive A</button>
-        <button className="btn demo" disabled={busy !== null || !active} onClick={() => run("Kill provider B", () => api.kill("B"))}>Kill provider B</button>
-        <button className="btn" disabled={busy !== null} onClick={() => run("Reset", () => api.reset())}>Reset (revive both)</button>
+    <section className="panel panel-demo stack-16" aria-labelledby="demo-h">
+      <div className="panel-head" style={{ marginBottom: 0 }}>
+        <h2 id="demo-h" className="section-heading">Demo controls</h2>
+        <Badge tone="gold">Demo</Badge>
       </div>
-      {!active && <p className="hint">This payout is finished, so killing a provider will not change it. Start a new one.</p>}
-      {msg && <div className="hint" role="status">{msg}</div>}
+      <p className="small">These simulate a provider outage by stopping its agent. They never touch the contract or anyone's funds.</p>
+      <div className="actions">
+        <button className="btn btn-demo" disabled={busy !== null || !active} onClick={() => run("Kill provider A", () => api.kill("A"))}>Kill provider A</button>
+        <button className="btn btn-ghost" disabled={busy !== null} onClick={() => run("Revive provider A", () => api.revive("A"))}>Revive A</button>
+        <button className="btn btn-demo" disabled={busy !== null || !active} onClick={() => run("Kill provider B", () => api.kill("B"))}>Kill provider B</button>
+        <button className="btn btn-ghost" disabled={busy !== null} onClick={() => run("Reset", () => api.reset())}>Reset (revive both)</button>
+      </div>
+      {!active && <p className="caption">This payout is finished, so killing a provider will not change it. Start a new one.</p>}
+      {msg && <p className="caption" role="status">{msg}</p>}
     </section>
   );
 }
@@ -327,26 +333,29 @@ function DepositPanel({ snap, code }: { snap: PayoutSnapshot; code: string }) {
   }
 
   return (
-    <section className="card" aria-labelledby="dep-h">
-      <h2 id="dep-h">Pay from any wallet</h2>
-      <p>
+    <section className="panel stack-16" aria-labelledby="dep-h">
+      <h2 id="dep-h" className="section-heading">Pay from any wallet</h2>
+      <p className="support">
         Send exactly <strong>{usd(dep.total, code)}</strong> to this one-time deposit address. Any wallet that supports Stellar's contract deposit addresses (they start with <code>W</code>) can pay it.
       </p>
-      <p className="mono" style={{ wordBreak: "break-all", background: "var(--surface-2)", padding: 12, borderRadius: 10 }} data-testid="deposit-address">
-        {dep.address}
-      </p>
-      <div className="actions">
-        <button className="btn" onClick={() => navigator.clipboard?.writeText(dep.address).then(() => setMsg("Address copied."), () => setMsg("Copy it by hand."))}>
+      <div className="stack-8">
+        <span className="label">Deposit address</span>
+        <p className="code" data-testid="deposit-address">{dep.address}</p>
+        <button className="btn btn-secondary btn-compact" onClick={() => navigator.clipboard?.writeText(dep.address).then(() => setMsg("Address copied."), () => setMsg("Copy it by hand."))}>
+          <CopyIcon size={14} />
           Copy address
         </button>
       </div>
-      <p className="hint">A different amount is sent back to you. A deposit that arrives late or twice is also sent back. Nothing is locked, and no provider is reserved, until the exact amount arrives.</p>
-      <div className="card demo" style={{ marginTop: 12, marginBottom: 0 }}>
-        <span className="pill demo">Demo</span> <strong>Simulate a wallet payment</strong>
-        <p className="hint">Uses your demo wallet to pay the address above.</p>
+      <p className="caption">A different amount is sent back to you. A deposit that arrives late or twice is also sent back. Nothing is locked, and no provider is reserved, until the exact amount arrives.</p>
+      <div className="inset inset-demo stack-12">
+        <div className="panel-head" style={{ marginBottom: 0 }}>
+          <span className="row-title">Simulate a wallet payment</span>
+          <Badge tone="gold">Demo</Badge>
+        </div>
+        <p className="caption">Uses your demo wallet to pay the address above.</p>
         <div className="actions">
-          <button className="btn demo" disabled={busy !== null} onClick={() => pay("Paying…")}>{busy ?? "Pay the exact amount"}</button>
-          <button className="btn" disabled={busy !== null} onClick={() => pay("Paying…", (BigInt(dep.total) / 2n).toString())}>Pay half (to see a refund)</button>
+          <button className="btn btn-demo" disabled={busy !== null} onClick={() => pay("Paying…")}>{busy ? <Busy label={busy} /> : "Pay the exact amount"}</button>
+          <button className="btn btn-ghost" disabled={busy !== null} onClick={() => pay("Paying…", (BigInt(dep.total) / 2n).toString())}>Pay half (to see a refund)</button>
         </div>
       </div>
       {msg && <Notice kind="info">{msg}</Notice>}
@@ -381,13 +390,13 @@ function PasskeyConfirm({ snap }: { snap: PayoutSnapshot }) {
   }
 
   return (
-    <section className="card" aria-labelledby="pk-h">
-      <h2 id="pk-h">Confirm with your passkey</h2>
-      <p>You are the named recipient confirmer. Use your fingerprint or face to confirm the money arrived. You do not need any XLM: a sponsor pays the network fee.</p>
+    <section className="panel stack-16" aria-labelledby="pk-h">
+      <h2 id="pk-h" className="section-heading">Confirm with your passkey</h2>
+      <p className="support">You are the named recipient confirmer. Use your fingerprint or face to confirm the money arrived. You do not need any XLM: a sponsor pays the network fee.</p>
       <div className="actions">
-        <button className="btn primary" disabled={busy !== null} onClick={confirm}>{busy ?? "Confirm with passkey"}</button>
+        <button className="btn btn-primary" disabled={busy !== null} onClick={confirm}>{busy ? <Busy label={busy} /> : "Confirm with passkey"}</button>
       </div>
-      <p className="hint">Experimental: tested with a virtual authenticator in Chrome, not yet with a physical sensor.</p>
+      <p className="caption">Experimental: tested with a virtual authenticator in Chrome, not yet with a physical sensor.</p>
       {done && <Notice kind="ok">{done}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
     </section>
@@ -416,13 +425,13 @@ function OzConfirm({ snap, info }: { snap: PayoutSnapshot; info: DemoInfo | null
   }
 
   return (
-    <section className="card" aria-labelledby="oz-h">
-      <h2 id="oz-h">Confirm with your OpenZeppelin wallet</h2>
-      <p>You are the named recipient confirmer. Use your passkey to confirm the money arrived. You do not need any XLM: a relayer pays the network fee.</p>
+    <section className="panel stack-16" aria-labelledby="oz-h">
+      <h2 id="oz-h" className="section-heading">Confirm with your OpenZeppelin wallet</h2>
+      <p className="support">You are the named recipient confirmer. Use your passkey to confirm the money arrived. You do not need any XLM: a relayer pays the network fee.</p>
       <div className="actions">
-        <button className="btn primary" disabled={busy !== null} onClick={confirm}>{busy ?? "Confirm with passkey"}</button>
+        <button className="btn btn-primary" disabled={busy !== null} onClick={confirm}>{busy ? <Busy label={busy} /> : "Confirm with passkey"}</button>
       </div>
-      <p className="hint">Built with Smart Account Kit. Fees are paid by {info.fee_payer ?? "a relayer"}. Not audited; testnet only.</p>
+      <p className="caption">Built with Smart Account Kit. Fees are paid by {info.fee_payer ?? "a relayer"}. Not audited; testnet only.</p>
       {done && <Notice kind="ok">{done}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
     </section>

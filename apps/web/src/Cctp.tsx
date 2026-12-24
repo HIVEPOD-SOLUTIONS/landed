@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiFailure } from "./api";
 import { burnOnArc, evmProvider, mintOnStellar, waitForAttestation, type Step } from "./cctp";
 import { getWallet } from "./wallet";
-import { Notice } from "./ui";
+import { Busy, Notice } from "./ui";
+import { CheckIcon, ChevronDownIcon, DotIcon, ExternalIcon } from "./icons";
 
 type Key = "prepare" | Step;
 const STEPS: { key: Key; label: string }[] = [
@@ -121,60 +122,95 @@ export function CctpCard({ address, onDone }: { address: string; onDone?: () => 
     }
   }
 
+  const tx = (href?: string) =>
+    href ? (
+      <>
+        {" "}
+        <a href={href} target="_blank" rel="noreferrer">tx <ExternalIcon size={11} /></a>
+      </>
+    ) : null;
+
   return (
-    <details open style={{ marginTop: 12 }} data-testid="cctp-card">
-      <summary>Fund this wallet from another chain (Circle CCTP, from Arc Testnet)</summary>
-      <p className="hint">
-        Your own EVM wallet signs two transactions on Arc Testnet. Circle then attests the burn and the USDC is minted straight into this wallet ({address.slice(0, 6)}…{address.slice(-4)}). You need Arc Testnet USDC from{" "}
-        <a href="https://faucet.circle.com" target="_blank" rel="noreferrer">faucet.circle.com</a>. No private key is entered anywhere here.
-      </p>
-      <div className="actions" style={{ alignItems: "center" }}>
-        <label htmlFor="cctp-amount">USDC to bring</label>
-        <input id="cctp-amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" style={{ width: 90 }} disabled={busy} />
-        <button className="btn primary" type="button" onClick={start} disabled={busy} data-testid="cctp-start">
-          {busy ? "Working…" : "Bridge from Arc"}
-        </button>
-      </div>
-      {!provider && <Notice kind="warn">No EVM wallet found in this browser. Install MetaMask (or another EIP-1193 wallet) to use this, or use the command-line steps below.</Notice>}
-      <ol className="hint" data-testid="cctp-steps" style={{ listStyle: "none", paddingLeft: 0 }}>
-        {STEPS.map((s) => (
-          <li key={s.key} data-step={s.key} data-state={done.includes(s.key) ? "done" : current === s.key && !error ? "running" : "waiting"}>
-            {done.includes(s.key) ? "✓" : current === s.key && !error ? "…" : "·"} {s.label}
-            {s.key === "approve" && links.approve && <> <a href={links.approve} target="_blank" rel="noreferrer">tx</a></>}
-            {s.key === "burn" && links.burn && <> <a href={links.burn} target="_blank" rel="noreferrer">tx</a></>}
-            {s.key === "attest" && current === "attest" && !done.includes("attest") && <> ({Math.round(waited / 1000)} s; standard transfers can take several minutes)</>}
-            {s.key === "mint" && links.mint && <> <a href={links.mint} target="_blank" rel="noreferrer">tx</a></>}
-          </li>
-        ))}
-      </ol>
-      {finished && <Notice kind="ok">Done. The USDC is in your Stellar wallet.</Notice>}
-      {error && (
-        <Notice kind="error">
-          <span data-testid="cctp-error">{error}</span>
-          {pending && <> <button className="btn" type="button" onClick={resume} data-testid="cctp-resume">Resume from the burn</button></>}
-        </Notice>
-      )}
-      {pending && !busy && !error && !finished && (
-        <p className="hint">
-          An earlier burn ({pending.burnHash.slice(0, 10)}…) has not been minted yet. <button className="btn" type="button" onClick={resume}>Finish it</button>
+    <details open className="inset" data-testid="cctp-card">
+      <summary><span className="chev"><ChevronDownIcon size={14} /></span>Fund this wallet from another chain (Circle CCTP, from Arc Testnet)</summary>
+      <div className="stack-12" style={{ marginTop: 4 }}>
+        <p className="caption">
+          Your own EVM wallet signs two transactions on Arc Testnet. Circle then attests the burn and the USDC is minted straight into this wallet (<span className="mono">{address.slice(0, 6)}…{address.slice(-4)}</span>). You need Arc Testnet USDC from{" "}
+          <a href="https://faucet.circle.com" target="_blank" rel="noreferrer">faucet.circle.com</a>. No private key is entered anywhere here.
         </p>
-      )}
-      <details>
-        <summary>Prefer the command line?</summary>
-        <ol className="hint">
-          {plan.steps.map((s) => (
-            <li key={s}>{s}</li>
-          ))}
+        <div className="field-row" style={{ alignItems: "end" }}>
+          <label className="field" htmlFor="cctp-amount">
+            <span className="label">USDC to bring</span>
+            <input id="cctp-amount" className="input" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" disabled={busy} />
+          </label>
+          <button className="btn btn-primary" type="button" onClick={start} disabled={busy} aria-busy={busy} data-testid="cctp-start" style={{ minHeight: 42 }}>
+            {busy ? <Busy label="Working…" /> : "Bridge from Arc"}
+          </button>
+        </div>
+        {!provider && <Notice kind="warn">No EVM wallet found in this browser. Install MetaMask (or another EIP-1193 wallet) to use this, or use the command-line steps below.</Notice>}
+        <ol className="steps" data-testid="cctp-steps">
+          {STEPS.map((s) => {
+            const state = done.includes(s.key) ? "done" : current === s.key && !error ? "running" : "waiting";
+            return (
+              <li key={s.key} data-step={s.key} data-state={state}>
+                <span className="step-mark" aria-hidden="true">
+                  {state === "done" ? <CheckIcon size={14} /> : state === "running" ? <span className="spinner" /> : <DotIcon size={14} />}
+                </span>
+                <span>
+                  <span className="sr-only">{state === "done" ? "Done: " : state === "running" ? "In progress: " : "Waiting: "}</span>
+                  {s.label}
+                  {s.key === "approve" && tx(links.approve)}
+                  {s.key === "burn" && tx(links.burn)}
+                  {s.key === "attest" && current === "attest" && !done.includes("attest") && <span className="caption"> ({Math.round(waited / 1000)} s; standard transfers can take several minutes)</span>}
+                  {s.key === "mint" && tx(links.mint)}
+                </span>
+              </li>
+            );
+          })}
         </ol>
-        <p className="hint">
-          Hook data for your wallet: <code className="mono" style={{ wordBreak: "break-all" }}>{plan.hook_data}</code>
-        </p>
-        <ul className="hint">
-          {plan.caveats.map((c) => (
-            <li key={c}>{c}</li>
-          ))}
-        </ul>
-      </details>
+        {finished && <Notice kind="ok">Done. The USDC is in your Stellar wallet.</Notice>}
+        {error && (
+          <Notice kind="error">
+            <div className="stack-8">
+              <span data-testid="cctp-error">{error}</span>
+              {pending && (
+                <div>
+                  <button className="btn btn-secondary btn-compact" type="button" onClick={resume} data-testid="cctp-resume">Resume from the burn</button>
+                </div>
+              )}
+            </div>
+          </Notice>
+        )}
+        {pending && !busy && !error && !finished && (
+          <Notice kind="warn">
+            <div className="stack-8">
+              <span>An earlier burn (<span className="mono">{pending.burnHash.slice(0, 10)}…</span>) has not been minted yet.</span>
+              <div>
+                <button className="btn btn-secondary btn-compact" type="button" onClick={resume}>Finish it</button>
+              </div>
+            </div>
+          </Notice>
+        )}
+        <details>
+          <summary><span className="chev"><ChevronDownIcon size={14} /></span>Prefer the command line?</summary>
+          <div className="stack-12" style={{ marginTop: 4 }}>
+            <ol className="list-plain">
+              {plan.steps.map((s) => (
+                <li key={s}>{s}</li>
+              ))}
+            </ol>
+            <div className="stack-8">
+              <span className="label">Hook data for your wallet</span>
+              <p className="code">{plan.hook_data}</p>
+            </div>
+            <ul className="list-plain">
+              {plan.caveats.map((c) => (
+                <li key={c}>{c}</li>
+              ))}
+            </ul>
+          </div>
+        </details>
+      </div>
     </details>
   );
 }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { parseUnits } from "@landed/shared-browser";
 import { api, ApiFailure, type DemoInfo, type QuoteResponse } from "./api";
-import { Notice, Skeleton, mmss, naira, short, usd } from "./ui";
+import { Badge, Busy, HeroAmount, Notice, Row, Skeleton, mmss, naira, short, usd } from "./ui";
+import { ChevronDownIcon } from "./icons";
 import { createOzWallet, loadOzWallet, type StoredOzWallet } from "./ozwallet";
 import { createPasskey, loadPasskey, passkeySupported, savePasskey, type StoredPasskey } from "./passkey";
 import { getWallet, resetWallet } from "./wallet";
@@ -138,25 +139,28 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
   const enough = balance !== null && quote ? BigInt(balance) >= BigInt(quote.total_to_lock) : true;
   const activePreset = PRESETS.find((p) => p.id === preset);
 
+  const segment = (pressed: boolean) => ({ className: "segment", "aria-pressed": pressed, type: "button" as const });
+
   return (
     <>
-      <section className="card" aria-labelledby="wallet-h">
-        <h2 id="wallet-h">Your demo wallet</h2>
-        <p className="hint" style={{ marginTop: 0 }}>
-          A throwaway key kept in this browser. It only works on the Stellar test network.
-        </p>
-        <dl className="kv">
-          <dt>Address</dt>
-          <dd className="mono" title={wallet.public}>{short(wallet.public)}</dd>
-          <dt>Balance</dt>
-          <dd>{balance === null ? "…" : usd(balance, code)}</dd>
+      <section className="panel stack-16" aria-labelledby="wallet-h">
+        <div className="panel-head" style={{ marginBottom: 0 }}>
+          <h2 id="wallet-h" className="section-heading">Your demo wallet</h2>
+          <Badge tone="gold">Testnet</Badge>
+        </div>
+        <p className="small">A throwaway key kept in this browser. It only works on the Stellar test network.</p>
+        <dl className="rows">
+          <Row label="Address">
+            <span className="mono" title={wallet.public}>{short(wallet.public)}</span>
+          </Row>
+          <Row label="Balance">{balance === null ? "…" : usd(balance, code)}</Row>
         </dl>
         <div className="actions">
-          <button className="btn" onClick={getTestTokens} disabled={walletBusy !== null}>
-            {walletBusy ?? "Get test tokens"}
+          <button className="btn btn-primary" onClick={getTestTokens} disabled={walletBusy !== null} aria-busy={walletBusy !== null}>
+            {walletBusy ? <Busy label={walletBusy} /> : "Get test tokens"}
           </button>
           <button
-            className="btn"
+            className="btn btn-ghost"
             onClick={() => {
               if (confirm("Replace this demo wallet with a new one? Any test tokens in it will be lost.")) {
                 resetWallet();
@@ -171,122 +175,131 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
         {info?.token.mode === "circle" && <CctpCard address={wallet.public} onDone={refreshBalance} />}
       </section>
 
-      <form className="card" onSubmit={getQuote} aria-labelledby="send-h">
-        <h2 id="send-h">Send money to a bank account</h2>
-        <p className="hint" style={{ marginTop: 0 }}>Fictional recipient. The bank is simulated.</p>
-
-        <label htmlFor="amount">Amount to send ({code})</label>
-        <input id="amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required aria-describedby="amount-hint" />
-        <div id="amount-hint" className="hint">Between 1 and 100 {code}.</div>
-
-        <label htmlFor="rname">Recipient name</label>
-        <input id="rname" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoComplete="off" />
-
-        <div className="row">
-          <div>
-            <label htmlFor="bank">Bank code</label>
-            <input id="bank" inputMode="numeric" pattern="\d{3}" maxLength={3} value={bank} onChange={(e) => setBank(e.target.value)} required autoComplete="off" />
-          </div>
-          <div style={{ flex: 2 }}>
-            <label htmlFor="acct">Account number</label>
-            <input id="acct" inputMode="numeric" pattern="\d{10}" maxLength={10} value={account} onChange={(e) => { setAccount(e.target.value); setPreset(""); }} required autoComplete="off" />
-          </div>
+      <form className="panel stack-16" onSubmit={getQuote} aria-labelledby="send-h">
+        <div className="stack-8">
+          <h2 id="send-h" className="section-heading">Payout details</h2>
+          <p className="small">Fictional recipient. The bank is simulated.</p>
         </div>
 
-        <div role="group" aria-label="Demo account scenarios">
-          <div className="hint" style={{ marginTop: 10 }}>Pick a simulated bank scenario:</div>
-          <div className="chips">
+        <label className="field" htmlFor="amount">
+          <span className="label">Amount to send ({code})</span>
+          <input id="amount" className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required aria-describedby="amount-hint" />
+          <span id="amount-hint" className="caption field-hint" style={{ display: "block" }}>Between 1 and 100 {code}.</span>
+        </label>
+
+        <label className="field" htmlFor="rname">
+          <span className="label">Recipient name</span>
+          <input id="rname" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoComplete="off" />
+        </label>
+
+        <div className="field-row">
+          <label className="field" htmlFor="bank">
+            <span className="label">Bank code</span>
+            <input id="bank" className="input" inputMode="numeric" pattern="\d{3}" maxLength={3} value={bank} onChange={(e) => setBank(e.target.value)} required autoComplete="off" />
+          </label>
+          <label className="field" htmlFor="acct">
+            <span className="label">Account number</span>
+            <input id="acct" className="input" inputMode="numeric" pattern="\d{10}" maxLength={10} value={account} onChange={(e) => { setAccount(e.target.value); setPreset(""); }} required autoComplete="off" />
+          </label>
+        </div>
+
+        <fieldset className="choice" aria-label="Demo account scenarios">
+          <legend className="label">Simulated bank scenario</legend>
+          <div className="segments">
             {PRESETS.map((p) => (
-              <button type="button" key={p.id} className="chip" aria-pressed={preset === p.id} onClick={() => { setPreset(p.id); setAccount(p.account); }}>
+              <button key={p.id} {...segment(preset === p.id)} onClick={() => { setPreset(p.id); setAccount(p.account); }}>
                 {p.label}
               </button>
             ))}
           </div>
-          {activePreset && <p className="hint">{activePreset.note}</p>}
-        </div>
+          {activePreset && <p className="caption" style={{ marginTop: 8 }}>{activePreset.note}</p>}
+        </fieldset>
 
-        <fieldset style={{ border: 0, padding: 0, margin: "14px 0 0" }}>
-          <legend style={{ fontWeight: 600, fontSize: "0.9rem", padding: 0 }}>How will you pay?</legend>
-          <div className="chips" role="radiogroup" aria-label="Payment method">
-            <button type="button" role="radio" aria-checked={payMode === "wallet"} className="chip" aria-pressed={payMode === "wallet"} onClick={() => { setPayMode("wallet"); setQuote(null); }}>
+        <fieldset className="choice">
+          <legend className="label">How will you pay?</legend>
+          <div className="segments" role="radiogroup" aria-label="Payment method">
+            <button {...segment(payMode === "wallet")} role="radio" aria-checked={payMode === "wallet"} onClick={() => { setPayMode("wallet"); setQuote(null); }}>
               From this demo wallet
             </button>
-            <button type="button" role="radio" aria-checked={payMode === "deposit"} className="chip" aria-pressed={payMode === "deposit"} onClick={() => { setPayMode("deposit"); setQuote(null); }}>
+            <button {...segment(payMode === "deposit")} role="radio" aria-checked={payMode === "deposit"} onClick={() => { setPayMode("deposit"); setQuote(null); }}>
               From any wallet (deposit address)
             </button>
           </div>
-          {payMode === "deposit" && <p className="hint">You get a one-time deposit address. Nothing is locked until your deposit of the exact amount arrives.</p>}
+          {payMode === "deposit" && <p className="caption" style={{ marginTop: 8 }}>You get a one-time deposit address. Nothing is locked until your deposit of the exact amount arrives.</p>}
         </fieldset>
 
         {passkeySupported() && (
-          <fieldset style={{ border: 0, padding: 0, margin: "14px 0 0" }}>
-            <legend style={{ fontWeight: 600, fontSize: "0.9rem", padding: 0 }}>Who confirms receipt?</legend>
-            <div className="chips">
-              <button type="button" className="chip" aria-pressed={!usePasskey && !useOz} onClick={() => { setUsePasskey(false); setUseOz(false); setQuote(null); }}>I confirm</button>
-              <button type="button" className="chip" aria-pressed={usePasskey} disabled={passkeyBusy} onClick={() => { if (passkey) { setUsePasskey(true); setUseOz(false); setQuote(null); } else void makePasskey(); }}>
+          <fieldset className="choice">
+            <legend className="label">Who confirms receipt?</legend>
+            <div className="segments">
+              <button {...segment(!usePasskey && !useOz)} onClick={() => { setUsePasskey(false); setUseOz(false); setQuote(null); }}>I confirm</button>
+              <button {...segment(usePasskey)} disabled={passkeyBusy} onClick={() => { if (passkey) { setUsePasskey(true); setUseOz(false); setQuote(null); } else void makePasskey(); }}>
                 {passkeyBusy ? "Creating a passkey…" : passkey ? "The recipient, with a passkey" : "Create a recipient passkey"}
               </button>
               {info?.smart_account && (
-                <button type="button" className="chip" aria-pressed={useOz} disabled={ozBusy} onClick={() => { if (oz) { setUseOz(true); setUsePasskey(false); setQuote(null); } else void makeOz(); }}>
+                <button {...segment(useOz)} disabled={ozBusy} onClick={() => { if (oz) { setUseOz(true); setUsePasskey(false); setQuote(null); } else void makeOz(); }}>
                   {ozBusy ? "Creating an OpenZeppelin wallet…" : oz ? "The recipient, with an OpenZeppelin wallet" : "Create an OpenZeppelin wallet (Smart Account Kit)"}
                 </button>
               )}
             </div>
-            <p className="hint">The recipient confirms with a fingerprint or face scan and needs no XLM: a sponsor pays the network fee. <strong>Experimental: tested with a virtual authenticator, not yet with a physical sensor.</strong> The OpenZeppelin option uses the Smart Account Kit and a public relayer run by others; it is not audited.</p>
+            <p className="caption" style={{ marginTop: 8 }}>
+              The recipient confirms with a fingerprint or face scan and needs no XLM: a sponsor pays the network fee. <strong>Experimental: tested with a virtual authenticator, not yet with a physical sensor.</strong> The OpenZeppelin option uses the Smart Account Kit and a public relayer run by others; it is not audited.
+            </p>
           </fieldset>
         )}
 
-        <div className="actions">
-          <button className="btn primary block" type="submit" disabled={busy !== null}>
-            {busy && !quote ? busy : "Get quote"}
-          </button>
-        </div>
-        {error && <Notice kind="error">{error}</Notice>}
+        <button className="btn btn-primary btn-block" type="submit" disabled={busy !== null} aria-busy={busy !== null && !quote}>
+          {busy && !quote ? <Busy label={busy} /> : "Get quote"}
+        </button>
+        {error && !quote && <Notice kind="error">{error}</Notice>}
       </form>
 
-      {busy && !quote && <div className="card"><Skeleton /></div>}
+      {busy && !quote && <div className="panel"><Skeleton /></div>}
 
       {quote && (
-        <section className="card" aria-labelledby="quote-h">
-          <h2 id="quote-h">Your quote</h2>
-          <div className="big">{naira(quote.fiat_minor)}</div>
-          <p className="hint">arrives in the recipient's bank account</p>
-          <dl className="kv">
-            <dt>You send</dt>
-            <dd>{usd(quote.amount, code)}</dd>
-            <dt>Fee</dt>
-            <dd>
-              {usd(quote.fee, code)} <span className="hint">({(quote.fee_bps / 100).toFixed(2).replace(/\.?0+$/, "")}%, {quote.fee_reason.provider} is rated {quote.fee_reason.label} at {quote.fee_reason.score}/100)</span>
-            </dd>
-            <dt>Locked in the contract</dt>
-            <dd>{usd(quote.total_to_lock, code)}</dd>
-            <dt>Main provider</dt>
-            <dd>{quote.primary.name}</dd>
-            <dt>Backup provider</dt>
-            <dd>{quote.backup.name}</dd>
-            <dt>Main provider's deadline</dt>
-            <dd>{mmss(Number(quote.primary_window_seconds))} (demo timing)</dd>
+        <section className="panel stack-16 fade-in" aria-labelledby="quote-h">
+          <h2 id="quote-h" className="section-heading">Your quote</h2>
+          <div>
+            <HeroAmount value={naira(quote.fiat_minor)} label="Arrives in the recipient's bank account" />
+          </div>
+          <dl className="rows">
+            <Row label="You send">{usd(quote.amount, code)}</Row>
+            <Row label="Fee">
+              {usd(quote.fee, code)}
+              <span className="row-note">
+                {(quote.fee_bps / 100).toFixed(2).replace(/\.?0+$/, "")}%, {quote.fee_reason.provider} is rated {quote.fee_reason.label} at {quote.fee_reason.score}/100
+              </span>
+            </Row>
+            <Row label="Locked in the contract">{usd(quote.total_to_lock, code)}</Row>
+            <Row label="Main provider" plain>{quote.primary.name}</Row>
+            <Row label="Backup provider" plain>{quote.backup.name}</Row>
+            <Row label="Main provider's deadline">
+              {mmss(Number(quote.primary_window_seconds))}
+              <span className="row-note">demo timing</span>
+            </Row>
           </dl>
-          <p style={{ marginTop: 12 }}><strong>Why two providers?</strong> {quote.on_failure}</p>
+          <p className="small"><strong>Why two providers?</strong> {quote.on_failure}</p>
           <details>
-            <summary>How the providers were compared</summary>
-            <table>
-              <thead><tr><th>Provider</th><th className="num">Offered</th><th>Role</th></tr></thead>
-              <tbody>
-                <tr><td>{quote.primary.name}</td><td className="num">{naira(quote.primary.offered_fiat_minor)}</td><td>Main (best offer)</td></tr>
-                <tr><td>{quote.backup.name}</td><td className="num">{naira(quote.backup.offered_fiat_minor)}</td><td>Backup (next best)</td></tr>
-              </tbody>
-            </table>
-            <p className="hint">Both quotes pay the recipient the same naira amount: the lower offer. Rates are mock values.</p>
-            {quote.excluded.length > 0 && <p className="hint">Not available: {quote.excluded.map((x) => `${x.name} (${x.reason})`).join(", ")}.</p>}
+            <summary><span className="chev"><ChevronDownIcon size={14} /></span>How the providers were compared</summary>
+            <div className="stack-8" style={{ marginTop: 4 }}>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>Provider</th><th className="num">Offered</th><th>Role</th></tr></thead>
+                  <tbody>
+                    <tr><td>{quote.primary.name}</td><td className="num">{naira(quote.primary.offered_fiat_minor)}</td><td>Main (best offer)</td></tr>
+                    <tr><td>{quote.backup.name}</td><td className="num">{naira(quote.backup.offered_fiat_minor)}</td><td>Backup (next best)</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p className="caption">Both quotes pay the recipient the same naira amount: the lower offer. Rates are mock values.</p>
+              {quote.excluded.length > 0 && <p className="caption">Not available: {quote.excluded.map((x) => `${x.name} (${x.reason})`).join(", ")}.</p>}
+            </div>
           </details>
           {quote.mode === "deposit" && <Notice kind="info">After you create it, you will get a deposit address. Send exactly {usd(quote.total_to_lock, code)} to it within {mmss(Number(quote.funding_window_seconds ?? 0))}.</Notice>}
           {!enough && quote.mode !== "deposit" && <Notice kind="warn">Your wallet needs at least {usd(quote.total_to_lock, code)}. Use "Get test tokens" above.</Notice>}
-          <div className="actions">
-            <button className="btn primary block" onClick={send} disabled={busy !== null || !enough}>
-              {busy ?? (quote.mode === "deposit" ? "Create deposit address" : "Send payout")}
-            </button>
-          </div>
+          <button className="btn btn-primary btn-block" onClick={send} disabled={busy !== null || !enough} aria-busy={busy !== null}>
+            {busy ? <Busy label={busy} /> : quote.mode === "deposit" ? "Create deposit address" : "Send payout"}
+          </button>
           {error && <Notice kind="error">{error}</Notice>}
         </section>
       )}

@@ -178,3 +178,15 @@ The PRD says the v1 contract has no upgrade function, which keeps users from hav
 - **Tie-break:** when two providers offer the same naira, the higher score is named main provider. Otherwise the best naira offer is still main, so a Poor provider with a better rate can be main and cost the sender 1.5%.
 - **Deposits:** see "Contract version 4" above. Deposits are never reduced for good scores (that would weaken the cover for senders); they are only raised for Poor providers.
 - **Limits:** the counters are lifetime totals with no weighting for job size or recency, and the demo providers are simulated, so Provider A's low score comes from the Kill button, not from real failures, so on the demo A's quotes often cost 1.5%.
+
+## Web design: the Glassbox design system (24 December 2026)
+
+The web app now uses the Glassbox design system (from `~/glassbox/web/src/app/globals.css` and `docs/design/mobile-design-system.html`) instead of its own light/dark palette:
+
+- Dark only. Tokens copied as they are: four surfaces (`bg-0` to `bg-3`), three text tones, one blue action colour, and colours that carry meaning: sage for done, amber for attention, red for stopped, gold for chain and simulated details. No shadows.
+- DM Sans for reading and Space Mono for amounts, addresses and labels, self-hosted in `apps/web/public/fonts` (SIL Open Font License, same files as Glassbox). The page fetches nothing from Google.
+- The Glassbox shell: a sidebar that collapses to a rail on desktop and becomes a drawer on phones, a top bar with a gold "Testnet · simulated bank" pill, and a rounded content frame.
+- Glassbox components: panels, mono labels, rows (label left, mono value right), a hero amount with a grey fraction, segments, badges and status lines (always an icon and a word), notices, evidence wells and tables.
+- Demo-only controls (Kill provider, simulated deposit payment) use the gold "simulated" tone, never the blue action colour, so they can't be mistaken for real actions.
+
+Only the presentation changed. Button labels, the flows and the API are the same, so `npm run ui-tour` still drives the app unchanged.

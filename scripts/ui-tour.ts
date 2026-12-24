@@ -62,8 +62,8 @@ async function click(page: Page, label: RegExp | string, what = String(label)): 
 }
 
 async function shot(page: Page, name: string): Promise<void> {
-  // The testnet banner is sticky; pin it to the top so full-page captures do not repeat it mid-page.
-  await page.addStyleTag({ content: ".banner{position:static !important}" });
+  // The phone top bar is sticky; pin it to the top so full-page captures do not repeat it mid-page.
+  await page.addStyleTag({ content: ".banner,.topbar{position:static !important}" });
   await page.screenshot({ path: join(OUT, `${name}.png`) as `${string}.png`, fullPage: true });
   log(`screenshot ${name}.png`);
 }

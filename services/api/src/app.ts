@@ -3,7 +3,7 @@
 // movement is signed by the sender, a provider, or is a public time-based call.
 
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
@@ -872,12 +872,12 @@ export function createApi(deps: ApiDeps) {
 
   const dist = deps.webDist;
   if (dist && existsSync(join(dist, "index.html"))) {
-    const mime: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".ico": "image/x-icon" };
+    const mime: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
     app.get("*", (c) => {
       const url = new URL(c.req.url).pathname;
       if (url.startsWith("/v1/") || url.startsWith("/demo/") || url.startsWith("/internal/")) return c.json({ error: "not_found" }, 404);
       const safePath = url.replace(/\.\.+/g, "").replace(/^\/+/, "");
-      const file = safePath && existsSync(join(dist, safePath)) && !safePath.endsWith("/") ? join(dist, safePath) : join(dist, "index.html");
+      const file = safePath && existsSync(join(dist, safePath)) && statSync(join(dist, safePath)).isFile() ? join(dist, safePath) : join(dist, "index.html");
       const ext = file.slice(file.lastIndexOf("."));
       return new Response(readFileSync(file), { headers: { "content-type": mime[ext] ?? "application/octet-stream", "cache-control": file.endsWith("index.html") ? "no-store" : "public, max-age=300" } });
     });
