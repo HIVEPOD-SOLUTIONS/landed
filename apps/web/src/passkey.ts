@@ -1,4 +1,4 @@
-// Browser side of passkey confirmation (WebAuthn, ES256).
+// Browser side of passkeys (WebAuthn, ES256): the sender's sign-in and signatures, and the recipient's confirmation.
 //
 // TESTED WITH A VIRTUAL AUTHENTICATOR, NOT YET A PHYSICAL ONE. The conversions
 // below (SPKI to the 65-byte point, DER to raw low-s) are unit tested, the contract
@@ -35,14 +35,16 @@ export function savePasskey(p: StoredPasskey): void {
 }
 
 /** Ask the device for a new passkey. Returns its id and the 65-byte public key (hex). */
-export async function createPasskey(): Promise<{ credentialId: string; publicKeyHex: string }> {
+export async function createPasskey(who: "sender" | "recipient" = "recipient", name?: string): Promise<{ credentialId: string; publicKeyHex: string }> {
+  const label = name?.trim() || (who === "sender" ? "Landed account" : "Landed recipient");
   const cred = (await navigator.credentials.create({
     publicKey: {
       rp: { name: "Landed (testnet demo)", id: location.hostname },
-      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "recipient@landed.demo", displayName: "Landed recipient" },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: label, displayName: label },
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       pubKeyCredParams: [{ type: "public-key", alg: -7 }], // ES256 / P-256
-      authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
+      // A discoverable passkey, so signing in later needs no username.
+      authenticatorSelection: { residentKey: who === "sender" ? "required" : "preferred", userVerification: "preferred" },
       timeout: 60_000,
     },
   })) as PublicKeyCredential | null;
@@ -52,6 +54,21 @@ export async function createPasskey(): Promise<{ credentialId: string; publicKey
   if (!spki) throw new Error("This browser cannot export the passkey's public key.");
   const point = spkiToUncompressed(new Uint8Array(spki));
   return { credentialId: toBase64Url(new Uint8Array(cred.rawId)), publicKeyHex: Array.from(point, (b) => b.toString(16).padStart(2, "0")).join("") };
+}
+
+/** Sign in: the device lets the person pick one of their passkeys for this site and signs the server's challenge. */
+export async function signInAssertion(challengeB64Url: string): Promise<{ credential_id: string; authenticator_data: string; client_data_json: string; signature: string }> {
+  const got = (await navigator.credentials.get({
+    publicKey: { challenge: fromBase64Url(challengeB64Url), rpId: location.hostname, userVerification: "preferred", timeout: 60_000 },
+  })) as PublicKeyCredential | null;
+  if (!got) throw new Error("The sign-in request was cancelled.");
+  const r = got.response as AuthenticatorAssertionResponse;
+  return {
+    credential_id: toBase64Url(new Uint8Array(got.rawId)),
+    authenticator_data: toBase64Url(new Uint8Array(r.authenticatorData)),
+    client_data_json: toBase64Url(new Uint8Array(r.clientDataJSON)),
+    signature: toBase64Url(new Uint8Array(r.signature)),
+  };
 }
 
 /** Sign an authorisation payload (32 bytes, hex) with the passkey; returns the ScVal XDR the contract expects. */

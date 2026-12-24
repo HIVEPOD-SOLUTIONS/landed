@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { parseUnits } from "@landed/shared-browser";
 import { api, ApiFailure, type DemoInfo, type QuoteResponse } from "./api";
 import { Badge, Busy, HeroAmount, Notice, Row, Skeleton, mmss, naira, short, usd } from "./ui";
-import { ChevronDownIcon } from "./icons";
+import { ChevronDownIcon, KeyIcon } from "./icons";
 import { createOzWallet, loadOzWallet, type StoredOzWallet } from "./ozwallet";
 import { createPasskey, loadPasskey, passkeySupported, savePasskey, type StoredPasskey } from "./passkey";
-import { getWallet, resetWallet } from "./wallet";
+import { getWallet } from "./wallet";
+import { authorize, newDemoKey, signOut, type Session } from "./session";
 import { CctpCard } from "./Cctp";
 
 const PRESETS = [
@@ -14,8 +15,8 @@ const PRESETS = [
   { id: "stuck", label: "Stuck as pending", account: "0000000009", note: "The bank leaves it pending for 10 minutes. The attestor refuses to sign, so the deadline passes." },
 ] as const;
 
-export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: string) => void }) {
-  const wallet = getWallet();
+export function Send({ info, session, onSent }: { info: DemoInfo | null; session: Session; onSent: (id: string) => void }) {
+  const me = session.account;
   const [balance, setBalance] = useState<string | null>(null);
   const [walletBusy, setWalletBusy] = useState<string | null>(null);
   const [walletMsg, setWalletMsg] = useState<string | null>(null);
@@ -38,23 +39,27 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
   const [error, setError] = useState<string | null>(null);
 
   const refreshBalance = useCallback(() => {
-    api.balance(wallet.public).then((b) => setBalance(b.balance), () => setBalance(null));
-  }, [wallet.public]);
+    api.balance(me).then((b) => setBalance(b.balance), () => setBalance(null));
+  }, [me]);
   useEffect(refreshBalance, [refreshBalance]);
 
   const code = info?.token.code ?? "tUSDC";
 
   async function getTestTokens() {
-    setWalletBusy("Preparing your demo wallet…");
+    setWalletBusy("Preparing your account…");
     setWalletMsg(null);
     try {
-      const prep = await api.walletPrepare(wallet.public);
-      if (prep.needs_trustline && prep.xdr && prep.network_passphrase) {
-        setWalletBusy("Adding the test token to your wallet…");
-        await api.submit(wallet.sign(prep.xdr, prep.network_passphrase));
+      // A passkey account (C...) needs no trustline; a classic demo key does.
+      if (session.kind === "demo-key") {
+        const wallet = getWallet();
+        const prep = await api.walletPrepare(wallet.public);
+        if (prep.needs_trustline && prep.xdr && prep.network_passphrase) {
+          setWalletBusy("Adding the test token to your wallet…");
+          await api.submit(wallet.sign(prep.xdr, prep.network_passphrase));
+        }
       }
       setWalletBusy("Receiving test tokens…");
-      const f = await api.walletFund(wallet.public);
+      const f = await api.walletFund(me);
       setWalletMsg(f.funded ? "Added 1,000 test tokens." : "Your wallet already has enough test tokens.");
       refreshBalance();
     } catch (e) {
@@ -68,8 +73,8 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
     setError(null);
     setPasskeyBusy(true);
     try {
-      const created = await createPasskey();
-      const acct = await api.passkeyAccount(created.publicKeyHex);
+      const created = await createPasskey("recipient");
+      const acct = await api.passkeyAccount(created.publicKeyHex, created.credentialId);
       const stored = { credentialId: created.credentialId, account: acct.account };
       savePasskey(stored);
       setPasskey(stored);
@@ -111,7 +116,7 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
     }
     setBusy("Asking providers for signed quotes…");
     try {
-      setQuote(await api.quote({ amount: units.toString(), currency: "NGN", sender: wallet.public, ...(payMode === "deposit" ? { mode: "deposit" as const } : {}), ...(usePasskey && passkey ? { confirmer: passkey.account } : useOz && oz ? { confirmer: oz.account } : {}), recipient: { name, bank_code: bank, account_number: account } }));
+      setQuote(await api.quote({ amount: units.toString(), currency: "NGN", sender: me, ...(payMode === "deposit" ? { mode: "deposit" as const } : {}), ...(usePasskey && passkey ? { confirmer: passkey.account } : useOz && oz ? { confirmer: oz.account } : {}), recipient: { name, bank_code: bank, account_number: account } }));
     } catch (e) {
       setError(e instanceof ApiFailure ? e.message : "Could not get a quote.");
     } finally {
@@ -122,16 +127,12 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
   async function send() {
     if (!quote) return;
     setError(null);
-    setBusy("Building the transaction…");
+    setBusy("Preparing…");
     try {
-      const p = await api.createPayout(quote.quote_id);
-      setBusy("Signing with your demo wallet…");
-      const signed = wallet.sign(p.xdr, p.network_passphrase);
-      setBusy("Waiting for Stellar to confirm…");
-      await api.submit(signed);
-      onSent(p.payout_id);
+      await authorize(session, { action: "create_payout", quote_id: quote.quote_id, caller: me }, setBusy);
+      onSent(quote.quote_id);
     } catch (e) {
-      setError(e instanceof ApiFailure ? e.message : "Could not send the payout.");
+      setError(e instanceof ApiFailure ? e.message : e instanceof DOMException ? "The passkey request was cancelled or timed out. Try again." : "Could not send the payout.");
       setBusy(null);
     }
   }
@@ -145,34 +146,44 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
     <>
       <section className="panel stack-16" aria-labelledby="wallet-h">
         <div className="panel-head" style={{ marginBottom: 0 }}>
-          <h2 id="wallet-h" className="section-heading">Your demo wallet</h2>
-          <Badge tone="gold">Testnet</Badge>
+          <h2 id="wallet-h" className="section-heading">Your account</h2>
+          {session.kind === "passkey" ? (
+            <Badge tone="ok" icon={<KeyIcon size={14} />}>Passkey</Badge>
+          ) : (
+            <Badge tone="gold">Demo key</Badge>
+          )}
         </div>
-        <p className="small">A throwaway key kept in this browser. It only works on the Stellar test network.</p>
+        <p className="small">
+          {session.kind === "passkey"
+            ? "A smart account on the Stellar test network that only your passkey controls. Every payout you send is signed with your passkey; a sponsor pays the network fee."
+            : "A throwaway key kept in this browser, because it cannot use passkeys. It only works on the Stellar test network."}
+        </p>
         <dl className="rows">
-          <Row label="Address">
-            <span className="mono" title={wallet.public}>{short(wallet.public)}</span>
+          <Row label="Account">
+            <span className="mono" title={me} data-testid="account-address">{short(me)}</span>
           </Row>
           <Row label="Balance">{balance === null ? "…" : usd(balance, code)}</Row>
         </dl>
         <div className="actions">
-          <button className="btn btn-primary" onClick={getTestTokens} disabled={walletBusy !== null} aria-busy={walletBusy !== null}>
-            {walletBusy ? <Busy label={walletBusy} /> : "Get test tokens"}
-          </button>
-          <button
-            className="btn btn-ghost"
-            onClick={() => {
-              if (confirm("Replace this demo wallet with a new one? Any test tokens in it will be lost.")) {
-                resetWallet();
-                location.reload();
-              }
-            }}
-          >
-            New wallet
-          </button>
+          {!(info?.token.mode === "circle" && session.kind === "passkey") && (
+            <button className="btn btn-primary" onClick={getTestTokens} disabled={walletBusy !== null} aria-busy={walletBusy !== null}>
+              {walletBusy ? <Busy label={walletBusy} /> : "Get test tokens"}
+            </button>
+          )}
+          {session.kind === "demo-key" && (
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                if (confirm("Replace this demo key with a new one? Any test tokens in it will be lost.")) newDemoKey();
+              }}
+            >
+              New demo key
+            </button>
+          )}
+          <button className="btn btn-ghost" onClick={signOut}>Sign out</button>
         </div>
         {walletMsg && <Notice kind="info">{walletMsg}</Notice>}
-        {info?.token.mode === "circle" && <CctpCard address={wallet.public} onDone={refreshBalance} />}
+        {info?.token.mode === "circle" && <CctpCard address={me} onDone={refreshBalance} />}
       </section>
 
       <form className="panel stack-16" onSubmit={getQuote} aria-labelledby="send-h">
@@ -219,7 +230,7 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
           <legend className="label">How will you pay?</legend>
           <div className="segments" role="radiogroup" aria-label="Payment method">
             <button {...segment(payMode === "wallet")} role="radio" aria-checked={payMode === "wallet"} onClick={() => { setPayMode("wallet"); setQuote(null); }}>
-              From this demo wallet
+              From my account
             </button>
             <button {...segment(payMode === "deposit")} role="radio" aria-checked={payMode === "deposit"} onClick={() => { setPayMode("deposit"); setQuote(null); }}>
               From any wallet (deposit address)
@@ -232,7 +243,7 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
           <fieldset className="choice">
             <legend className="label">Who confirms receipt?</legend>
             <div className="segments">
-              <button {...segment(!usePasskey && !useOz)} onClick={() => { setUsePasskey(false); setUseOz(false); setQuote(null); }}>I confirm</button>
+              <button {...segment(!usePasskey && !useOz)} onClick={() => { setUsePasskey(false); setUseOz(false); setQuote(null); }}>I confirm{session.kind === "passkey" ? " (with my passkey)" : ""}</button>
               <button {...segment(usePasskey)} disabled={passkeyBusy} onClick={() => { if (passkey) { setUsePasskey(true); setUseOz(false); setQuote(null); } else void makePasskey(); }}>
                 {passkeyBusy ? "Creating a passkey…" : passkey ? "The recipient, with a passkey" : "Create a recipient passkey"}
               </button>
@@ -296,7 +307,7 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
             </div>
           </details>
           {quote.mode === "deposit" && <Notice kind="info">After you create it, you will get a deposit address. Send exactly {usd(quote.total_to_lock, code)} to it within {mmss(Number(quote.funding_window_seconds ?? 0))}.</Notice>}
-          {!enough && quote.mode !== "deposit" && <Notice kind="warn">Your wallet needs at least {usd(quote.total_to_lock, code)}. Use "Get test tokens" above.</Notice>}
+          {!enough && quote.mode !== "deposit" && <Notice kind="warn">Your account needs at least {usd(quote.total_to_lock, code)}. Use "Get test tokens" above.</Notice>}
           <button className="btn btn-primary btn-block" onClick={send} disabled={busy !== null || !enough} aria-busy={busy !== null}>
             {busy ? <Busy label={busy} /> : quote.mode === "deposit" ? "Create deposit address" : "Send payout"}
           </button>

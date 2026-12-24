@@ -4,7 +4,7 @@ import { Badge, Busy, HeroAmount, Notice, Row, Skeleton, StatusPill, mmss, naira
 import { BlockIcon, CheckIcon, ClockIcon, CopyIcon, DotIcon, ExternalIcon } from "./icons";
 import { loadPasskey, signPayload } from "./passkey";
 import { confirmWithOzWallet, loadOzWallet } from "./ozwallet";
-import { getWallet } from "./wallet";
+import { authorize, useSession } from "./session";
 
 /** Live view of one payout. State comes from the chain via the API, never from local guesses. */
 export function Payout({ id, info }: { id: string; info: DemoInfo | null }) {
@@ -238,19 +238,20 @@ function Confirm({ snap }: { snap: PayoutSnapshot }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
-  const wallet = getWallet();
+  const session = useSession();
   if (snap.status !== "ProofSubmitted") return null;
-  const mine = snap.sender === wallet.public;
+  const mine = session !== null && snap.sender === session.account;
 
   async function act(action: "confirm" | "dispute") {
-    setBusy(action === "confirm" ? "Confirming…" : "Opening a dispute…");
+    if (!session) return;
+    const prefix = action === "confirm" ? "Confirming: " : "Opening a dispute: ";
+    setBusy(prefix + "preparing…");
     setError(null);
     try {
-      const a = await api.action(snap.id, action, wallet.public);
-      await api.submit(wallet.sign(a.xdr, a.network_passphrase));
+      await authorize(session, { action, payout_id: snap.id, caller: session.account }, (step) => setBusy(prefix + step.charAt(0).toLowerCase() + step.slice(1)));
       setSent(action === "confirm" ? "Confirmation sent. Waiting for Stellar…" : "Dispute sent. Waiting for Stellar…");
     } catch (e) {
-      setError(e instanceof ApiFailure ? e.message : "Could not send that.");
+      setError(e instanceof ApiFailure ? e.message : e instanceof DOMException ? "The passkey request was cancelled or timed out." : "Could not send that.");
     } finally {
       setBusy(null);
     }
@@ -263,9 +264,9 @@ function Confirm({ snap }: { snap: PayoutSnapshot }) {
       {snap.dispute_bond && snap.dispute_bond !== "0" && (
         <p className="caption">Disputing needs a bond of <strong>{usd(snap.dispute_bond)}</strong>. You get it back if the dispute is upheld or the arbiter does not answer. If the arbiter rejects it, the provider keeps it.</p>
       )}
-      {!mine && <Notice kind="info">Only the sender (or a named confirmer) can answer. This wallet did not create the payout.</Notice>}
+      {!mine && <Notice kind="info">{session ? "Only the sender (or a named confirmer) can answer. You are signed in with a different account." : "Sign in as the sender to answer."}</Notice>}
       <div className="actions">
-        <button className="btn btn-primary" disabled={!mine || busy !== null} onClick={() => act("confirm")}>{busy?.startsWith("Confirm") ? <Busy label={busy} /> : "Yes, I got it"}</button>
+        <button className="btn btn-primary" disabled={!mine || busy !== null} onClick={() => act("confirm")}>{busy?.startsWith("Confirming") ? <Busy label={busy} /> : "Yes, I got it"}</button>
         <button className="btn btn-danger" disabled={!mine || busy !== null} onClick={() => act("dispute")}>{busy?.startsWith("Opening") ? <Busy label={busy} /> : "I did not get it"}</button>
       </div>
       {sent && <Notice kind="ok">{sent}</Notice>}
@@ -314,16 +315,16 @@ function DepositPanel({ snap, code }: { snap: PayoutSnapshot; code: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const wallet = getWallet();
+  const session = useSession();
   const dep = snap.deposit!;
 
   async function pay(label: string, amount?: string) {
+    if (!session) return;
     setBusy(label);
     setError(null);
     setMsg(null);
     try {
-      const t = await api.payDeposit(wallet.public, snap.id, amount);
-      await api.submit(wallet.sign(t.xdr, t.network_passphrase));
+      await authorize(session, { action: "pay_deposit", payout_id: snap.id, caller: session.account, ...(amount ? { amount } : {}) }, (step) => setBusy(step));
       setMsg("Payment sent. Landed accepts it after Stellar confirms the transfer.");
     } catch (e) {
       setError(e instanceof ApiFailure ? e.message : "Could not send that payment.");
@@ -352,10 +353,10 @@ function DepositPanel({ snap, code }: { snap: PayoutSnapshot; code: string }) {
           <span className="row-title">Simulate a wallet payment</span>
           <Badge tone="gold">Demo</Badge>
         </div>
-        <p className="caption">Uses your demo wallet to pay the address above.</p>
+        <p className="caption">Pays the address above from your own account{session?.kind === "passkey" ? ", signed with your passkey" : ""}. A real sender could use any Stellar wallet instead.</p>
         <div className="actions">
-          <button className="btn btn-demo" disabled={busy !== null} onClick={() => pay("Paying…")}>{busy ? <Busy label={busy} /> : "Pay the exact amount"}</button>
-          <button className="btn btn-ghost" disabled={busy !== null} onClick={() => pay("Paying…", (BigInt(dep.total) / 2n).toString())}>Pay half (to see a refund)</button>
+          <button className="btn btn-demo" disabled={busy !== null || !session} onClick={() => pay("Paying…")}>{busy ? <Busy label={busy} /> : "Pay the exact amount"}</button>
+          <button className="btn btn-ghost" disabled={busy !== null || !session} onClick={() => pay("Paying…", (BigInt(dep.total) / 2n).toString())}>Pay half (to see a refund)</button>
         </div>
       </div>
       {msg && <Notice kind="info">{msg}</Notice>}

@@ -266,13 +266,17 @@ export async function deployOracle(server: rpc.Server, admin: KeyPair, price: bi
 }
 
 /** Deploy any contract from artifacts/<name>.wasm with constructor args; returns its id. */
-export async function deployWasm(server: rpc.Server, signer: KeyPair, name: string, constructorArgs: xdr.ScVal[]): Promise<string> {
+/**
+ * Deploy a contract from `artifacts/<name>.wasm`. With `salt`, the address is fixed in advance
+ * (see `contractAddress`), which is how a passkey's account is found again when signing in.
+ */
+export async function deployWasm(server: rpc.Server, signer: KeyPair, name: string, constructorArgs: xdr.ScVal[], salt?: Buffer): Promise<string> {
   const wasm = readWasm(name);
   await submitSoroban(server, signer.secret, Operation.uploadContractWasm({ wasm }), `upload ${name}`);
   const create = Operation.createCustomContract({
     address: new Address(signer.public),
     wasmHash: Buffer.from(hash(wasm)),
-    salt: Buffer.from(hash(Buffer.from(`${name}-${Date.now()}-${Math.random()}`))),
+    salt: salt ?? Buffer.from(hash(Buffer.from(`${name}-${Date.now()}-${Math.random()}`))),
     constructorArgs,
   });
   const res = await submitSoroban(server, signer.secret, create, `create ${name}`);

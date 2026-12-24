@@ -126,6 +126,17 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return json as T;
 }
 
+export interface SponsoredPrep {
+  xdr: string;
+  valid_until: number;
+  signers: { index: number; payload: string }[];
+}
+
+export type SponsoredAction =
+  | { action: "create_payout"; quote_id: string; caller: string }
+  | { action: "confirm" | "dispute"; payout_id: string; caller: string }
+  | { action: "pay_deposit"; payout_id: string; caller: string; amount?: string };
+
 export const api = {
   info: () => req<DemoInfo>("GET", "/demo/info"),
   providers: () => req<{ providers: ProviderRow[]; contract_id: string; contract_url: string; totals: Record<string, string> | null }>("GET", "/v1/providers"),
@@ -141,13 +152,18 @@ export const api = {
   walletPrepare: (pub: string) => req<{ needs_trustline: boolean; xdr?: string; network_passphrase?: string }>("POST", "/demo/wallet/prepare", { public: pub }),
   walletFund: (pub: string) => req<{ funded: boolean; balance: string }>("POST", "/demo/wallet/fund", { public: pub }),
   payDeposit: (pub: string, payoutId: string, amount?: string) => req<{ xdr: string; network_passphrase: string }>("POST", "/demo/wallet/pay-deposit", { public: pub, payout_id: payoutId, amount }),
-  passkeyAccount: (publicKeyHex: string) => req<{ account: string; explorer_url: string }>("POST", "/demo/passkey/account", { public_key: publicKeyHex }),
+  passkeyAccount: (publicKeyHex: string, credentialId?: string) => req<{ account: string; explorer_url: string }>("POST", "/demo/passkey/account", { public_key: publicKeyHex, credential_id: credentialId }),
+  passkeyRegister: (credentialId: string, publicKeyHex: string) => req<{ account: string; created: boolean; explorer_url: string }>("POST", "/v1/passkeys/register", { credential_id: credentialId, public_key: publicKeyHex }),
+  passkeyChallenge: () => req<{ challenge: string }>("POST", "/v1/passkeys/challenge", {}),
+  passkeyLogin: (b: { credential_id: string; challenge: string; authenticator_data: string; client_data_json: string; signature: string }) => req<{ account: string; explorer_url: string }>("POST", "/v1/passkeys/login", b),
   cctpPlan: (recipient: string) => req<{ applies: boolean; note: string | null; hook_data: string; steps: string[]; caveats: string[]; contracts: Record<string, string> }>("GET", `/v1/cctp/plan?recipient=${encodeURIComponent(recipient)}`),
   cctpAttestation: (burnHash: string) => req<{ status: "pending" | "complete"; message?: string; attestation?: string }>("GET", `/v1/cctp/attestation?tx=${encodeURIComponent(burnHash)}`),
   cctpMint: (message: string, attestation: string) => req<{ hash: string; explorer_url: string; fee_paid_by: string }>("POST", "/v1/cctp/mint", { message, attestation }),
   relayedPrepare: (payoutId: string, caller: string) => req<{ func: string; auth: string[]; sign_indexes: number[]; valid_until: number; fee_payer: string }>("POST", "/v1/relayed/prepare", { payout_id: payoutId, caller }),
   relayedSubmit: (func: string, auth: string[]) => req<{ hash: string; status: string | null; explorer_url: string; fee_paid_by: string }>("POST", "/v1/relayed/submit", { func, auth }),
-  sponsoredPrepare: (payoutId: string, caller: string) => req<{ xdr: string; valid_until: number; signers: { index: number; payload: string }[] }>("POST", "/v1/sponsored/prepare", { payout_id: payoutId, caller }),
+  sponsoredPrepare: (payoutId: string, caller: string) => req<SponsoredPrep>("POST", "/v1/sponsored/prepare", { payout_id: payoutId, caller }),
+  /** Any sender action, signed with a passkey and paid for by the sponsor. */
+  sponsoredAction: (b: SponsoredAction) => req<SponsoredPrep>("POST", "/v1/sponsored/prepare", b),
   sponsoredSubmit: (xdr: string, validUntil: number, signatures: { index: number; signature_scval: string }[]) => req<{ hash: string; explorer_url: string; fee_paid_by: string }>("POST", "/v1/sponsored/submit", { xdr, valid_until: validUntil, signatures }),
   balance: (pub: string) => req<{ balance: string }>("GET", `/demo/balance/${pub}`),
 };

@@ -7,7 +7,7 @@ import { CheckIcon, ChevronDownIcon, DotIcon, ExternalIcon } from "./icons";
 
 type Key = "prepare" | Step;
 const STEPS: { key: Key; label: string }[] = [
-  { key: "prepare", label: "Get your Stellar wallet ready (XLM and a USDC trustline)" },
+  { key: "prepare", label: "Get your Stellar account ready" },
   { key: "wallet", label: "Connect your EVM wallet" },
   { key: "network", label: "Switch to Arc Testnet" },
   { key: "approve", label: "Approve USDC (confirm in your wallet)" },
@@ -88,9 +88,12 @@ export function CctpCard({ address, onDone }: { address: string; onDone?: () => 
     setWaited(0);
     try {
       setCurrent("prepare");
-      const wallet = getWallet();
-      const prep = await api.walletPrepare(address);
-      if (prep.needs_trustline && prep.xdr && prep.network_passphrase) await api.submit(wallet.sign(prep.xdr, prep.network_passphrase));
+      // A passkey account (C...) holds USDC without a trustline; a classic key needs one.
+      if (address.startsWith("G")) {
+        const wallet = getWallet();
+        const prep = await api.walletPrepare(address);
+        if (prep.needs_trustline && prep.xdr && prep.network_passphrase) await api.submit(wallet.sign(prep.xdr, prep.network_passphrase));
+      }
       mark("prepare");
       if (!provider) throw new Error("No EVM wallet found in this browser. Install one (for example MetaMask), or use the command-line steps below.");
       const burn = await burnOnArc(provider, amount, address, (s) => {
@@ -135,7 +138,7 @@ export function CctpCard({ address, onDone }: { address: string; onDone?: () => 
       <summary><span className="chev"><ChevronDownIcon size={14} /></span>Fund this wallet from another chain (Circle CCTP, from Arc Testnet)</summary>
       <div className="stack-12" style={{ marginTop: 4 }}>
         <p className="caption">
-          Your own EVM wallet signs two transactions on Arc Testnet. Circle then attests the burn and the USDC is minted straight into this wallet (<span className="mono">{address.slice(0, 6)}…{address.slice(-4)}</span>). You need Arc Testnet USDC from{" "}
+          Your own EVM wallet signs two transactions on Arc Testnet. Circle then attests the burn and the USDC is minted straight into your account (<span className="mono">{address.slice(0, 6)}…{address.slice(-4)}</span>). You need Arc Testnet USDC from{" "}
           <a href="https://faucet.circle.com" target="_blank" rel="noreferrer">faucet.circle.com</a>. No private key is entered anywhere here.
         </p>
         <div className="field-row" style={{ alignItems: "end" }}>

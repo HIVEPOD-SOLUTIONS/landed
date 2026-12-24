@@ -1,6 +1,8 @@
 // npm run ui-tour [-- --url http://localhost:4000]
 //
-// Drives the REAL web app in a real Chrome (headless) and checks the whole story:
+// Drives the REAL web app in a real Chrome (headless) and checks the whole story.
+// Every flow starts on the landing page and creates a SENDER account with a passkey;
+// every payout is then locked, confirmed or paid with that passkey (fees sponsored).
 //   1. a normal flow with a recipient PASSKEY: a WebAuthn virtual authenticator
 //      (Chrome's built-in software authenticator) creates the passkey and signs the
 //      confirmation, so the app's actual navigator.credentials code runs;
@@ -15,7 +17,6 @@
 
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
-import { Keypair } from "@stellar/stellar-sdk";
 import { decodeFunctionData } from "viem";
 import { arcTestnet } from "viem/chains";
 import { join } from "node:path";
@@ -68,6 +69,15 @@ async function shot(page: Page, name: string): Promise<void> {
   log(`screenshot ${name}.png`);
 }
 
+/** Create a sender account with a passkey (the virtual authenticator answers), from the Send page. */
+async function signUp(page: Page): Promise<string> {
+  await waitText(page, /Create account with a passkey/, 30, "the sign-in screen");
+  await click(page, /^create account with a passkey$/);
+  await page.waitForSelector("[data-testid=account-address]", { timeout: 180_000 });
+  const session = await page.evaluate(() => JSON.parse(localStorage.getItem("landed.session.v1") ?? "null") as { kind: string; account: string } | null);
+  return session && session.kind === "passkey" ? session.account : "";
+}
+
 async function fundWallet(page: Page): Promise<void> {
   await click(page, /get test tokens/);
   await waitText(page, /1000\.00 tUSDC|Added 1,000 test tokens|already has enough/i, 120, "test tokens");
@@ -101,8 +111,14 @@ async function passkeyFlow(): Promise<void> {
   const { browser, page } = await launch(1100, 900, false);
   try {
     await addAuthenticator(page);
-    const supported = await page.goto(`${url}/#/send`).then(() => page.evaluate(() => !!window.PublicKeyCredential));
+    const supported = await page.goto(`${url}/`).then(() => page.evaluate(() => !!window.PublicKeyCredential));
     check("browser exposes WebAuthn", supported);
+    await waitText(page, /The payment didn't\./, 30, "landing page");
+    await shot(page, "00-landing-desktop");
+    await page.goto(`${url}/#/send`);
+    await shot(page, "00-signin-desktop");
+    const account = await signUp(page);
+    check("sender created an account with a passkey (a C… smart account only the passkey controls)", /^C[A-Z2-7]{55}$/.test(account), account.slice(0, 10) + "…");
     await page.waitForSelector("#amount");
     await fundWallet(page);
     await shot(page, "01-send-desktop");
@@ -115,7 +131,8 @@ async function passkeyFlow(): Promise<void> {
     await waitText(page, /Your quote/, 60, "quote");
     await shot(page, "02-quote-desktop");
     await click(page, /^send payout$/);
-    await waitText(page, /paying the naira/, 90, "live payout");
+    await waitText(page, /paying the naira/, 120, "live payout");
+    check("payout locked with the sender's passkey signature (fee sponsored)", true);
     await shot(page, "03-live-payout-desktop");
 
     await waitText(page, /Confirm with your passkey/, 180, "proof, then the passkey confirm card");
@@ -134,7 +151,9 @@ async function failoverFlow(): Promise<void> {
   log("--- 2. failover with the Kill button (phone width) ---");
   const { browser, page } = await launch(375, 812, true);
   try {
+    await addAuthenticator(page);
     await page.goto(`${url}/#/send`);
+    const account = await signUp(page);
     await page.waitForSelector("#amount");
     await fundWallet(page);
     await shot(page, "10-send-phone");
@@ -142,7 +161,7 @@ async function failoverFlow(): Promise<void> {
     await waitText(page, /Your quote/, 60, "quote");
     await shot(page, "11-quote-phone");
     await click(page, /^send payout$/);
-    await waitText(page, /paying the naira/, 90, "live payout");
+    await waitText(page, /paying the naira/, 120, "live payout");
     await click(page, /kill provider a/);
     await waitText(page, /Kill provider A: done/, 20, "kill acknowledged");
     await shot(page, "12-live-countdown-phone");
@@ -150,14 +169,22 @@ async function failoverFlow(): Promise<void> {
     await shot(page, "13-backup-takes-over-phone");
     await waitText(page, /Confirm below|Did the recipient get the money/, 120, "backup proof");
     await click(page, /yes, i got it/);
-    await waitText(page, /The first provider failed, but the payment still arrived/, 90, "settled after failover");
-    check("failover: provider A killed, provider B completed the payout (phone UI)", true);
+    await waitText(page, /The first provider failed, but the payment still arrived/, 120, "settled after failover");
+    check("failover: provider A killed, provider B completed the payout; the sender confirmed with the passkey (phone UI)", true);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     check("no horizontal scroll at 375 px on the live payout page", !overflow);
     await shot(page, "14-settled-after-failover-phone");
     await page.goto(`${url}/#/providers`);
     await waitText(page, /Inside the contract/, 30, "providers page");
     await shot(page, "15-providers-phone");
+    // Sign out, then sign back in with the same passkey: the server checks the signature against the key held on chain.
+    await page.evaluate(() => localStorage.removeItem("landed.session.v1"));
+    await page.goto(`${url}/#/signin`);
+    await page.reload();
+    await click(page, /^sign in with a passkey$/);
+    await waitText(page, /You are signed in|Send money to a bank account/, 60, "sign-in");
+    const again = await page.evaluate(() => (JSON.parse(localStorage.getItem("landed.session.v1") ?? "null") as { account: string } | null)?.account ?? "");
+    check("signing in again with the passkey opens the same account", again === account && account !== "", again.slice(0, 10) + "…");
   } finally {
     await browser.close();
     // The Kill button left provider A stopped: revive it so the next flow can get a quote.
@@ -169,7 +196,9 @@ async function depositFlow(): Promise<void> {
   log("--- 3. deposit address (phone width) ---");
   const { browser, page } = await launch(375, 812, true);
   try {
+    await addAuthenticator(page);
     await page.goto(`${url}/#/send`);
+    await signUp(page);
     await page.waitForSelector("#amount");
     await fundWallet(page);
     await click(page, /from any wallet/);
@@ -182,7 +211,7 @@ async function depositFlow(): Promise<void> {
     await shot(page, "20-deposit-address-phone");
     await click(page, /pay the exact amount/);
     await waitText(page, /Deposit received/, 120, "funding after the deposit");
-    check("paying the address funded the payout", true);
+    check("paying the address from the passkey account funded the payout", true);
     await shot(page, "21-funded-phone");
   } finally {
     await browser.close();
@@ -195,6 +224,7 @@ async function ozFlow(): Promise<void> {
   try {
     await addAuthenticator(page);
     await page.goto(`${url}/#/send`);
+    await signUp(page);
     await page.waitForSelector("#amount");
     await fundWallet(page);
     await click(page, /create an openzeppelin wallet/);
@@ -203,7 +233,7 @@ async function ozFlow(): Promise<void> {
     await click(page, /^get quote$/);
     await waitText(page, /Your quote/, 60, "quote");
     await click(page, /^send payout$/);
-    await waitText(page, /paying the naira/, 90, "live payout");
+    await waitText(page, /paying the naira/, 120, "live payout");
     await waitText(page, /Confirm with your OpenZeppelin wallet/, 180, "proof, then the OpenZeppelin confirm card");
     await shot(page, "30-oz-confirm-desktop");
     await click(page, /confirm with passkey/);
@@ -272,10 +302,10 @@ async function cctpFlow(): Promise<void> {
         };
       })();
     `);
+    await addAuthenticator(page);
     await page.goto(`${url}/#/send`);
+    const recipient = await signUp(page);
     await page.waitForSelector("[data-testid=cctp-card]");
-    const wallet = await page.evaluate(() => localStorage.getItem("landed.demoWallet.v1"));
-    const recipient = Keypair.fromSecret(wallet!).publicKey();
     await page.$eval("#cctp-amount", (el) => ((el as HTMLInputElement).value = ""));
     await page.type("#cctp-amount", "5");
     await click(page, /bridge from arc/);

@@ -190,3 +190,18 @@ The web app now uses the Glassbox design system (from `~/glassbox/web/src/app/gl
 - Demo-only controls (Kill provider, simulated deposit payment) use the gold "simulated" tone, never the blue action colour, so they can't be mistaken for real actions.
 
 Only the presentation changed. Button labels, the flows and the API are the same, so `npm run ui-tour` still drives the app unchanged.
+
+## Senders sign in and sign with passkeys (24 December 2026)
+
+The owner asked that senders log in and authenticate with passkeys. The browser-held demo key is no longer the sender's identity.
+
+- **Account.** Creating an account makes a discoverable passkey (ES256) and the sponsor deploys `contracts/passkey-account` with the passkey's public key. The deploy salt is `SHA-256("landed.passkey-account.v1:" + credential id)`, so the address is known from the credential id alone (`passkeyAccountAddress`). Signing in on another device with a synced passkey finds the same account; the server stores nothing.
+- **Sign-in.** `POST /v1/passkeys/challenge` issues a one-use challenge (5 minutes). `POST /v1/passkeys/login` takes the WebAuthn assertion, derives the account from the credential id, reads the public key from the account on chain and verifies the signature (type `webauthn.get`, the issued challenge, user present). A passkey can only open the account it controls. Sign-in moves no money and creates no server session: the browser keeps the account address, and every action still needs a passkey signature on chain.
+- **Signing.** `POST /v1/sponsored/prepare` now builds `create_payout` / `create_deposit_payout`, `confirm_received`, `open_dispute` and the demo deposit payment for a passkey caller. The passkey signs the Soroban authorisation; the sponsor is the transaction source and pays. The sponsor only submits a host function this API prepared in the last 10 minutes (remembered by hash), so it cannot be made to pay for an arbitrary call. The contract did not change: `sender.require_auth()` accepts a smart account the same way as a key.
+- **Funding.** A passkey account holds the token without a trustline. The demo faucet sends it test tokens with a token-contract `transfer` from the issuer.
+- **Fallback.** A browser without WebAuthn can use a throwaway key, clearly labelled "Demo key". It is only offered when passkeys are missing.
+- **Limits.** The passkey account is not audited, has one key and no recovery, and its `__check_auth` does not check the relying-party id or origin (sign-in does not either). Tested with Chrome's virtual authenticator and a software passkey on testnet, not with a physical sensor.
+
+## Landing page (24 December 2026)
+
+`#/` is now a landing page in the Glassbox landing style (`apps/web/src/Landing.tsx`, `landing.css`): the pitch, an interactive example of a failover, how it works, the contract's guarantees, live numbers read from the contract, the Stellar pieces used, and what is simulated. The app itself starts at `#/send`.

@@ -31,6 +31,11 @@ import {
   quoteFromJson,
   rpcServer,
   submitClassic,
+  submitSoroban,
+  passkeyAccountAddress,
+  passkeySalt,
+  verifyLoginAssertion,
+  toBase64Url,
   termsHash,
   transferReference,
   unhex,
@@ -291,7 +296,7 @@ export function createApi(deps: ApiDeps) {
     if (!r || typeof r.name !== "string" || r.name.trim().length < 1 || r.name.length > 80) return c.json({ error: "bad_request", message: "recipient.name is required (max 80 characters)" }, 400);
     if (typeof r.bank_code !== "string" || !/^\d{3}$/.test(r.bank_code)) return c.json({ error: "bad_request", message: "recipient.bank_code must be 3 digits" }, 400);
     if (typeof r.account_number !== "string" || !/^\d{10}$/.test(r.account_number)) return c.json({ error: "bad_request", message: "recipient.account_number must be 10 digits" }, 400);
-    if (typeof b.sender !== "string" || !StrKey.isValidEd25519PublicKey(b.sender)) return c.json({ error: "bad_request", message: "sender must be a Stellar account (G…)" }, 400);
+    if (typeof b.sender !== "string" || !(StrKey.isValidEd25519PublicKey(b.sender) || StrKey.isValidContract(b.sender))) return c.json({ error: "bad_request", message: "sender must be a Stellar account (G…) or a passkey account (C…)" }, 400);
 
     const rules = await chain.getRules();
     if (amount < rules.minAmount || amount > rules.maxAmount) {
@@ -675,6 +680,16 @@ export function createApi(deps: ApiDeps) {
 
   app.post("/demo/wallet/fund", demoOnly, async (c) => {
     const b = (await c.req.json().catch(() => null)) as { public?: string } | null;
+    if (b && typeof b.public === "string" && StrKey.isValidContract(b.public)) {
+      // A passkey account (C...) needs no trustline: the token contract holds its balance.
+      // The issuer sends test tokens with a token-contract transfer, which mints them.
+      if (s.tokenMode === "circle") return c.json({ error: "not_applicable", message: "This instance uses Circle's USDC. Bring USDC with the Bridge from Arc card or Circle's faucet." }, 409);
+      const holder = b.public;
+      const bal = await balanceOf(holder);
+      if (bal >= 500n * ONE) return c.json({ funded: false, balance: bal.toString(), message: "Wallet already has enough test tokens." });
+      const r = await oneAtATime(() => submitSoroban(chain.server, s.issuer.secret, new Contract(s.tokenId).call("transfer", addr(s.issuer.public), addr(holder), i128(1000n * ONE)), "demo faucet (passkey account)"));
+      return c.json({ funded: true, hash: r.hash, balance: (bal + 1000n * ONE).toString() });
+    }
     if (!b || typeof b.public !== "string" || !StrKey.isValidEd25519PublicKey(b.public)) return c.json({ error: "bad_request" }, 400);
     if (!(await hasTrustline(b.public))) return c.json({ error: "no_trustline", message: "Add the test token first." }, 409);
     const bal = await balanceOf(b.public);
@@ -698,7 +713,7 @@ export function createApi(deps: ApiDeps) {
 
   app.get("/demo/balance/:public", async (c) => {
     const p = c.req.param("public");
-    if (!StrKey.isValidEd25519PublicKey(p)) return c.json({ error: "bad_request" }, 400);
+    if (!StrKey.isValidEd25519PublicKey(p) && !StrKey.isValidContract(p)) return c.json({ error: "bad_request" }, 400);
     return c.json({ balance: (await balanceOf(p)).toString() });
   });
 
@@ -718,20 +733,72 @@ export function createApi(deps: ApiDeps) {
     return run;
   };
 
-  app.post("/v1/sponsored/prepare", async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { payout_id?: string; caller?: string } | null;
-    if (!b || typeof b.payout_id !== "string" || !/^[0-9a-f]{64}$/.test(b.payout_id) || typeof b.caller !== "string" || !(StrKey.isValidEd25519PublicKey(b.caller) || StrKey.isValidContract(b.caller))) {
-      return c.json({ error: "bad_request", message: "payout_id and caller are required" }, 400);
+  // The sponsor signs and pays only for calls this API built itself in /prepare. Each
+  // prepared call is remembered by the hash of its host function for 10 minutes; /submit
+  // refuses anything else, so the sponsor cannot be made to pay for an arbitrary call.
+  const prepared = new Map<string, number>();
+  const remember = (fn: xdr.HostFunction) => {
+    const now = Date.now();
+    for (const [k, until] of prepared) if (until < now) prepared.delete(k);
+    prepared.set(Buffer.from(hash(fn.toXDR())).toString("hex"), now + 10 * 60_000);
+  };
+  const wasPrepared = (fn: xdr.HostFunction) => (prepared.get(Buffer.from(hash(fn.toXDR())).toString("hex")) ?? 0) >= Date.now();
+
+  type Sponsorable = { action?: string; payout_id?: string; quote_id?: string; caller?: string; amount?: string };
+
+  /** The one contract call a sponsored action stands for. Every action is the sender's or a named confirmer's own. */
+  async function sponsoredCall(b: Sponsorable): Promise<{ contract: string; fn: string; args: xdr.ScVal[] } | { error: string; status: 400 | 404 | 410 }> {
+    const caller = b.caller!;
+    const action = b.action ?? "confirm";
+    if (action === "confirm" || action === "dispute") {
+      if (typeof b.payout_id !== "string" || !/^[0-9a-f]{64}$/.test(b.payout_id)) return { error: "payout_id required", status: 400 };
+      return action === "confirm"
+        ? { contract: s.contractId, fn: "confirm_received", args: [bytes(unhex(b.payout_id)), addr(caller)] }
+        : { contract: s.contractId, fn: "open_dispute", args: [bytes(unhex(b.payout_id)), addr(caller), bytes(randomBytes(32))] };
     }
+    if (action === "create_payout") {
+      if (typeof b.quote_id !== "string" || !/^[0-9a-f]{64}$/.test(b.quote_id)) return { error: "quote_id required", status: 400 };
+      const q = db.prepare("SELECT * FROM quotes WHERE payout_id = ?").get(b.quote_id) as any;
+      if (!q) return { error: "unknown quote", status: 404 };
+      if (q.sender !== caller) return { error: "This quote was made for another sender.", status: 400 };
+      if (q.expires_at - 30 < Math.floor(Date.now() / 1000)) return { error: "This quote has expired. Ask for a new one.", status: 410 };
+      const signed = JSON.parse(q.quotes_json) as { attempt: number; quote: QuoteJson; signature: string }[];
+      const pq = quoteFromJson(signed[0]!.quote);
+      const bq = quoteFromJson(signed[1]!.quote);
+      const request = { id: unhex(q.payout_id), confirmer: (q.confirmer as string | null) ?? null, primary: q.primary_addr, backup: q.backup_addr, amount: BigInt(q.amount), fee: BigInt(q.fee), fiatMinor: BigInt(q.fiat_minor), currency: "NGN", termsHash: unhex(q.terms_hash) };
+      const psig = Buffer.from(signed[0]!.signature, "hex");
+      const bsig = Buffer.from(signed[1]!.signature, "hex");
+      return q.deposit_id
+        ? { contract: s.contractId, fn: "create_deposit_payout", args: chain.createDepositPayoutArgs(q.sender, request, BigInt(q.deposit_id), pq, psig, bq, bsig) }
+        : { contract: s.contractId, fn: "create_payout", args: chain.createPayoutArgs(q.sender, request, pq, psig, bq, bsig) };
+    }
+    if (action === "pay_deposit") {
+      // DEMO: the sender pays a payout's W... deposit address from their own passkey account.
+      if (typeof b.payout_id !== "string" || !/^[0-9a-f]{64}$/.test(b.payout_id)) return { error: "payout_id required", status: 400 };
+      const p = await chain.getPayout(b.payout_id);
+      if (!p || p.depositId === 0n) return { error: "that payout has no deposit address", status: 404 };
+      const amount = b.amount !== undefined ? parseIntString(b.amount, "amount") : p.amount + p.fee;
+      return { contract: s.tokenId, fn: "transfer", args: [addr(caller), Address.fromString(depositAddress(s.contractId, p.depositId)).toScVal(), i128(amount)] };
+    }
+    return { error: "action must be create_payout, confirm, dispute or pay_deposit", status: 400 };
+  }
+
+  app.post("/v1/sponsored/prepare", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as Sponsorable | null;
+    if (!b || typeof b.caller !== "string" || !(StrKey.isValidEd25519PublicKey(b.caller) || StrKey.isValidContract(b.caller))) {
+      return c.json({ error: "bad_request", message: "caller is required" }, 400);
+    }
+    const call = await sponsoredCall(b);
+    if ("error" in call) return c.json({ error: "bad_request", message: call.error }, call.status);
     const account = await chain.server.getAccount(sponsor.public);
     const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase })
-      .addOperation(new Contract(s.contractId).call("confirm_received", bytes(unhex(b.payout_id)), addr(b.caller)))
+      .addOperation(new Contract(call.contract).call(call.fn, ...call.args))
       .setTimeout(300)
       .build();
     const sim = await chain.server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim)) return c.json({ error: "chain_error", message: friendlyChainError(new ChainError("confirm_received", sim.error)) }, 409);
+    if (rpc.Api.isSimulationError(sim)) return c.json({ error: "chain_error", message: friendlyChainError(new ChainError(call.fn, sim.error)) }, 409);
     const assembled = rpc.assembleTransaction(tx, sim).build();
-    const op = assembled.operations[0] as { auth?: xdr.SorobanAuthorizationEntry[] };
+    const op = assembled.operations[0] as { func: xdr.HostFunction; auth?: xdr.SorobanAuthorizationEntry[] };
     const validUntil = (await chain.server.getLatestLedger()).sequence + 300;
     const signers: { index: number; payload: string }[] = [];
     (op.auth ?? []).forEach((entry, index) => {
@@ -740,7 +807,8 @@ export function createApi(deps: ApiDeps) {
       signers.push({ index, payload: Buffer.from(hash(preimage.toXDR())).toString("hex") });
     });
     if (signers.length === 0) return c.json({ error: "no_auth_needed", message: "That account does not need to sign this transaction." }, 409);
-    return c.json({ xdr: assembled.toXDR(), valid_until: validUntil, signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase });
+    remember(op.func);
+    return c.json({ xdr: assembled.toXDR(), valid_until: validUntil, signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase, action: b.action ?? "confirm" });
   });
 
   app.post("/v1/sponsored/submit", async (c) => {
@@ -753,16 +821,10 @@ export function createApi(deps: ApiDeps) {
       return c.json({ error: "bad_request", message: "not a transaction" }, 400);
     }
     const op = inner.operations[0] as { type?: string; func?: xdr.HostFunction; auth?: xdr.SorobanAuthorizationEntry[] };
-    // The sponsor only pays for ONE thing: confirm_received on the Landed contract.
+    // The sponsor only pays for a call /prepare built (see `remember`).
     const fn = op?.func;
-    const ok =
-      inner.operations.length === 1 &&
-      op.type === "invokeHostFunction" &&
-      fn?.type === "hostFunctionTypeInvokeContract" &&
-      Address.fromScAddress(fn.invokeContract.contractAddress).toString() === s.contractId &&
-      String(fn.invokeContract.functionName) === "confirm_received" &&
-      inner.source === sponsor.public;
-    if (!ok) return c.json({ error: "not_allowed", message: "Only confirm_received on the Landed contract can be sponsored." }, 403);
+    const ok = inner.operations.length === 1 && op.type === "invokeHostFunction" && fn !== undefined && wasPrepared(fn) && inner.source === sponsor.public;
+    if (!ok) return c.json({ error: "not_allowed", message: "Only a call prepared by this API can be sponsored. Prepare it again." }, 403);
     let auth = [...(op.auth ?? [])];
     try {
       for (const sg of b.signatures) {
@@ -782,9 +844,9 @@ export function createApi(deps: ApiDeps) {
           .setTimeout(120)
           .build();
         // Re-simulate now that the signature is attached: the cost of verifying it is only counted this way.
-        const prepared = await chain.server.prepareTransaction(rebuilt);
-        prepared.sign(Keypair.fromSecret(sponsor.secret));
-        return chain.submitSigned(prepared.toXDR());
+        const ready = await chain.server.prepareTransaction(rebuilt);
+        ready.sign(Keypair.fromSecret(sponsor.secret));
+        return chain.submitSigned(ready.toXDR());
       });
       indexTick().catch(() => undefined);
       return c.json({ hash: r.hash, ledger: r.ledger, explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: sponsor.public });
@@ -860,10 +922,80 @@ export function createApi(deps: ApiDeps) {
     }
   });
 
-  /** DEMO ONLY: deploy a passkey smart account for a public key (65-byte hex). The sponsor pays. */
+  // --- Passkey accounts and sign-in ---------------------------------------------
+  //
+  // One passkey, one smart account, at an address fixed by the passkey's credential id
+  // (passkeyAccountAddress). Signing in is a WebAuthn assertion over a one-time challenge,
+  // checked against the public key the account holds on chain.
+
+  const readPublicKey = async (account: string): Promise<Uint8Array | null> => {
+    try {
+      const v = await chain.viewOn<Uint8Array | Buffer>(account, "public_key");
+      return v ? new Uint8Array(v) : null;
+    } catch {
+      return null; // not deployed (or not a passkey account)
+    }
+  };
+
+  /** Deploy the passkey's account (the sponsor pays), or return it if it already exists with this key. */
+  async function registerPasskey(credentialId: string, publicKeyHex: string): Promise<{ account: string; created: boolean } | { error: string }> {
+    const account = passkeyAccountAddress(sponsor.public, credentialId, s.network.passphrase);
+    const existing = await readPublicKey(account);
+    if (existing) {
+      return Buffer.from(existing).toString("hex") === publicKeyHex.toLowerCase() ? { account, created: false } : { error: "This passkey id already belongs to another key." };
+    }
+    const id = await oneAtATime(() => deployWasm(chain.server, sponsor, "passkey_account", [bytes(unhex(publicKeyHex))], passkeySalt(credentialId)));
+    if (id !== account) throw new Error(`passkey account deployed at ${id}, expected ${account}`);
+    return { account, created: true };
+  }
+
+  const validCredential = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{16,1400}$/.test(v);
+  const validPoint = (v: unknown): v is string => typeof v === "string" && /^04[0-9a-f]{128}$/i.test(v);
+
+  /** Create a passkey account. The browser just made the passkey, so it holds the private key. */
+  app.post("/v1/passkeys/register", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { credential_id?: unknown; public_key?: unknown } | null;
+    if (!b || !validCredential(b.credential_id) || !validPoint(b.public_key)) return c.json({ error: "bad_request", message: "credential_id (base64url) and public_key (130 hex characters) are required" }, 400);
+    const r = await registerPasskey(b.credential_id, b.public_key);
+    if ("error" in r) return c.json({ error: "conflict", message: r.error }, 409);
+    return c.json({ account: r.account, created: r.created, explorer_url: `${EXPLORER_CONTRACT}${r.account}` }, r.created ? 201 : 200);
+  });
+
+  const challenges = new Map<string, number>();
+  app.post("/v1/passkeys/challenge", (c) => {
+    const now = Date.now();
+    for (const [k, until] of challenges) if (until < now) challenges.delete(k);
+    const challenge = toBase64Url(randomBytes(32));
+    challenges.set(challenge, now + 5 * 60_000);
+    return c.json({ challenge, expires_in_seconds: 300 });
+  });
+
+  /** Sign in: which account does this passkey control? Proven by a signature, never taken on trust. */
+  app.post("/v1/passkeys/login", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { credential_id?: unknown; challenge?: unknown; authenticator_data?: unknown; client_data_json?: unknown; signature?: unknown } | null;
+    if (!b || !validCredential(b.credential_id) || typeof b.challenge !== "string" || typeof b.authenticator_data !== "string" || typeof b.client_data_json !== "string" || typeof b.signature !== "string") {
+      return c.json({ error: "bad_request", message: "credential_id, challenge, authenticator_data, client_data_json and signature are required" }, 400);
+    }
+    const until = challenges.get(b.challenge);
+    challenges.delete(b.challenge); // one use only
+    if (!until || until < Date.now()) return c.json({ error: "challenge_expired", message: "The sign-in request expired. Try again." }, 401);
+    const account = passkeyAccountAddress(sponsor.public, b.credential_id, s.network.passphrase);
+    const key = await readPublicKey(account);
+    if (!key) return c.json({ error: "no_account", message: "This passkey has no Landed account yet. Create one first." }, 404);
+    const v = verifyLoginAssertion(key, { authenticatorData: b.authenticator_data, clientDataJson: b.client_data_json, signature: b.signature }, b.challenge);
+    if (!v.ok) return c.json({ error: "bad_signature", message: v.reason }, 401);
+    return c.json({ account, explorer_url: `${EXPLORER_CONTRACT}${account}` });
+  });
+
+  /** DEMO ONLY: the recipient's passkey account (kept for older clients; same fixed address when credential_id is given). */
   app.post("/demo/passkey/account", demoOnly, async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { public_key?: string } | null;
-    if (!b || typeof b.public_key !== "string" || !/^04[0-9a-f]{128}$/i.test(b.public_key)) return c.json({ error: "bad_request", message: "public_key must be an uncompressed P-256 point (130 hex characters)" }, 400);
+    const b = (await c.req.json().catch(() => null)) as { public_key?: string; credential_id?: string } | null;
+    if (!b || !validPoint(b.public_key)) return c.json({ error: "bad_request", message: "public_key must be an uncompressed P-256 point (130 hex characters)" }, 400);
+    if (validCredential(b.credential_id)) {
+      const r = await registerPasskey(b.credential_id, b.public_key);
+      if ("error" in r) return c.json({ error: "conflict", message: r.error }, 409);
+      return c.json({ account: r.account, explorer_url: `${EXPLORER_CONTRACT}${r.account}` });
+    }
     const id = await oneAtATime(() => deployWasm(chain.server, sponsor, "passkey_account", [bytes(unhex(b.public_key!))]));
     return c.json({ account: id, explorer_url: `${EXPLORER_CONTRACT}${id}` });
   });

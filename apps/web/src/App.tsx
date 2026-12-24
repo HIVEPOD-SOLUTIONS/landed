@@ -5,14 +5,19 @@ import { Providers } from "./Providers";
 import { Send } from "./Send";
 import { Notice } from "./ui";
 import { ExternalIcon, LandedMark, NavIcon } from "./icons";
+import { Auth } from "./Auth";
+import { Landing } from "./Landing";
+import { signOut, useSession } from "./session";
 
-type Route = { name: "send" } | { name: "providers" } | { name: "payout"; id: string };
+type Route = { name: "home" } | { name: "signin" } | { name: "send" } | { name: "providers" } | { name: "payout"; id: string };
 
 function parse(hash: string): Route {
   const m = /^#\/payout\/([0-9a-f]{64})$/.exec(hash);
   if (m) return { name: "payout", id: m[1]! };
   if (hash === "#/providers") return { name: "providers" };
-  return { name: "send" };
+  if (hash === "#/send") return { name: "send" };
+  if (hash === "#/signin") return { name: "signin" };
+  return { name: "home" };
 }
 
 const RAIL_KEY = "landed.sidebar.collapsed";
@@ -37,6 +42,7 @@ export function App() {
     }
   });
   const [drawer, setDrawer] = useState(false);
+  const session = useSession();
 
   useEffect(() => {
     const on = () => {
@@ -85,13 +91,15 @@ export function App() {
     </a>
   );
   const brand = (
-    <a href="#/send" className="brand">
+    <a href="#/" className="brand">
       <span className="brand-mark" aria-hidden="true">
         <LandedMark size={16} />
       </span>
       Landed
     </a>
   );
+
+  if (route.name === "home") return <Landing info={info} signedIn={session !== null} />;
 
   return (
     <div className={`shell${collapsed ? " collapsed" : ""}${drawer ? " drawer-open" : ""}`}>
@@ -103,7 +111,7 @@ export function App() {
           </button>
         </div>
         <div className="side-inner">
-          <a href="#/send" className="org" title="Landed">
+          <a href="#/" className="org" title="Landed">
             <span className="org-mark" aria-hidden="true">
               <LandedMark size={18} />
             </span>
@@ -113,18 +121,33 @@ export function App() {
             </span>
           </a>
           <nav className="side-nav" aria-label="Main">
+            {link("home", "Home", "#/", NavIcon.home)}
             {link("send", "Send", "#/send", NavIcon.send)}
             {livePayout ? link("payout", "Live payout", `#/payout/${livePayout}`, NavIcon.live) : null}
             {link("providers", "Providers", "#/providers", NavIcon.providers)}
           </nav>
-          {info && (
-            <div className="side-foot">
+          <div className="side-foot">
+            {info && (
               <a href={info.contract_url} target="_blank" rel="noreferrer" className="side-link" title="Contract on Stellar Expert">
                 <span className="side-icon">{NavIcon.contract()}</span>
                 <span className="side-text">Contract</span>
               </a>
-            </div>
-          )}
+            )}
+            {session ? (
+              <div className="account" title={session.account}>
+                <span className="avatar" aria-hidden="true">{session.kind === "passkey" ? NavIcon.signin() : "D"}</span>
+                <span className="side-text account-text">
+                  <span className="account-name">{session.kind === "passkey" ? session.name : "Demo key"}</span>
+                  <span className="account-role mono">{session.account.slice(0, 5)}…{session.account.slice(-4)}</span>
+                </span>
+                <button type="button" className="icon-btn account-out" onClick={() => { signOut(); location.hash = "#/"; }} aria-label="Sign out" title="Sign out">
+                  {NavIcon.signout()}
+                </button>
+              </div>
+            ) : (
+              link("signin", "Sign in", "#/signin", NavIcon.signin)
+            )}
+          </div>
         </div>
       </aside>
       {drawer && <div className="scrim" onClick={() => setDrawer(false)} aria-hidden="true" />}
@@ -146,7 +169,7 @@ export function App() {
         </header>
 
         <div className="frame">
-          <main className={route.name === "providers" ? "col-wide" : "col"} key={route.name === "payout" ? route.id : route.name}>
+          <main className={route.name === "providers" || route.name === "signin" || (route.name === "send" && !session) ? "col-wide" : "col"} key={route.name === "payout" ? route.id : route.name}>
             <div className="stack-24">
               {route.name === "send" && (
                 <header className="stack-8">
@@ -154,12 +177,19 @@ export function App() {
                   <p className="support">The provider failed. The payment didn't. A backup provider takes over automatically if the first one misses its deadline.</p>
                 </header>
               )}
+              {(route.name === "signin" || (route.name === "send" && !session)) && (
+                <header className="stack-8">
+                  {route.name === "signin" && <h1 className="page-heading">Sign in to Landed</h1>}
+                  <p className="support">{route.name === "signin" ? "Landed uses passkeys instead of passwords." : "Sign in with a passkey to send a payout."}</p>
+                </header>
+              )}
               {infoError && (
                 <Notice kind="error">
                   The Landed API is not reachable right now. Start it with <code>./landed start</code>.
                 </Notice>
               )}
-              {route.name === "send" && <Send info={info} onSent={sent} />}
+              {route.name === "signin" && (session ? <Notice kind="ok">You are signed in. <a href="#/send">Send a payout</a>.</Notice> : <Auth onDone={() => (location.hash = "#/send")} />)}
+              {route.name === "send" && (session ? <Send info={info} session={session} onSent={sent} /> : <Auth />)}
               {route.name === "providers" && <Providers info={info} />}
               {route.name === "payout" && <Payout id={route.id} info={info} />}
 

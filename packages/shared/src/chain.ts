@@ -182,10 +182,15 @@ export class LandedChain {
 
   /** Read-only call through simulation. */
   async view<T = unknown>(method: string, ...args: xdr.ScVal[]): Promise<T> {
+    return this.viewOn<T>(this.contractId, method, ...args);
+  }
+
+  /** Read-only call on any contract (for example a passkey account's `public_key`). */
+  async viewOn<T = unknown>(contractId: string, method: string, ...args: xdr.ScVal[]): Promise<T> {
     // Simulation needs a source account that exists; any funded account works.
     const source = await this.anyAccount();
     const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: this.passphrase })
-      .addOperation(this.contract().call(method, ...args))
+      .addOperation(new Contract(contractId).call(method, ...args))
       .setTimeout(30)
       .build();
     const sim = await this.server.simulateTransaction(tx);

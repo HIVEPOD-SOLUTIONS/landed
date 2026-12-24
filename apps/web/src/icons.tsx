@@ -35,6 +35,7 @@ export const RefreshIcon = (p: P) => <Svg {...p}><path d="M19.5 12a7.5 7.5 0 1 1
 export const UndoIcon = (p: P) => <Svg {...p}><path d="M9 14 4.5 9.5 9 5" /><path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3" /></Svg>;
 export const ExternalIcon = (p: P) => <Svg {...p}><path d="M14 4.5h5.5V10M19.5 4.5 11 13M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10" /></Svg>;
 export const CopyIcon = (p: P) => <Svg {...p}><rect x="8.5" y="8.5" width="11" height="11" rx="2" /><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" /></Svg>;
+export const KeyIcon = (p: P) => <Svg {...p}><circle cx="8" cy="15" r="3.5" /><path d="m10.5 12.5 8-8M16 7l2.5 2.5M14 9l2 2" /></Svg>;
 export const DotIcon = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="2.5" /></Svg>;
 
 /** Landed mark: money landing on a line. White on the blue-deep tile, like the Glassbox mark. */
@@ -52,6 +53,9 @@ export const NavIcon = {
   send: nav(<><path d="M20.5 3.5 10 14" /><path d="M20.5 3.5 14 20.5l-4-6.5-6.5-4z" /></>),
   live: nav(<><circle cx="6" cy="18" r="2" /><circle cx="18" cy="6" r="2" /><path d="M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7" /></>),
   providers: nav(<><rect x="9" y="3.5" width="6" height="5" rx="1" /><rect x="3" y="15.5" width="6" height="5" rx="1" /><rect x="15" y="15.5" width="6" height="5" rx="1" /><path d="M12 8.5V12M6 15.5V12h12v3.5" /></>),
+  signin: nav(<><circle cx="8" cy="15" r="3.5" /><path d="m10.5 12.5 8-8M16 7l2.5 2.5M14 9l2 2" /></>),
+  signout: nav(<><path d="M14 4.5h4.5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H14" /><path d="M10 16.5 5.5 12 10 7.5M5.5 12H15" /></>),
+  home: nav(<path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z" />),
   contract: nav(<><path d="M12 3.5 19 6v5.5c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6z" /><path d="m9 12 2 2 4-4" /></>),
   panel: nav(<><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M9 4.5v15" /></>),
   menu: nav(<path d="M4 7h16M4 12h16M4 17h16" />),
