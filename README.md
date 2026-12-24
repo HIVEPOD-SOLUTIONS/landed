@@ -38,6 +38,10 @@ Needs Node 22.12 or newer and internet access. No Rust toolchain, no wallet, no 
 
 It checks prerequisites, creates throwaway testnet accounts and funds them with test XLM (friendbot), deploys the contract (or reuses it, and upgrades it in place if the contract code changed), creates the self-issued test token `tUSDC`, funds both providers' deposits, builds the web app, starts every service and prints a URL: **http://localhost:4000**. First run takes about two minutes, mostly friendbot.
 
+### Put it online
+
+To run it on a server with HTTPS (passkeys need HTTPS), see [deploy/README.md](deploy/README.md): one Docker image plus Caddy on a VM, deployed by GitHub Actions the same way as Glassbox.
+
 ### The two-minute demo
 
 1. Open the page. The landing page explains the idea; press **Get started with a passkey** and **Create account with a passkey** (your device asks for a fingerprint, face or PIN). Then press **Get test tokens** and **Get quote**. The quote shows the main provider, the backup and what happens on failure.
