@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# One launcher for everything: picks Node >= 22, runs from the repo root, and
+# clears stale state settings, so no per-terminal setup is needed.
+#
+#   ./landed                 start the demo (same as ./landed demo)
+#   ./landed demo --circle   start the Circle-USDC instance (.landed-circle)
+#   ./landed smoke | ui-tour | test | typecheck | unpause | multisig | evidence ...
+#   ./landed <any npm script> [-- args]
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+cd "$ROOT"
+
+need=22
+node_major() { "$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
+
+pick_node() {
+  if command -v node >/dev/null && [ "$(node_major node)" -ge "$need" ]; then return 0; fi
+  local nvm="${NVM_DIR:-$HOME/.nvm}" best="" v
+  if [ -d "$nvm/versions/node" ]; then
+    # newest installed LTS-or-later >= 22 (prefer the one this project was built with)
+    for v in v22.17.0 $(ls "$nvm/versions/node" | sort -V -r); do
+      [ -x "$nvm/versions/node/$v/bin/node" ] || continue
+      if [ "$(node_major "$nvm/versions/node/$v/bin/node")" -ge "$need" ]; then best="$nvm/versions/node/$v/bin"; break; fi
+    done
+  fi
+  if [ -z "$best" ]; then
+    echo "Landed needs Node $need or newer and none was found." >&2
+    echo "Install it with:  nvm install 22   (https://github.com/nvm-sh/nvm)" >&2
+    exit 1
+  fi
+  export PATH="$best:$PATH"
+}
+pick_node
+
+[ -d node_modules ] || { echo "First run: installing dependencies..."; npm install; }
+
+# Normal runs always use the default state; --circle opts into the Circle instance.
+unset LANDED_STATE_DIR
+args=(); circle=0
+for a in "$@"; do
+  if [ "$a" = "--circle" ]; then circle=1; else args+=("$a"); fi
+done
+[ "$circle" = 1 ] && export LANDED_STATE_DIR="$ROOT/.landed-circle"
+
+cmd="${args[0]:-demo}"
+rest=("${args[@]:1}")
+case "$cmd" in
+  test) cmd="test:ts" ;;
+  contract-test) cmd="test:contract" ;;
+esac
+
+if [ "${#rest[@]}" -gt 0 ]; then exec npm run "$cmd" -- "${rest[@]}"; else exec npm run "$cmd"; fi

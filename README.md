@@ -31,9 +31,10 @@ Landed gives each payout a **deadline, a main provider and a backup chosen in ad
 Needs Node 22.12 or newer and internet access. No Rust toolchain, no wallet, no faucet step: the contract is pre-built in `artifacts/landed.wasm`.
 
 ```bash
-npm install
-npm run demo
+./landed
 ```
+
+`./landed` finds Node 22 by itself (including under nvm), installs dependencies on the first run, and clears stale settings, so it works from a fresh terminal with no setup. The same launcher runs everything else: `./landed smoke`, `./landed ui-tour`, `./landed test`, `./landed typecheck`, and `./landed demo --circle` for the Circle-USDC instance. Plain `npm install && npm run demo` also works if Node 22 is already your default.
 
 It checks prerequisites, creates throwaway testnet accounts and funds them with test XLM (friendbot), deploys the contract (or reuses it, and upgrades it in place if the contract code changed), creates the self-issued test token `tUSDC`, funds both providers' deposits, builds the web app, starts every service and prints a URL: **http://localhost:4000**. First run takes about two minutes, mostly friendbot.
 
