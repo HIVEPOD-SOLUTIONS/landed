@@ -2,7 +2,8 @@
 # One launcher for everything: picks Node >= 22, runs from the repo root, and
 # clears stale state settings, so no per-terminal setup is needed.
 #
-#   ./landed                 start the demo (same as ./landed demo)
+#   ./landed start           run it live in the background (then: status, logs, stop)
+#   ./landed                 start the demo in this terminal (Ctrl+C stops)
 #   ./landed demo --circle   start the Circle-USDC instance (.landed-circle)
 #   ./landed smoke | ui-tour | test | typecheck | unpause | multisig | evidence ...
 #   ./landed <any npm script> [-- args]
@@ -44,6 +45,39 @@ done
 [ "$circle" = 1 ] && export LANDED_STATE_DIR="$ROOT/.landed-circle"
 
 cmd="${args[0]:-demo}"
+
+# Background mode: start once, leave it running, no terminal to babysit.
+RUN_DIR="${LANDED_STATE_DIR:-$ROOT/.landed}"; PIDFILE="$RUN_DIR/landed.pid"; LOGFILE="$RUN_DIR/landed.out"
+URL="http://localhost:4000"
+alive() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+case "$cmd" in
+  start)
+    mkdir -p "$RUN_DIR"
+    if alive; then echo "Landed is already running: $URL  (./landed stop to stop)"; exit 0; fi
+    : > "$LOGFILE"
+    setsid npm run demo >>"$LOGFILE" 2>&1 < /dev/null &
+    echo $! > "$PIDFILE"
+    echo "Starting Landed in the background (first run takes 2-3 minutes)..."
+    for _ in $(seq 1 360); do
+      if curl -fs "$URL/health" >/dev/null 2>&1; then
+        echo "Landed is live: $URL"
+        echo "  ./landed status | ./landed logs | ./landed stop"
+        command -v xdg-open >/dev/null && xdg-open "$URL" >/dev/null 2>&1 || true
+        exit 0
+      fi
+      alive || { echo "It stopped early. Last lines:"; tail -20 "$LOGFILE"; exit 1; }
+      sleep 1
+    done
+    echo "Still starting after 6 minutes. See: ./landed logs"; exit 1 ;;
+  stop)
+    if alive; then kill -INT -- "-$(cat "$PIDFILE")" 2>/dev/null || kill -INT "$(cat "$PIDFILE")"; sleep 2; fi
+    pkill -f "[s]cripts/demo.ts" 2>/dev/null || true; pkill -f "[s]ervices/[a-z-]*/src/main.ts" 2>/dev/null || true
+    rm -f "$PIDFILE"; echo "Landed stopped."; exit 0 ;;
+  status)
+    if curl -fs "$URL/health" >/dev/null 2>&1; then echo "Landed is live: $URL"; else echo "Landed is not running. Start it: ./landed start"; fi; exit 0 ;;
+  logs)
+    exec tail -n 60 -f "$LOGFILE" ;;
+esac
 rest=("${args[@]:1}")
 case "$cmd" in
   test) cmd="test:ts" ;;
