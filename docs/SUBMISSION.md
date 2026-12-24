@@ -69,7 +69,7 @@ Optional extras if there is time: the **From any wallet (deposit address)** opti
 All on Stellar **testnet**. Hashes for every transaction are in the linked files.
 
 - **Final build (contract version 4): 22 of 22 scenarios passed**, including **10 of 10 repeated failovers** with two keepers running at once, and on-chain scenarios for OpenZeppelin pause and two-step ownership, a 2-of-3 multisig owning the contract, the 120% reserve for a Poor provider, and the repeat-claimant record. Contract `CBHI4MBZ5VV2HDDUSC22ZJGOFIVWXOBKV4R3ZDJ3ME2YXV6LEJWG74Z4`, upgraded in place from version 2 through 3 to 4. [docs/EVIDENCE.md](EVIDENCE.md)
-- **Circle's testnet USDC instance: 9 of 9 scenarios passed**, contract `CC5OW4J2BUKMZCEZUIG7QWQVDYZXCRLSOX3NTTXWMRJRZQOKPG7JM2CH`. [docs/EVIDENCE-circle-usdc.md](EVIDENCE-circle-usdc.md)
+- **Circle's testnet USDC instance: 9 of 9 scenarios passed**, contract `CC5OW4J2BUKMZCEZUIG7QWQVDYZXCRLSOX3NTTXWMRJRZQOKPG7JM2CH`. [docs/EVIDENCE-circle-usdc.md](EVIDENCE-circle-usdc.md). Upgraded in place to version 4 afterwards, with 4 more scenarios passing on it: [docs/EVIDENCE-circle-usdc-v4.md](EVIDENCE-circle-usdc-v4.md)
 - **In-place upgrade**: one contract went from version 1 to 2 with its payouts and balances intact. [docs/EVIDENCE-upgrade.md](EVIDENCE-upgrade.md)
 - **Clean-machine test**: a fresh clone, `npm install`, `npm run demo` and `npm run smoke` completed the failover with working explorer links. [docs/EVIDENCE-clean-machine.md](EVIDENCE-clean-machine.md)
 - **Real-browser test**: `npm run ui-tour` drives the real web app in Chrome: passkey confirmation through a virtual WebAuthn authenticator, a failover with the Kill button at phone width, and a deposit-address payout.
