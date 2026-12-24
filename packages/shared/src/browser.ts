@@ -4,3 +4,4 @@ export * from "./types.js";
 export * from "./money.js";
 export * from "./constants.js";
 export * from "./passkey.js";
+export * from "./cctp.js";

@@ -16,7 +16,7 @@ import { Contract, Keypair, TransactionBuilder, rpc, xdr } from "@stellar/stella
 import { createPublicClient, createWalletClient, encodeFunctionData, http, parseUnits } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { arcTestnet } from "viem/chains";
-import { CCTP, buildForwarderHookData, contractToBytes32, pollAttestation } from "@landed/shared";
+import { CCTP, DEPOSIT_FOR_BURN_WITH_HOOK_ABI, ERC20_APPROVE_ABI, buildBurnCall, pollAttestation } from "@landed/shared";
 
 const args = process.argv.slice(2);
 const flag = (n: string) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : undefined);
@@ -31,9 +31,7 @@ if (!stellarSecret) throw new Error("Set STELLAR_SECRET_KEY (S...), the Stellar 
 const stellar = Keypair.fromSecret(stellarSecret);
 const to = flag("to") ?? stellar.publicKey();
 const amount = parseUnits(flag("amount") ?? "1", 6); // Arc USDC has 6 decimals
-const maxFee = 500n; // 0.0005 USDC, as in Circle's quickstart
-if (amount <= maxFee) throw new Error("amount is too small to cover the transfer fee");
-const hookData = buildForwarderHookData(to); // throws for anything but G, C or M
+const call = buildBurnCall(amount, to); // throws for a too-small amount or anything but a G, C or M recipient
 
 const evm = privateKeyToAccount(evmKey as `0x${string}`);
 const arcWallet = createWalletClient({ chain: arcTestnet, transport: http(), account: evm });
@@ -44,12 +42,8 @@ const PASSPHRASE = "Test SDF Network ; September 2015";
 async function approve(): Promise<void> {
   log("approving Arc USDC for the TokenMessenger…");
   const hash = await arcWallet.sendTransaction({
-    to: CCTP.arc.usdc,
-    data: encodeFunctionData({
-      abi: [{ type: "function", name: "approve", stateMutability: "nonpayable", inputs: [{ name: "spender", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ name: "", type: "bool" }] }],
-      functionName: "approve",
-      args: [CCTP.arc.tokenMessenger, amount],
-    }),
+    to: call.approve.address,
+    data: encodeFunctionData({ abi: ERC20_APPROVE_ABI, functionName: "approve", args: [call.approve.spender, call.approve.amount] }),
   });
   await arc.waitForTransactionReceipt({ hash });
   log(`approve ${hash}`);
@@ -57,14 +51,9 @@ async function approve(): Promise<void> {
 
 async function burn(): Promise<string> {
   log(`burning ${flag("amount") ?? "1"} USDC on Arc, forwarding to ${to}…`);
-  const forwarder = contractToBytes32(CCTP.stellar.forwarder); // BOTH mintRecipient and destinationCaller, or funds are stuck
   const hash = await arcWallet.sendTransaction({
-    to: CCTP.arc.tokenMessenger,
-    data: encodeFunctionData({
-      abi: [{ type: "function", name: "depositForBurnWithHook", stateMutability: "nonpayable", inputs: [{ name: "amount", type: "uint256" }, { name: "destinationDomain", type: "uint32" }, { name: "mintRecipient", type: "bytes32" }, { name: "burnToken", type: "address" }, { name: "destinationCaller", type: "bytes32" }, { name: "maxFee", type: "uint256" }, { name: "minFinalityThreshold", type: "uint32" }, { name: "hookData", type: "bytes" }], outputs: [] }],
-      functionName: "depositForBurnWithHook",
-      args: [amount, CCTP.stellarDomain, forwarder, CCTP.arc.usdc, forwarder, maxFee, 2000, hookData],
-    }),
+    to: call.burn.address,
+    data: encodeFunctionData({ abi: DEPOSIT_FOR_BURN_WITH_HOOK_ABI, functionName: "depositForBurnWithHook", args: call.burn.args }),
   });
   await arc.waitForTransactionReceipt({ hash });
   log(`burn ${hash}`);

@@ -143,6 +143,8 @@ export const api = {
   payDeposit: (pub: string, payoutId: string, amount?: string) => req<{ xdr: string; network_passphrase: string }>("POST", "/demo/wallet/pay-deposit", { public: pub, payout_id: payoutId, amount }),
   passkeyAccount: (publicKeyHex: string) => req<{ account: string; explorer_url: string }>("POST", "/demo/passkey/account", { public_key: publicKeyHex }),
   cctpPlan: (recipient: string) => req<{ applies: boolean; note: string | null; hook_data: string; steps: string[]; caveats: string[]; contracts: Record<string, string> }>("GET", `/v1/cctp/plan?recipient=${encodeURIComponent(recipient)}`),
+  cctpAttestation: (burnHash: string) => req<{ status: "pending" | "complete"; message?: string; attestation?: string }>("GET", `/v1/cctp/attestation?tx=${encodeURIComponent(burnHash)}`),
+  cctpMint: (message: string, attestation: string) => req<{ hash: string; explorer_url: string; fee_paid_by: string }>("POST", "/v1/cctp/mint", { message, attestation }),
   relayedPrepare: (payoutId: string, caller: string) => req<{ func: string; auth: string[]; sign_indexes: number[]; valid_until: number; fee_payer: string }>("POST", "/v1/relayed/prepare", { payout_id: payoutId, caller }),
   relayedSubmit: (func: string, auth: string[]) => req<{ hash: string; status: string | null; explorer_url: string; fee_paid_by: string }>("POST", "/v1/relayed/submit", { func, auth }),
   sponsoredPrepare: (payoutId: string, caller: string) => req<{ xdr: string; valid_until: number; signers: { index: number; payload: string }[] }>("POST", "/v1/sponsored/prepare", { payout_id: payoutId, caller }),

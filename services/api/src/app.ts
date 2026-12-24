@@ -36,8 +36,10 @@ import {
   unhex,
   type BankTransfer,
   type LandedState,
+  CCTP,
   cctpPlan,
   isForwardRecipient,
+  pollAttestation,
   type PayoutView,
   type QuoteJson,
   type Recipient,
@@ -522,6 +524,52 @@ export function createApi(deps: ApiDeps) {
     const recipient = c.req.query("recipient") ?? "";
     if (!isForwardRecipient(recipient)) return c.json({ error: "bad_request", message: "recipient must be a Stellar G..., C... or M... address" }, 400);
     return c.json({ ...cctpPlan(recipient), applies: s.tokenMode === "circle", note: s.tokenMode === "circle" ? null : "This instance uses a self-issued demo token, which Circle CCTP cannot mint. Use the Circle-USDC instance." });
+  });
+
+  // --- CCTP from the browser (Circle-USDC instance only) --------------------------------
+  //
+  // The person's own EVM wallet signs the burn on Arc in the browser. These two endpoints do the
+  // rest: ask Circle's sandbox for the attestation (so the browser needs no cross-origin call), and
+  // submit `mint_and_forward` on Stellar with the API's sponsor account paying the fee, so the
+  // recipient needs no XLM. The mint is permissionless and pays whatever recipient the burn named,
+  // so relaying it cannot redirect funds; only this one call on Circle's forwarder is relayed.
+
+  const irisBase = process.env.CCTP_IRIS_URL ?? CCTP.irisSandbox;
+  const isHex = (v: unknown, maxBytes: number): v is string => typeof v === "string" && /^(0x)?([0-9a-fA-F]{2})+$/.test(v) && v.replace(/^0x/, "").length / 2 <= maxBytes;
+
+  app.get("/v1/cctp/attestation", async (c) => {
+    const tx = c.req.query("tx") ?? "";
+    if (!/^0x[0-9a-fA-F]{64}$/.test(tx)) return c.json({ error: "bad_request", message: "tx must be the 0x... hash of the burn transaction on Arc" }, 400);
+    try {
+      const m = await pollAttestation(CCTP.arcTestnetDomain, tx, undefined, irisBase);
+      return c.json(m ? { status: "complete", message: m.message, attestation: m.attestation } : { status: "pending" });
+    } catch (e) {
+      return c.json({ error: "attestation_unavailable", message: e instanceof Error ? e.message : "Circle's attestation service did not answer" }, 502);
+    }
+  });
+
+  app.post("/v1/cctp/mint", async (c) => {
+    if (s.tokenMode !== "circle") return c.json({ error: "not_applicable", message: "This instance uses a self-issued demo token. Circle CCTP only mints Circle's USDC." }, 409);
+    const b = (await c.req.json().catch(() => null)) as { message?: unknown; attestation?: unknown } | null;
+    if (!b || !isHex(b.message, 4096) || !isHex(b.attestation, 4096)) return c.json({ error: "bad_request", message: "message and attestation must be hex strings" }, 400);
+    const raw = (h: string) => Buffer.from(h.replace(/^0x/, ""), "hex");
+    try {
+      const r = await oneAtATime(async () => {
+        const account = await chain.server.getAccount(sponsor.public);
+        const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase })
+          .addOperation(new Contract(CCTP.stellar.forwarder).call("mint_and_forward", bytes(raw(b.message as string)), bytes(raw(b.attestation as string))))
+          .setTimeout(120)
+          .build();
+        // Simulating first costs nothing: a message that is not valid, already used or not yet attested stops here.
+        const prepared = await chain.server.prepareTransaction(tx);
+        prepared.sign(Keypair.fromSecret(sponsor.secret));
+        return chain.submitSigned(prepared.toXDR());
+      });
+      return c.json({ hash: r.hash, explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: sponsor.public });
+    } catch (e) {
+      const raw0 = e instanceof Error ? e.message : String(e);
+      return c.json({ error: "cctp_refused", message: `Circle's forwarder refused this message (it may be invalid, already used, or not yet attested): ${raw0.split("\n")[0]!.slice(0, 160)}` }, 409);
+    }
   });
 
   // --- Internal (agents) ----------------------------------------------------

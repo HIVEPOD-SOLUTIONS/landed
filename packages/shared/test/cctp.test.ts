@@ -1,6 +1,7 @@
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
-import { CCTP, buildForwarderHookData, cctpPlan, contractToBytes32, decodeForwarderHookData, evmToStellarUnits, pollAttestation, stellarToEvmUnits } from "../src/cctp.js";
+import { decodeFunctionData, encodeFunctionData, toFunctionSelector } from "viem";
+import { CCTP, DEPOSIT_FOR_BURN_WITH_HOOK_ABI, ERC20_APPROVE_ABI, buildBurnCall, buildForwarderHookData, cctpPlan, contractToBytes32, decodeForwarderHookData, evmToStellarUnits, parseEvmUsdc, pollAttestation, stellarToEvmUnits } from "../src/cctp.js";
 
 const G = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 7)).publicKey();
 
@@ -59,5 +60,48 @@ describe("attestation polling", () => {
     expect(await pollAttestation(26, "0xabc", mk(200, { messages: [{ message: "0xm", attestation: "0xa", status: "complete" }] }))).toEqual({ message: "0xm", attestation: "0xa", status: "complete" });
     await expect(pollAttestation(26, "0xabc", mk(500, {}))).rejects.toThrow(/500/);
     expect(urls[0]).toBe("https://iris-api-sandbox.circle.com/v2/messages/26?transactionHash=0xabc");
+  });
+});
+
+describe("browser burn call", () => {
+  it("parses decimal USDC into 6-decimal units and refuses anything else", () => {
+    expect(parseEvmUsdc("5")).toBe(5_000_000n);
+    expect(parseEvmUsdc("0.25")).toBe(250_000n);
+    expect(parseEvmUsdc(" 12.000001 ")).toBe(12_000_001n);
+    for (const bad of ["", "-1", "1.2345678", "1e3", "abc", "1,5", "0x10"]) expect(() => parseEvmUsdc(bad), bad).toThrow();
+  });
+
+  it("sets mintRecipient AND destinationCaller to Circle's forwarder and puts the real recipient in the hook only", () => {
+    const call = buildBurnCall(5_000_000n, G);
+    const [amount, domain, mintRecipient, burnToken, destinationCaller, maxFee, finality, hookData] = call.burn.args;
+    const forwarder = contractToBytes32(CCTP.stellar.forwarder);
+    expect(mintRecipient).toBe(forwarder);
+    expect(destinationCaller).toBe(forwarder);
+    expect(amount).toBe(5_000_000n);
+    expect(domain).toBe(27);
+    expect(burnToken).toBe(CCTP.arc.usdc);
+    expect(maxFee).toBe(500n);
+    expect(finality).toBe(2000);
+    expect(decodeForwarderHookData(hookData)).toEqual({ version: 0, forwardRecipient: G });
+    // The recipient's own key must not appear anywhere in the two bytes32 fields.
+    expect(mintRecipient.toLowerCase()).not.toContain(Buffer.from(StrKey.decodeEd25519PublicKey(G)).toString("hex"));
+    expect(call.approve).toEqual({ address: CCTP.arc.usdc, spender: CCTP.arc.tokenMessenger, amount: 5_000_000n });
+  });
+
+  it("encodes to calldata that decodes back to the same arguments (what the wallet will be asked to sign)", () => {
+    const call = buildBurnCall(7_500_000n, G);
+    const data = encodeFunctionData({ abi: DEPOSIT_FOR_BURN_WITH_HOOK_ABI, functionName: "depositForBurnWithHook", args: call.burn.args });
+    expect(data.slice(0, 10)).toBe(toFunctionSelector("depositForBurnWithHook(uint256,uint32,bytes32,address,bytes32,uint256,uint32,bytes)"));
+    const back = decodeFunctionData({ abi: DEPOSIT_FOR_BURN_WITH_HOOK_ABI, data });
+    expect(back.args).toEqual(call.burn.args);
+    const approve = encodeFunctionData({ abi: ERC20_APPROVE_ABI, functionName: "approve", args: [call.approve.spender, call.approve.amount] });
+    expect(approve.slice(0, 10)).toBe("0x095ea7b3");
+  });
+
+  it("refuses an amount that cannot cover the fee, and a recipient that is not a Stellar G, C or M address", () => {
+    expect(() => buildBurnCall(500n, G)).toThrow(/transfer fee/);
+    expect(() => buildBurnCall(0n, G)).toThrow();
+    expect(() => buildBurnCall(5_000_000n, "0x1234")).toThrow(/G\.\.\., C\.\.\. or M/);
+    expect(() => buildBurnCall(5_000_000n, "GABC")).toThrow();
   });
 });

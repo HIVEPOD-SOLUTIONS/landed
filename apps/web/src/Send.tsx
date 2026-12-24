@@ -168,7 +168,7 @@ export function Send({ info, onSent }: { info: DemoInfo | null; onSent: (id: str
           </button>
         </div>
         {walletMsg && <Notice kind="info">{walletMsg}</Notice>}
-        {info?.token.mode === "circle" && <CctpCard address={wallet.public} />}
+        {info?.token.mode === "circle" && <CctpCard address={wallet.public} onDone={refreshBalance} />}
       </section>
 
       <form className="card" onSubmit={getQuote} aria-labelledby="send-h">

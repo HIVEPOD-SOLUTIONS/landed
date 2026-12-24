@@ -10,6 +10,7 @@
 // addresses are not documented as accepted, so CCTP funds the sender's WALLET, not a deposit address.
 // Only works with the Circle-USDC instance (the self-issued demo token is not Circle USDC).
 
+import { Buffer } from "buffer";
 import { StrKey } from "@stellar/stellar-sdk";
 
 export const CCTP = {
@@ -111,4 +112,66 @@ export async function pollAttestation(sourceDomain: number, txHash: string, fetc
   if (!r.ok) throw new Error(`attestation service answered ${r.status}`);
   const m = ((await r.json()) as { messages?: IrisMessage[] }).messages?.[0];
   return m && m.status === "complete" ? m : null;
+}
+
+// ---------------------------------------------------------------------------
+// The EVM side, as plain data. No EVM library is imported here, so the browser app and the script
+// build exactly the same calls. Pass these ABIs to viem (or ethers) as they are.
+// ---------------------------------------------------------------------------
+
+export const ERC20_APPROVE_ABI = [
+  { type: "function", name: "approve", stateMutability: "nonpayable", inputs: [{ name: "spender", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ name: "", type: "bool" }] },
+] as const;
+
+export const DEPOSIT_FOR_BURN_WITH_HOOK_ABI = [
+  {
+    type: "function",
+    name: "depositForBurnWithHook",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "amount", type: "uint256" },
+      { name: "destinationDomain", type: "uint32" },
+      { name: "mintRecipient", type: "bytes32" },
+      { name: "burnToken", type: "address" },
+      { name: "destinationCaller", type: "bytes32" },
+      { name: "maxFee", type: "uint256" },
+      { name: "minFinalityThreshold", type: "uint32" },
+      { name: "hookData", type: "bytes" },
+    ],
+    outputs: [],
+  },
+] as const;
+
+/** Circle's quickstart values: a 0.0005 USDC maximum fee and a Standard (2000) transfer. */
+export const CCTP_MAX_FEE_EVM = 500n;
+export const CCTP_STANDARD_FINALITY = 2000;
+
+/** Parse a decimal USDC amount ("5", "0.25") into 6-decimal EVM units. Throws on anything else. */
+export function parseEvmUsdc(text: string): bigint {
+  const m = /^(\d{1,12})(?:\.(\d{1,6}))?$/.exec(text.trim());
+  if (!m) throw new Error("enter an amount like 5 or 0.25 (at most 6 decimals)");
+  return BigInt(m[1]!) * 1_000_000n + BigInt((m[2] ?? "").padEnd(6, "0"));
+}
+
+export interface BurnCall {
+  approve: { address: `0x${string}`; spender: `0x${string}`; amount: bigint };
+  burn: { address: `0x${string}`; args: readonly [bigint, number, `0x${string}`, `0x${string}`, `0x${string}`, bigint, number, `0x${string}`] };
+}
+
+/**
+ * The two Arc transactions that move `amount` (6-decimal units) of USDC to `stellarRecipient`.
+ * mintRecipient and destinationCaller are BOTH Circle's Stellar forwarder; the real recipient only
+ * appears in the hook data. Anything else loses the funds for good (Circle's warning), so this is
+ * the one place those fields are set.
+ */
+export function buildBurnCall(amount: bigint, stellarRecipient: string): BurnCall {
+  if (amount <= CCTP_MAX_FEE_EVM) throw new Error("the amount must be more than the 0.0005 USDC transfer fee");
+  const forwarder = contractToBytes32(CCTP.stellar.forwarder);
+  return {
+    approve: { address: CCTP.arc.usdc, spender: CCTP.arc.tokenMessenger, amount },
+    burn: {
+      address: CCTP.arc.tokenMessenger,
+      args: [amount, CCTP.stellarDomain, forwarder, CCTP.arc.usdc, forwarder, CCTP_MAX_FEE_EVM, CCTP_STANDARD_FINALITY, buildForwarderHookData(stellarRecipient)],
+    },
+  };
 }

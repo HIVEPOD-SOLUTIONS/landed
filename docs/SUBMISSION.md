@@ -91,7 +91,7 @@ All on Stellar **testnet**. Hashes for every transaction are in the linked files
 - If the arbiter never answers a dispute, the provider wins (it holds a signed receipt). This favours providers and is disclosed.
 - Penalties, windows and the 100% reserve are untested assumptions, not validated pricing.
 - Passkeys are experimental: tested in real Chrome against a virtual authenticator, not on a physical fingerprint or face sensor. The passkey contract is unaudited.
-- Built but not run with real credentials: the Paystack test-mode bank driver, OpenZeppelin Channels submission and CCTP funding from Arc (tested against fakes and Circle's live interfaces only). No licensed payout partner has agreed to test. The T-bill is a mock.
+- Built but not run with real credentials: the Paystack test-mode bank driver, OpenZeppelin Channels submission and CCTP funding from Arc, usable from the web app with the person's own EVM wallet (tested with a stand-in wallet, a fake attestation service and Circle's live interfaces only; no real transfer has run). No licensed payout partner has agreed to test. The T-bill is a mock.
 - An independent audit and legal review are required before any real money.
 
 ## Links (OWNER)

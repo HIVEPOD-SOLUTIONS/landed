@@ -35,17 +35,21 @@ If a real run fails, the likely causes are in `DECISIONS.md` ("Not run against P
 
 ## 3. CCTP: USDC from Arc Testnet into a Stellar wallet
 
-You need two throwaway wallets, each used only for testnet:
-1. **An Arc Testnet wallet (EVM).** Create any new EVM wallet and copy its private key (`0x` and 64 hex characters). Add the Arc Testnet network (https://docs.arc.io/arc/references/connect-to-arc). Get test USDC at https://faucet.circle.com, choosing Arc Testnet. Arc uses USDC for gas, so one faucet drip covers both.
-2. **A Stellar testnet account with a USDC trustline.** Use the demo sender from the Circle-USDC instance, or a new one from https://lab.stellar.org (fund it with friendbot, then add the trustline for Circle's testnet USDC, issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`).
-3. Run (keys only in your shell):
-   ```bash
-   EVM_PRIVATE_KEY=0x... STELLAR_SECRET_KEY=S... npm run cctp:in -- --amount 5 --to G_YOUR_WALLET
-   ```
-   It burns on Arc, waits for Circle's attestation (several minutes), then mints and forwards on Stellar. Check the printed explorer link, and that the wallet's USDC balance went up.
-4. Use it with the Circle-USDC instance (`LANDED_STATE_DIR=$PWD/.landed-circle`).
+Needs the **Circle-USDC instance** (`LANDED_STATE_DIR=$PWD/.landed-circle npm run demo`), because Circle can only mint its own USDC.
 
-Warning from Circle: a wrong `mintRecipient` or `destinationCaller` loses funds for good. The script fixes both to Circle's forwarder; do not edit them.
+**From the web app (no keys to paste):**
+1. Install an EVM wallet extension (MetaMask or any EIP-1193 wallet) and create or pick a throwaway account.
+2. Get Arc Testnet USDC for that account at https://faucet.circle.com (choose Arc Testnet). Arc uses USDC for gas, so one drip covers both the gas and the amount.
+3. Open http://localhost:4000, find **Fund this wallet from another chain** on the Send page, enter an amount (for example 5) and press **Bridge from Arc**.
+4. Your wallet asks you to add or switch to Arc Testnet, then to confirm two transactions (approve, burn). Then wait: Circle's attestation takes several minutes for a standard transfer. The page then mints on Stellar and the balance goes up. If you close the page meanwhile, reopen it and press **Finish it**.
+
+**From the command line instead:** use a throwaway EVM key and a Stellar account that has a USDC trustline, and keep both keys in your shell only:
+```bash
+EVM_PRIVATE_KEY=0x... STELLAR_SECRET_KEY=S... npm run cctp:in -- --amount 5 --to G_YOUR_WALLET
+```
+The Circle testnet USDC issuer is `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`.
+
+Warning from Circle: a wrong `mintRecipient` or `destinationCaller` loses funds for good. The app and the script both build the burn with one shared function (`buildBurnCall`) that fixes both to Circle's forwarder; do not edit them.
 
 ## What I cannot do for you
 

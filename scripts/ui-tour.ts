@@ -14,9 +14,13 @@
 // sensor does.
 
 import { mkdirSync } from "node:fs";
+import { createServer } from "node:http";
+import { Keypair } from "@stellar/stellar-sdk";
+import { decodeFunctionData } from "viem";
+import { arcTestnet } from "viem/chains";
 import { join } from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import { REPO_ROOT } from "@landed/shared";
+import { CCTP, DEPOSIT_FOR_BURN_WITH_HOOK_ABI, ERC20_APPROVE_ABI, REPO_ROOT, buildBurnCall } from "@landed/shared";
 
 const args = process.argv.slice(2);
 const url = (args.includes("--url") ? args[args.indexOf("--url") + 1] : undefined) ?? "http://localhost:4000";
@@ -212,11 +216,105 @@ async function ozFlow(): Promise<void> {
   }
 }
 
+/**
+ * CCTP from the browser, with a STAND-IN EVM wallet (window.ethereum) and a FAKE of Circle's attestation
+ * service. It proves the frontend asks the wallet for the right two Arc transactions and carries Circle's
+ * answer to the API. It does not move real USDC: the final mint is refused by Circle's real forwarder on
+ * testnet, because the fake message is not a real one, and the card must show that refusal.
+ *
+ * Needs the Circle-USDC instance, with the API started pointing at the fake attestation service:
+ *   LANDED_STATE_DIR=$PWD/.landed-circle CCTP_IRIS_URL=http://127.0.0.1:4591 npm run demo
+ *   LANDED_STATE_DIR=$PWD/.landed-circle npm run ui-tour -- --only cctp
+ */
+async function cctpFlow(): Promise<void> {
+  log("--- 4b. CCTP from the browser (stand-in EVM wallet, fake attestation service) ---");
+  const info = (await (await fetch(`${url}/demo/info`)).json()) as { token: { mode: string } };
+  if (info.token.mode !== "circle") {
+    log("SKIP cctp: this demo uses the self-issued token. Start the Circle-USDC instance (see the comment above this flow).");
+    return;
+  }
+  const irisPort = Number(new URL(process.env.CCTP_IRIS_URL ?? "http://127.0.0.1:4591").port || 4591);
+  const iris = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ messages: [{ message: `0x${"ab".repeat(120)}`, attestation: `0x${"cd".repeat(65)}`, status: "complete" }] }));
+    void req;
+  }).listen(irisPort, "127.0.0.1");
+  const { browser, page } = await launch(1100, 900, false);
+  const EVM = "0x1111111111111111111111111111111111111111";
+  try {
+    // Injected as plain JavaScript text: functions passed to evaluateOnNewDocument get helper calls added
+    // by the TypeScript runner that do not exist inside the page.
+    await page.evaluateOnNewDocument(`
+      (function () {
+        var account = ${JSON.stringify(EVM)};
+        var chainIdHex = ${JSON.stringify(`0x${arcTestnet.id.toString(16)}`)};
+        var calls = [];
+        var n = 0;
+        window.__evm = { calls: calls };
+        function hash(i) { return "0x" + i.toString(16).padStart(64, "0"); }
+        window.ethereum = {
+          on: function () {},
+          removeListener: function () {},
+          request: async function (args) {
+            calls.push({ method: args.method, params: args.params });
+            switch (args.method) {
+              case "eth_requestAccounts":
+              case "eth_accounts": return [account];
+              case "eth_chainId": return chainIdHex;
+              case "wallet_switchEthereumChain": return null;
+              case "eth_sendTransaction": n += 1; return hash(n + 0xa000);
+              case "eth_getTransactionReceipt":
+                return { transactionHash: args.params[0], blockHash: hash(9), blockNumber: "0x10", from: account, to: account, status: "0x1", gasUsed: "0x5208", cumulativeGasUsed: "0x5208", effectiveGasPrice: "0x1", logs: [], logsBloom: "0x" + "00".repeat(256), transactionIndex: "0x0", type: "0x2", contractAddress: null };
+              case "eth_blockNumber": return "0x11";
+              default: return "0x1";
+            }
+          }
+        };
+      })();
+    `);
+    await page.goto(`${url}/#/send`);
+    await page.waitForSelector("[data-testid=cctp-card]");
+    const wallet = await page.evaluate(() => localStorage.getItem("landed.demoWallet.v1"));
+    const recipient = Keypair.fromSecret(wallet!).publicKey();
+    await page.$eval("#cctp-amount", (el) => ((el as HTMLInputElement).value = ""));
+    await page.type("#cctp-amount", "5");
+    await click(page, /bridge from arc/);
+    // Fake attestation arrives at once; the mint then goes to the REAL forwarder, which refuses the fake message.
+    const consoleErrors: string[] = [];
+    page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
+    page.on("pageerror", (e) => consoleErrors.push(String(e)));
+    try {
+      await waitText(page, /Circle's forwarder refused this message/, 120, "the mint step to be refused by Circle's forwarder");
+    } catch (e) {
+      const card = await page.$eval("[data-testid=cctp-card]", (el) => (el as HTMLElement).innerText).catch(() => "(card not found)");
+      log(`card shows:\n${card}\nconsole errors: ${consoleErrors.join(" | ") || "none"}`);
+      throw e;
+    }
+
+    const sent = await page.evaluate(() => ((window as unknown as { __evm: { calls: { method: string; params?: { to: string; data: string; from: string }[] }[] } }).__evm.calls.filter((c) => c.method === "eth_sendTransaction").map((c) => c.params![0]!)));
+    check("the wallet was asked for exactly two transactions (approve, then burn)", sent.length === 2, `${sent.length} sent`);
+    const want = buildBurnCall(5_000_000n, recipient);
+    const approve = decodeFunctionData({ abi: ERC20_APPROVE_ABI, data: sent[0]!.data as `0x${string}` });
+    check("approve: Arc USDC, spender is the Arc TokenMessenger, amount 5 USDC", sent[0]!.to.toLowerCase() === CCTP.arc.usdc.toLowerCase() && approve.args[0].toLowerCase() === CCTP.arc.tokenMessenger.toLowerCase() && approve.args[1] === 5_000_000n);
+    const burn = decodeFunctionData({ abi: DEPOSIT_FOR_BURN_WITH_HOOK_ABI, data: sent[1]!.data as `0x${string}` });
+    check("burn goes to the Arc TokenMessenger", sent[1]!.to.toLowerCase() === CCTP.arc.tokenMessenger.toLowerCase());
+    check("burn arguments are exactly the safe ones: Circle's forwarder as mintRecipient AND destinationCaller, this wallet only in the hook data", JSON.stringify(burn.args, (_k, v) => (typeof v === "bigint" ? v.toString() : v)) === JSON.stringify(want.burn.args, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
+    const calls = await page.evaluate(() => (window as unknown as { __evm: { calls: { method: string }[] } }).__evm.calls.map((c) => c.method));
+    check("the app asked the wallet for an account and to switch to Arc Testnet", calls.includes("eth_requestAccounts") && calls.includes("wallet_switchEthereumChain"));
+    const states = await page.$$eval("[data-testid=cctp-steps] li", (lis) => lis.map((l) => `${l.getAttribute("data-step")}:${l.getAttribute("data-state")}`));
+    check("every step before the mint shows as done", ["prepare", "wallet", "network", "approve", "burn", "attest"].every((k) => states.includes(`${k}:done`)), states.join(" "));
+    check("the failed mint step is not marked done and a Resume button is offered", !states.includes("mint:done") && (await page.$("[data-testid=cctp-resume]")) !== null);
+  } finally {
+    iris.close();
+    await browser.close();
+  }
+}
+
 async function main() {
   const health = await fetch(`${url}/health`).then((r) => r.ok, () => false);
   if (!health) throw new Error(`No demo at ${url}. Start it with: npm run demo`);
   const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : undefined;
-  for (const [name, fn] of [["passkey", passkeyFlow], ["failover", failoverFlow], ["deposit", depositFlow], ["oz", ozFlow]] as const) {
+  for (const [name, fn] of [["passkey", passkeyFlow], ["failover", failoverFlow], ["deposit", depositFlow], ["oz", ozFlow], ["cctp", cctpFlow]] as const) {
     if (only && only !== name) continue;
     try {
       await fn();
