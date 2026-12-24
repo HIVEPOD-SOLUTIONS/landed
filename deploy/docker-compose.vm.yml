@@ -1,0 +1,27 @@
+# Landed on one VM, built on the VM: docker compose -f docker-compose.vm.yml --env-file .env.vm up -d --build
+# (run from the repository's deploy/ folder). Same services as docker-compose.cd.yml, which pulls prebuilt images instead.
+name: landed-vm
+
+services:
+  landed:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    env_file: [.env.vm]
+    restart: unless-stopped
+    init: true
+    volumes: [landed-data:/data]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN:?DOMAIN is not set: build .env.vm from deploy/vm.env.example}" }
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [landed]
+
+volumes:
+  landed-data:
+  caddydata:

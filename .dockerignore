@@ -1,0 +1,13 @@
+.git
+node_modules
+**/node_modules
+target
+.landed
+.landed-*
+apps/web/dist
+**/*.tsbuildinfo
+docs/screenshots
+.env
+.env.*
+!.env.example
+deploy/.env.vm

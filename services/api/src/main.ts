@@ -23,8 +23,11 @@ const { app, indexTick } = createApi({
 });
 
 const port = Number(process.env.API_PORT ?? s.ports.api);
-serve({ fetch: app.fetch, port, hostname: "127.0.0.1" });
-console.log(`[api] http://127.0.0.1:${port}  demo endpoints ${demoMode ? "ENABLED" : "disabled"}`);
+// Only the API is ever reachable from outside. In a container it listens on all interfaces (API_HOST=0.0.0.0)
+// so the reverse proxy can reach it; the other services stay on 127.0.0.1 inside the container.
+const host = process.env.API_HOST ?? "127.0.0.1";
+serve({ fetch: app.fetch, port, hostname: host });
+console.log(`[api] http://${host}:${port}  demo endpoints ${demoMode ? "ENABLED" : "disabled"}`);
 
 let running = false;
 setInterval(async () => {

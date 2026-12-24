@@ -1,0 +1,27 @@
+# Server-side compose for CI/CD: pulls the prebuilt image from Docker Hub (built by .github/workflows/deploy.yml)
+# instead of building. Run by the workflow with IMAGE_PREFIX and TAG set and --env-file .env.vm.
+name: landed-vm
+
+services:
+  landed:
+    image: ${IMAGE_PREFIX}/landed:${TAG:-latest}
+    env_file: [.env.vm]
+    restart: unless-stopped
+    init: true
+    # Throwaway testnet keys, the deployed contract's address and the SQLite files. Keep this volume:
+    # removing it makes the next start deploy a brand-new contract.
+    volumes: [landed-data:/data]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN:?DOMAIN is not set: build .env.vm from deploy/vm.env.example}" }
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [landed]
+
+volumes:
+  landed-data:
+  caddydata:

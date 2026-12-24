@@ -1,0 +1,132 @@
+name: deploy
+
+# CD, the same way Glassbox deploys: once the "ci" workflow passes on main, build the image, push it to Docker Hub
+# tagged with the commit sha, and roll it out to the VM over SSH (deploy/docker-compose.cd.yml).
+# Secrets and variables: deploy/README.md.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-push:
+    name: Build & push the image
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/landed:${{ github.event.workflow_run.head_sha || github.sha }}
+            ${{ secrets.DOCKER_USERNAME }}/landed:latest
+          cache-from: type=gha,scope=landed
+          cache-to: type=gha,mode=max,scope=landed
+
+  deploy:
+    name: Deploy to the VM
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_PREFIX: ${{ secrets.DOCKER_USERNAME }}
+      TAG: ${{ github.event.workflow_run.head_sha || github.sha }}
+      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+      DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Copy compose files to the server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: deploy/docker-compose.cd.yml,deploy/Caddyfile
+          target: landed
+          strip_components: 1
+
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: IMAGE_PREFIX,TAG,DOCKER_USERNAME,DOCKER_PASSWORD
+          # The first start funds testnet accounts and deploys the contract, which takes a few minutes; later starts reuse them.
+          command_timeout: 20m
+          script: |
+            set -e
+            echo "=== Deployment started: $(date -u '+%Y-%m-%d %H:%M:%S UTC') (tag $TAG) ==="
+
+            cd "$HOME/landed"
+            if [ ! -f .env.vm ]; then
+              echo "ERROR: missing $HOME/landed/.env.vm (copy deploy/vm.env.example there and fill it in)"
+              exit 1
+            fi
+            grep -qE '^DOMAIN=.+' .env.vm || { echo "ERROR: $HOME/landed/.env.vm has no value for DOMAIN"; exit 1; }
+            if grep -q $'\r' .env.vm; then
+              echo "ERROR: .env.vm has Windows line endings: run sed -i 's/\r$//' .env.vm"
+              exit 1
+            fi
+            DOMAIN="$(grep -E '^DOMAIN=' .env.vm | head -1 | cut -d= -f2-)"
+            export IMAGE_PREFIX TAG DOMAIN
+            COMPOSE="docker compose -f docker-compose.cd.yml --env-file .env.vm"
+
+            echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+            $COMPOSE pull
+            $COMPOSE up -d --remove-orphans
+
+            echo "Waiting for Landed to answer through Caddy (max 10 min: the first start deploys the contract)..."
+            for i in $(seq 1 120); do
+              if curl -fsS --connect-timeout 5 --max-time 8 "https://${DOMAIN}/health" >/dev/null 2>&1; then
+                echo "Landed healthy after $((i * 5))s"
+                break
+              fi
+              if [ "$i" -eq 120 ]; then
+                echo "ERROR: Landed did not become healthy in 10 minutes"
+                $COMPOSE ps
+                $COMPOSE logs --no-color --tail 60 landed
+                exit 1
+              fi
+              sleep 5
+            done
+
+            docker image prune -f
+            $COMPOSE ps
+            echo "=== Deployment complete: $(date -u '+%Y-%m-%d %H:%M:%S UTC') ==="
+
+      - name: Post-deploy health check
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            cd "$HOME/landed"
+            DOMAIN="$(grep -E '^DOMAIN=' .env.vm | head -1 | cut -d= -f2-)"
+            for url in "https://${DOMAIN}/" "https://${DOMAIN}/health" "https://${DOMAIN}/demo/info"; do
+              curl -fsS --connect-timeout 5 --max-time 10 "$url" >/dev/null && echo "OK   $url" || { echo "FAIL $url"; exit 1; }
+            done
+            echo "Landed is live at https://${DOMAIN}"

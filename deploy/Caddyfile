@@ -1,0 +1,9 @@
+# {$DOMAIN} is set in the compose file. Caddy gets and renews the certificate itself (ports 80 and 443 must be open).
+# HTTPS matters here: browsers only allow passkeys on HTTPS (or localhost).
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy landed:4000 {
+		# The live payout page streams updates (server-sent events): send them through at once.
+		flush_interval -1
+	}
+}
