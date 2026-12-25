@@ -210,7 +210,7 @@ function writeSummaries(s: ReturnType<typeof loadState>, results: ScenarioResult
   const second = results.filter((r) => r.ok && r.notes.some((n) => n.startsWith("NOTE: a first attempt was stopped by an error")));
   const history = [
     later.length ? `${named(later)} did not pass in an earlier run and passed in a later one, after a fix; what went wrong the first time is in the full record.` : "",
-    second.length ? `${named(second)} passed on a second attempt, after the first was stopped by a network error.` : "",
+    second.length ? `${named(second)} passed on a second attempt, after the first was stopped by an error; the error is in the full record.` : "",
   ]
     .filter(Boolean)
     .join(" ");
