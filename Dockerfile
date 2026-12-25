@@ -26,7 +26,8 @@ ENV NODE_ENV=production \
 VOLUME /data
 EXPOSE 4000
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=300s --retries=4 \
+# The first start creates and funds its testnet accounts, which takes about six minutes.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=600s --retries=4 \
   CMD node -e "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 
 CMD ["node", "--import", "tsx", "scripts/demo.ts"]

@@ -54,7 +54,7 @@ Push to `main`. The `ci` workflow runs the TypeScript checks and tests, the cont
 `deploy` builds the image, pushes `<user>/landed:<commit sha>` and `latest`, copies `docker-compose.cd.yml` and `Caddyfile` to
 `~/landed` on the VM, pulls, restarts and waits for `https://<DOMAIN>/health`. You can also run `deploy` by hand from the Actions tab.
 
-The **first** start takes about 4 minutes (friendbot and the contract deploy). Later starts take under a minute.
+The **first** start takes about 6 minutes (friendbot and the contract deploy). Later starts take under a minute.
 
 Without CI, build on the VM from a checkout instead:
 

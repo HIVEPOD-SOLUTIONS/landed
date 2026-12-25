@@ -39,7 +39,7 @@ Needs Node 22.12 or newer and internet access. No Rust toolchain, no wallet, no 
 
 `./landed` finds Node 22 by itself (including under nvm), installs dependencies on the first run, and works from a fresh terminal with no setup. Plain `npm install && npm run demo` also works if Node 22 is already your default.
 
-It checks prerequisites, creates throwaway testnet accounts and funds them with test XLM (friendbot), deploys the contract (or reuses the saved one), creates the self-issued test token `tUSDC`, registers four simulated checkers with deposits, builds the web app, starts every service and prints a URL: **http://localhost:4000**. The first run takes about four minutes, mostly friendbot. Later runs take under a minute.
+It checks prerequisites, creates throwaway testnet accounts and funds them with test XLM (friendbot), deploys the contract (or reuses the saved one), creates the self-issued test token `tUSDC`, registers four simulated checkers with deposits, builds the web app, starts every service and prints a URL: **http://localhost:4000**. The first run takes six to seven minutes, most of it creating and funding the testnet accounts (measured from a fresh clone: [docs/CLEAN-CLONE.md](docs/CLEAN-CLONE.md)). Later runs take under a minute.
 
 If the contract code changed since the saved deployment, the start upgrades the contract in place through its timelock. If the new code stores its records differently, an in-place upgrade would break every existing check, so the start deploys a new contract instead and keeps the accounts and the token ([docs/UPGRADING.md](docs/UPGRADING.md)).
 

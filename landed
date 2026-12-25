@@ -52,7 +52,7 @@ case "$cmd" in
     : > "$LOGFILE"
     setsid npm run demo >>"$LOGFILE" 2>&1 < /dev/null &
     echo $! > "$PIDFILE"
-    echo "Starting Landed in the background (the first run takes about four minutes)..."
+    echo "Starting Landed in the background (the first run takes six to seven minutes)..."
     for _ in $(seq 1 600); do
       if curl -fs "$URL/health" >/dev/null 2>&1; then
         echo "Landed is live: $URL"

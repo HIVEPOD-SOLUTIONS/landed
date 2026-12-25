@@ -109,7 +109,7 @@ The checkers are simulated programs in every scenario except `people`. Times inc
 
 | Criterion | Where to look |
 |---|---|
-| **Working product** | One command starts everything. Every scenario in `docs/EVIDENCE.md` ran on testnet, and `./landed ui-tour` drives the real web app in Chrome (`docs/UI-TOUR.md` is its record). |
+| **Working product** | One command starts everything. Every scenario in `docs/EVIDENCE.md` ran on testnet, and `./landed ui-tour` drives the real web app in Chrome (`docs/UI-TOUR.md` is its record). `docs/CLEAN-CLONE.md` records a run from a fresh clone. |
 | **Innovation** | A human-observation oracle: random staked checkers, sealed answers, a third checker on disagreement, and hidden known-answer tests whose seal cannot be told from a real check. The result is one view call for any contract. |
 | **Market fit** | **OWNER:** add what you learn from the interviews in `docs/INTERVIEWS.md`. Without them the market-fit claim is untested. |
 | **Code quality** | Small modules, contract tests with randomised exact-accounting invariants, hashes checked to match between Rust and TypeScript, and honest docs (`docs/TRUST.md`, `DECISIONS.md`). |
@@ -136,7 +136,7 @@ The checkers are simulated programs in every scenario except `people`. Times inc
 
 ```bash
 git clone https://github.com/HIVEPOD-SOLUTIONS/landed.git && cd landed
-./landed            # http://localhost:4000 (about four minutes the first time)
+./landed            # http://localhost:4000 (six to seven minutes the first time)
 ./landed smoke      # in another terminal: one checker lies; prints explorer links
 ```
 
