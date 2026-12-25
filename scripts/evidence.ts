@@ -1,4 +1,4 @@
-// npm run evidence [-- --only liar,refund] [-- --repeat liar:10]
+// npm run evidence [-- --only liar,refund] [-- --repeat liar:10] [-- --summaries-only]
 //
 // Starts the whole stack, runs the testnet scenarios against the real contract,
 // and writes docs/EVIDENCE.md + docs/evidence.json with contract IDs and
@@ -12,6 +12,8 @@
 // A partial run (--only) ADDS to the record: its scenarios replace the ones of the
 // same name and the rest stay, as long as the record is for the same contract and
 // the same code. Each scenario says when it ran.
+//
+// --summaries-only runs nothing: it rewrites the two short summaries from the record that is saved.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -51,6 +53,13 @@ async function attempt(d: Driver, n: Scenario): Promise<ScenarioResult> {
 }
 
 async function main() {
+  if (argv.includes("--summaries-only")) {
+    const s = loadState();
+    const saved = priorResults(s);
+    if (saved.length === 0) throw new Error("There is no saved record for this contract and this code. Run npm run evidence first.");
+    writeSummaries(s, saved);
+    return;
+  }
   const stack = await startStack({ demoMode: true, quiet: true, keepers: 2 });
   const s = loadState();
   const d = new Driver(s, stack.apiUrl);
@@ -195,9 +204,19 @@ function writeSummaries(s: ReturnType<typeof loadState>, results: ScenarioResult
     const shows = r.name === base ? SHOWS[base] ?? "" : `The \`${base}\` scenario again.`;
     return `| \`${r.name}\` | ${shows} | ${r.ok ? "passed" : "**FAILED**"} | ${r.seconds}s | ${tx ? `[\`${tx.hash.slice(0, 12)}…\`](${tx.url})` : ""} |`;
   };
+  // A scenario that passed only after an earlier run of it failed, or after its first attempt was stopped by an error, says so here too.
+  const named = (rs: ScenarioResult[]): string => rs.map((r) => `\`${r.name}\``).join(" and ");
+  const later = results.filter((r) => r.ok && r.notes.some((n) => n.startsWith("NOTE: an earlier run of this scenario")));
+  const second = results.filter((r) => r.ok && r.notes.some((n) => n.startsWith("NOTE: a first attempt was stopped by an error")));
+  const history = [
+    later.length ? `${named(later)} did not pass in an earlier run and passed in a later one, after a fix; what went wrong the first time is in the full record.` : "",
+    second.length ? `${named(second)} passed on a second attempt, after the first was stopped by a network error.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const body = (evidencePath: string): string =>
     [
-      `Recorded on ${day} by \`npm run evidence\`, on Stellar **testnet**: **${passed} of ${results.length} scenarios passed**${passed === results.length ? "" : " (the failures are listed below and in the full record)"}. The full record, with every transaction and the balances before and after, is in ${evidencePath}.`,
+      `Recorded on ${day} by \`npm run evidence\`, on Stellar **testnet**: **${passed} of ${results.length} scenarios passed**${passed === results.length ? "" : " (the failures are listed below and in the full record)"}.${history ? ` ${history}` : ""} The full record, with every transaction and the balances before and after, is in ${evidencePath}.`,
       "",
       `- Landed check contract: [\`${s.contractId}\`](${url}/contract/${s.contractId})`,
       `- Contract code (WASM hash): \`${s.wasmHash}\`, the SHA-256 of \`artifacts/landed.wasm\``,

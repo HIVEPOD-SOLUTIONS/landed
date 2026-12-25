@@ -284,8 +284,11 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
 
   /** Checks shared by every scenario that reaches an answer. */
   const checkResult = async (ended: Snapshot, truth: boolean, pot: bigint) => {
-    // The last checker stores its picture a moment after its answer lands; give it that moment.
-    const snap = await d.waitFor(ended.id, (x) => x.slots.filter((sl) => sl.state === "Revealed").every((sl) => sl.evidence_url), 40, "every picture to be stored").catch(() => ended);
+    // The last checker stores its picture a moment after its answer lands, and the API's index of who was paid
+    // can trail the chain by a few seconds; give both that moment. If they never show, check what is there NOW
+    // (not the snapshot taken when the check ended), so a failure names what is really missing.
+    const settled = (x: Snapshot) => x.slots.filter((sl) => sl.state === "Revealed").every((sl) => sl.evidence_url) && (pot === 0n || x.slots.filter((sl) => sl.state === "Revealed" && sl.answer === x.answer).every((sl) => BigInt(sl.paid) > 0n));
+    const snap = await d.waitFor(ended.id, settled, 40, "every picture to be stored and the winners' payments to be indexed").catch(() => d.snapshot(ended.id));
     final = snap;
     check(snap.status === "Final", `the check is final (status ${snap.status})`);
     check(snap.answer === (truth ? "yes" : "no"), `the answer on chain is ${truth ? "YES" : "NO"}, ${which === "people" ? "what both people answered" : "the made-up truth for this place"} (got ${snap.answer})`);
@@ -453,7 +456,13 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
         // Each "person" takes a photo, seals an answer bound to that photo, and keeps the salt.
         const sealed = new Map<string, { salt: Buffer; photo: Buffer }>();
         for (const p of [p1, p2]) {
-          const job = ((await d.http("GET", `/v1/checkers/${p.account}/jobs`)).jobs as { check_id: string; todo: string; code: string }[]).find((j) => j.check_id === id);
+          // A phone asks again every few seconds; the API's index can trail the chain by a moment, so ask the same way.
+          const jobOf = async () => ((await d.http("GET", `/v1/checkers/${p.account}/jobs`)).jobs as { check_id: string; todo: string; code: string }[]).find((j) => j.check_id === id);
+          let job = await jobOf().catch(() => undefined);
+          for (let i = 0; i < 20 && job?.todo !== "seal"; i++) {
+            await sleep(2000);
+            job = await jobOf().catch(() => undefined);
+          }
           check(job?.todo === "seal" && /^[A-HJ-NP-Z2-9]{6}$/.test(job.code), `${p.label} sees the job with its one-time code (${job?.code})`);
           const photo = Buffer.concat([TINY_PNG, Buffer.from(`\ncode ${job?.code}`)]);
           const salt = randomBytes(32);

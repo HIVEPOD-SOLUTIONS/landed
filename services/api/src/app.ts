@@ -84,6 +84,7 @@ import {
   BEHAVIOURS,
   LIMITS,
   SCENARIOS,
+  bytesHex,
   cleanText,
   deadlineLabel,
   derivedStatus,
@@ -950,8 +951,9 @@ export function createApi(deps: ApiDeps) {
       if (forProgram && over) {
         // A program polling every few seconds needs nothing from a finished check, except to store the picture
         // of an answer it opened (the event says which picture). The events are enough to know; no chain call.
-        const mine = eventsFor(id).find((e) => e.name === "revealed" && e.data.checker === checker);
-        if (!mine || typeof mine.data.evidence !== "string" || hasEvidence(mine.data.evidence)) continue;
+        const opened = eventsFor(id).find((e) => e.name === "revealed" && e.data.checker === checker);
+        const picture = opened ? bytesHex(opened.data.evidence) : null;
+        if (!picture || hasEvidence(picture)) continue;
       }
       // A finished check changes rarely (stakes released, an appeal), so it is read less often than a live one.
       const ck = await checkCached(id, over ? 20_000 : 1500).catch(() => null);

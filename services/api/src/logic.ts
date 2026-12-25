@@ -161,6 +161,19 @@ export function derivedStatus(events: IndexedEvent[]): Status | null {
   return status;
 }
 
+/**
+ * A bytes field of an indexed event, as lowercase hex, or null if it is not bytes. The index keeps
+ * what the chain library gave it, and for bytes that is a Uint8Array, which JSON turns into
+ * `{"0":150,"1":226,…}`; a hex string or a plain list of numbers is read too.
+ */
+export function bytesHex(v: unknown): string | null {
+  if (typeof v === "string") return /^[0-9a-f]+$/i.test(v) ? v.toLowerCase() : null;
+  const byIndex = Array.isArray(v) ? v : v && typeof v === "object" ? Object.keys(v).map((_, i) => (v as Record<string, unknown>)[String(i)]) : null;
+  if (!byIndex || byIndex.length === 0) return null;
+  if (!byIndex.every((b) => typeof b === "number" && Number.isInteger(b) && b >= 0 && b <= 255)) return null;
+  return Buffer.from(byIndex as number[]).toString("hex");
+}
+
 export interface Reliability {
   score: number;
   jobs: number;

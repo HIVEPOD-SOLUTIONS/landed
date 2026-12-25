@@ -2,7 +2,7 @@ import { Account, Asset, Keypair, Operation, TransactionBuilder, Contract, BASE_
 import { describe, expect, it } from "vitest";
 import type { CheckView, Rules, SlotView } from "@landed/shared";
 import { NETWORK_PASSPHRASE, ONE, StrKeyHelpers } from "./helpers.js";
-import { SCENARIOS, cleanText, deadlineLabel, derivedStatus, describeEvent, headline, planFor, reliability, sniffImage, transactionAllowed, type IndexedEvent } from "../src/logic.js";
+import { SCENARIOS, bytesHex, cleanText, deadlineLabel, derivedStatus, describeEvent, headline, planFor, reliability, sniffImage, transactionAllowed, type IndexedEvent } from "../src/logic.js";
 
 const CONTRACT = StrKeyHelpers.contract(0x11);
 const TOKEN = StrKeyHelpers.contract(0x22);
@@ -36,6 +36,22 @@ describe("status from events", () => {
   it("keeps the result after stakes are released or a test is opened", () => {
     expect(derivedStatus([ev("created"), ev("final"), ev("stakes_released")])).toBe("Final");
     expect(derivedStatus([ev("created"), ev("final"), ev("test_revealed")])).toBe("Final");
+  });
+});
+
+describe("a bytes field of an indexed event", () => {
+  it("reads the shape the index really stores: a Uint8Array that went through JSON", () => {
+    // A checker whose picture failed to upload is retried only if this gives the picture's hash back.
+    const stored = JSON.parse(JSON.stringify(new Uint8Array([150, 226, 253, 0, 7]))) as unknown;
+    expect(stored).toEqual({ "0": 150, "1": 226, "2": 253, "3": 0, "4": 7 });
+    expect(bytesHex(stored)).toBe("96e2fd0007");
+    const hash = Uint8Array.from({ length: 32 }, (_, i) => (i * 37 + 11) % 256);
+    expect(bytesHex(JSON.parse(JSON.stringify(hash)))).toBe(Buffer.from(hash).toString("hex"));
+  });
+  it("also reads hex and a plain list of numbers, and nothing else", () => {
+    expect(bytesHex("ABcd01")).toBe("abcd01");
+    expect(bytesHex([1, 2, 255])).toBe("0102ff");
+    for (const bad of [null, undefined, 12, "", "xyz", {}, [], { "0": 256 }, { "0": 1.5 }, { "0": -1 }, { "1": 5 }, { "0": "5" }]) expect(bytesHex(bad)).toBeNull();
   });
 });
 
