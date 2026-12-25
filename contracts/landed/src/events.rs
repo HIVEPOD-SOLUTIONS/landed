@@ -8,10 +8,18 @@ pub struct Created {
     #[topic]
     pub check_id: BytesN<32>,
     pub requester: Address,
+    /// Who is repaid and may appeal. The requester unless another was named.
+    pub beneficiary: Address,
     pub zone: u32,
     pub fee: i128,
     pub stake: i128,
     pub deadline: u64,
+    /// Nobody is picked yet: tickets decide who may claim a seat.
+    pub private_draw: bool,
+    /// Sealed answers wanted: 2, or 3 for an appeal panel.
+    pub panel: u32,
+    /// Set when this check is the panel of an appeal.
+    pub appeal_of: Option<BytesN<32>>,
 }
 
 /// A checker was picked. `sealed_round` is false for an extra answer given in the open.
@@ -47,6 +55,10 @@ pub struct Revealed {
     pub yes: bool,
     pub evidence: BytesN<32>,
     pub sealed_round: bool,
+    /// The reading sealed with the answer. `accuracy_m == 0` means none was given.
+    pub lat_e6: i32,
+    pub lon_e6: i32,
+    pub accuracy_m: u32,
 }
 
 /// A checker did not answer in time. `hid_answer` is true when it sealed and never revealed.
@@ -61,7 +73,7 @@ pub struct NoShow {
     pub off_duty: bool,
 }
 
-/// `reason`: 0 = its answer lost, 1 = a hidden test proved it wrong.
+/// `reason`: 0 = its answer lost, 1 = a hidden test proved it wrong, 2 = an appeal panel overturned it.
 #[contractevent]
 pub struct Slashed {
     #[topic]
@@ -94,7 +106,8 @@ pub struct Final {
 pub struct Refunded {
     #[topic]
     pub check_id: BytesN<32>,
-    pub requester: Address,
+    /// Who was repaid: the check's beneficiary (the requester unless another was named).
+    pub to: Address,
     pub amount: i128,
     pub penalties_included: i128,
 }
@@ -180,4 +193,82 @@ pub struct UpgradeCancelled {
 #[contractevent]
 pub struct Upgraded {
     pub wasm_hash: BytesN<32>,
+}
+
+/// A seat in a private draw was taken. Only now does anyone learn who was picked.
+#[contractevent]
+pub struct Claimed {
+    #[topic]
+    pub check_id: BytesN<32>,
+    pub checker: Address,
+    /// The first 8 bytes of the checker's ticket. It was at or below the threshold for `round`.
+    pub ticket: u64,
+    pub round: u32,
+    pub epoch: u32,
+    pub sealed_round: bool,
+}
+
+/// A private draw opened its seats: for the sealed round (`deciding` false), or for the extra
+/// answer given in the open. `epoch` counts the phases, and each has its own tickets.
+#[contractevent]
+pub struct ClaimsOpen {
+    #[topic]
+    pub check_id: BytesN<32>,
+    pub deciding: bool,
+    pub epoch: u32,
+    pub deadline: u64,
+}
+
+/// Too few claimed: the threshold was widened and the window restarted.
+#[contractevent]
+pub struct DrawWidened {
+    #[topic]
+    pub check_id: BytesN<32>,
+    pub round: u32,
+    pub deadline: u64,
+}
+
+#[contractevent]
+pub struct AttesterSet {
+    pub attester: BytesN<32>,
+}
+
+/// An account now holds an identity until `expires_at`.
+#[contractevent]
+pub struct IdentityBound {
+    #[topic]
+    pub checker: Address,
+    pub identity: BytesN<32>,
+    pub expires_at: u64,
+}
+
+/// The ID desk withdrew an identity. The account that held it (if any) is suspended and off duty.
+#[contractevent]
+pub struct IdentityRevoked {
+    #[topic]
+    pub identity: BytesN<32>,
+    pub checker: Option<Address>,
+}
+
+#[contractevent]
+pub struct AppealOpened {
+    #[topic]
+    pub check_id: BytesN<32>,
+    pub appeal_id: BytesN<32>,
+    pub appellant: Address,
+    pub bond: i128,
+}
+
+/// The panel is done. `state` is 1 upheld, 2 overturned, 3 unresolved. `answer` is the answer now on
+/// the appealed check. `to_panel` is what the checkers on the wrong side lost for the panel;
+/// `repaid` is what went back to anyone who had been penalised for being right.
+#[contractevent]
+pub struct AppealSettled {
+    #[topic]
+    pub check_id: BytesN<32>,
+    pub appeal_id: BytesN<32>,
+    pub state: u32,
+    pub answer: u32,
+    pub to_panel: i128,
+    pub repaid: i128,
 }

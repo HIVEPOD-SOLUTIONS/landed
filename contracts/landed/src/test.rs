@@ -1,8 +1,8 @@
 extern crate std;
 
 use crate::{
-    Check, Checker, Error, LandedContract, LandedContractClient, Rules, Slot, SlotState, Status, Totals, ANSWER_NO,
-    ANSWER_NONE, ANSWER_YES, ZONE_CAP,
+    AppealState, Check, CheckOptions, Checker, Error, Geo, IdentityProof, LandedContract, LandedContractClient,
+    Rules, Slot, SlotState, Status, Totals, ANSWER_NO, ANSWER_NONE, ANSWER_YES, APPEAL_PANEL, CLAIM_ROUNDS, ZONE_CAP,
 };
 use soroban_sdk::{
     testutils::{Address as _, Ledger},
@@ -118,6 +118,7 @@ fn demo_rules() -> Rules {
         hold_period: 45,
         max_checkers: 5,
         max_failed_tests: 3,
+        appeal_bond_multiple: 3,
     }
 }
 
@@ -132,6 +133,8 @@ struct F {
     checkers: RefCell<Vec<Address>>,
     next: Cell<u32>,
     minted: Cell<i128>,
+    /// Private draw: each checker's chain, as the links it will reveal in order, and how many it has used.
+    chains: RefCell<BTreeMap<u8, (Vec<BytesN<32>>, usize)>>,
 }
 
 impl F {
@@ -177,6 +180,7 @@ impl F {
             checkers: RefCell::new(Vec::new()),
             next: Cell::new(1),
             minted: Cell::new(0),
+            chains: RefCell::new(BTreeMap::new()),
         };
         for _ in 0..n {
             f.add_checker(ZONE, DEPOSIT);
@@ -192,7 +196,7 @@ impl F {
     fn add_checker(&self, zone: u32, deposit: i128) -> Address {
         let a = Address::generate(&self.env);
         self.mint(&a, 1_000 * U);
-        self.c().register_checker(&a, &zone);
+        self.c().register_checker(&a, &zone, &None, &None);
         if deposit > 0 {
             self.c().deposit(&a, &deposit);
         }
@@ -229,6 +233,11 @@ impl F {
         BytesN::from_array(&self.env, &[fill; 32])
     }
 
+    /// An ordinary check: public draw, no location asked for, repaid to the requester.
+    fn plain(&self) -> CheckOptions {
+        CheckOptions { private_draw: false, geo: Geo { lat_e6: 0, lon_e6: 0, radius_m: 0 }, beneficiary: None }
+    }
+
     /// A fresh 32-byte id.
     fn id(&self) -> BytesN<32> {
         let n = self.next.get();
@@ -242,7 +251,7 @@ impl F {
     /// Ask a real question (random-looking seal) with the default fee.
     fn ask(&self) -> BytesN<32> {
         let id = self.id();
-        self.c().create_check(&self.requester, &id, &ZONE, &self.b32(0x51), &self.b32(0x5E), &FEE);
+        self.c().create_check(&self.requester, &id, &ZONE, &self.b32(0x51), &self.b32(0x5E), &FEE, &self.plain());
         id
     }
 
@@ -251,7 +260,7 @@ impl F {
         let id = self.id();
         let salt = self.b32(0x7A);
         let seal = self.c().test_seal_hash(&id, &truth, &salt);
-        self.c().create_check(&self.requester, &id, &ZONE, &self.b32(0x51), &seal, &FEE);
+        self.c().create_check(&self.requester, &id, &ZONE, &self.b32(0x51), &seal, &FEE, &self.plain());
         (id, salt)
     }
 
@@ -304,12 +313,12 @@ impl F {
     }
 
     fn seal(&self, id: &BytesN<32>, who: &Address, yes: bool) {
-        let commitment = self.c().seal_hash(id, who, &yes, &self.salt(who), &self.photo(who));
+        let commitment = self.c().seal_hash(id, who, &yes, &self.salt(who), &self.photo(who), &0, &0, &0);
         self.c().seal_answer(id, who, &commitment);
     }
 
     fn reveal(&self, id: &BytesN<32>, who: &Address, yes: bool) {
-        self.c().reveal_answer(id, who, &yes, &self.salt(who), &self.photo(who));
+        self.c().reveal_answer(id, who, &yes, &self.salt(who), &self.photo(who), &0, &0, &0);
     }
 
     /// Both seal, both reveal.
@@ -373,7 +382,9 @@ impl F {
             match ck.status {
                 Status::Final => {
                     assert!(ck.answer == ANSWER_YES || ck.answer == ANSWER_NO);
-                    assert_eq!(matching, 2, "a final answer needs exactly two matching checkers");
+                    // An answer a panel replaced is backed by the panel's check, not by its own slots.
+                    let replaced = matches!(self.c().get_appeal(id), Some(a) if a.state == AppealState::Overturned);
+                    assert!(replaced || matching >= 2, "a final answer needs at least two matching checkers");
                     if ck.stakes_released {
                         assert!(ck.slots.iter().all(|s| !s.stake_held));
                     }
@@ -538,10 +549,10 @@ fn when_answers_differ_a_third_checker_decides_and_the_wrong_one_pays() {
     // Nobody is paid or slashed until two answers match.
     assert_eq!((f.checker(&a).deposit, f.checker(&b).deposit), (DEPOSIT, DEPOSIT));
     // The sealed pair cannot answer again, and nobody else can decide.
-    assert_err!(f.c().try_decide(&id, &a, &true, &f.photo(&a)), Error::AlreadyAnswered);
+    assert_err!(f.c().try_decide(&id, &a, &true, &f.photo(&a), &0, &0, &0), Error::AlreadyAnswered);
 
     let (wa, wb, w3) = (f.bal(&a), f.bal(&b), f.bal(&third));
-    f.c().decide(&id, &third, &true, &f.photo(&third));
+    f.c().decide(&id, &third, &true, &f.photo(&third), &0, &0, &0);
 
     let ck = f.check(&id);
     assert_eq!((ck.status, ck.answer), (Status::Final, ANSWER_YES));
@@ -564,7 +575,7 @@ fn the_third_checker_can_side_with_either_answer() {
     let id = f.ask();
     let (a, b) = f.answer_both(&id, true, false);
     let third = f.extra(&id);
-    f.c().decide(&id, &third, &false, &f.photo(&third));
+    f.c().decide(&id, &third, &false, &f.photo(&third), &0, &0, &0);
     assert_eq!(f.check(&id).answer, ANSWER_NO);
     assert_eq!((f.checker(&a).wrong, f.checker(&b).right, f.checker(&third).right), (1, 1, 1));
     assert_eq!(f.checker(&a).deposit, DEPOSIT - WRONG);
@@ -651,7 +662,7 @@ fn sealing_and_then_hiding_costs_the_same_as_being_wrong() {
     // One answer is public, so the next opinion is given in the open.
     let extra = f.extra(&id);
     let (wa, we) = (f.bal(&a), f.bal(&extra));
-    f.c().decide(&id, &extra, &true, &f.photo(&extra));
+    f.c().decide(&id, &extra, &true, &f.photo(&extra), &0, &0, &0);
     assert_eq!(f.check(&id).status, Status::Final);
     let each = (FEE - CUT + WRONG) / 2;
     assert_eq!((f.bal(&a) - wa, f.bal(&extra) - we), (each, each));
@@ -692,14 +703,14 @@ fn one_public_answer_and_a_disagreeing_extra_need_another_opinion() {
     f.adv(46);
     f.c().advance(&id); // B hid its answer
     let e1 = f.extra(&id);
-    f.c().decide(&id, &e1, &false, &f.photo(&e1));
+    f.c().decide(&id, &e1, &false, &f.photo(&e1), &0, &0, &0);
     // One yes, one no: still undecided.
     let ck = f.check(&id);
     assert_eq!((ck.status, ck.slots.len()), (Status::Deciding, 4));
     let e2 = f.extra(&id);
     assert!(e2 != e1);
     let (w1, w2) = (f.bal(&e1), f.bal(&e2));
-    f.c().decide(&id, &e2, &false, &f.photo(&e2));
+    f.c().decide(&id, &e2, &false, &f.photo(&e2), &0, &0, &0);
 
     let ck = f.check(&id);
     assert_eq!((ck.status, ck.answer), (Status::Final, ANSWER_NO));
@@ -725,7 +736,7 @@ fn an_extra_checker_who_stays_away_is_penalised_and_replaced() {
     let e2 = f.extra(&id);
     assert!(e2 != e1);
     let (wa, w2) = (f.bal(&a), f.bal(&e2));
-    f.c().decide(&id, &e2, &true, &f.photo(&e2));
+    f.c().decide(&id, &e2, &true, &f.photo(&e2), &0, &0, &0);
     let each = (FEE - CUT + NO_SHOW + WRONG) / 2;
     assert_eq!((f.bal(&a) - wa, f.bal(&e2) - w2), (each, each));
     f.check_invariants(&[id]);
@@ -810,7 +821,7 @@ fn a_check_needs_two_eligible_checkers_or_nothing_is_locked() {
     let only = f.checkers.borrow()[0].clone();
     let before = f.bal(&f.requester);
     assert_err!(
-        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE),
+        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE, &f.plain()),
         Error::NotEnoughCheckers
     );
     assert_eq!(f.bal(&f.requester), before);
@@ -818,7 +829,7 @@ fn a_check_needs_two_eligible_checkers_or_nothing_is_locked() {
     assert_eq!(f.totals().active_fees, 0);
     // An empty zone is the same.
     assert_err!(
-        f.c().try_create_check(&f.requester, &f.id(), &77, &f.b32(1), &f.b32(2), &FEE),
+        f.c().try_create_check(&f.requester, &f.id(), &77, &f.b32(1), &f.b32(2), &FEE, &f.plain()),
         Error::NotEnoughCheckers
     );
 }
@@ -907,15 +918,15 @@ fn every_step_works_at_its_deadline_and_fails_one_second_later() {
     assert_err!(f.c().try_advance(&id), Error::TooEarly);
     f.reveal(&id, &a, true);
     f.set_time(deadline + 1);
-    assert_err!(f.c().try_reveal_answer(&id, &n, &false, &f.salt(&n), &f.photo(&n)), Error::TooLate);
+    assert_err!(f.c().try_reveal_answer(&id, &n, &false, &f.salt(&n), &f.photo(&n), &0, &0, &0), Error::TooLate);
     f.c().advance(&id);
 
     let extra = f.extra(&id);
     let deadline = f.check(&id).deadline;
     f.set_time(deadline + 1);
-    assert_err!(f.c().try_decide(&id, &extra, &true, &f.photo(&extra)), Error::TooLate);
+    assert_err!(f.c().try_decide(&id, &extra, &true, &f.photo(&extra), &0, &0, &0), Error::TooLate);
     f.set_time(deadline);
-    f.c().decide(&id, &extra, &true, &f.photo(&extra));
+    f.c().decide(&id, &extra, &true, &f.photo(&extra), &0, &0, &0);
     assert_eq!(f.check(&id).status, Status::Final);
     assert_err!(f.c().try_advance(&id), Error::WrongStatus);
     f.check_invariants(&[id]);
@@ -928,18 +939,18 @@ fn a_reveal_must_match_the_seal_exactly() {
     let (a, b) = f.pair(&id);
     // Reveals are closed until both are sealed.
     f.seal(&id, &a, true);
-    assert_err!(f.c().try_reveal_answer(&id, &a, &true, &f.salt(&a), &f.photo(&a)), Error::WrongStatus);
+    assert_err!(f.c().try_reveal_answer(&id, &a, &true, &f.salt(&a), &f.photo(&a), &0, &0, &0), Error::WrongStatus);
     assert_err!(f.c().try_seal_answer(&id, &a, &f.b32(1)), Error::AlreadyAnswered);
     f.seal(&id, &b, false);
 
-    assert_err!(f.c().try_reveal_answer(&id, &a, &false, &f.salt(&a), &f.photo(&a)), Error::BadReveal); // other answer
-    assert_err!(f.c().try_reveal_answer(&id, &a, &true, &f.b32(0), &f.photo(&a)), Error::BadReveal); // other salt
-    assert_err!(f.c().try_reveal_answer(&id, &a, &true, &f.salt(&a), &f.b32(0)), Error::BadReveal); // other photo
+    assert_err!(f.c().try_reveal_answer(&id, &a, &false, &f.salt(&a), &f.photo(&a), &0, &0, &0), Error::BadReveal); // other answer
+    assert_err!(f.c().try_reveal_answer(&id, &a, &true, &f.b32(0), &f.photo(&a), &0, &0, &0), Error::BadReveal); // other salt
+    assert_err!(f.c().try_reveal_answer(&id, &a, &true, &f.salt(&a), &f.b32(0), &0, &0, &0), Error::BadReveal); // other photo
     f.reveal(&id, &a, true);
-    assert_err!(f.c().try_reveal_answer(&id, &a, &true, &f.salt(&a), &f.photo(&a)), Error::AlreadyAnswered);
+    assert_err!(f.c().try_reveal_answer(&id, &a, &true, &f.salt(&a), &f.photo(&a), &0, &0, &0), Error::AlreadyAnswered);
     // A stranger has no slot.
     let stranger = Address::generate(&f.env);
-    assert_err!(f.c().try_reveal_answer(&id, &stranger, &true, &f.salt(&a), &f.photo(&a)), Error::NotAssigned);
+    assert_err!(f.c().try_reveal_answer(&id, &stranger, &true, &f.salt(&a), &f.photo(&a), &0, &0, &0), Error::NotAssigned);
     assert_err!(f.c().try_seal_answer(&id, &stranger, &f.b32(1)), Error::WrongStatus);
 }
 
@@ -954,7 +965,7 @@ fn copying_another_checkers_seal_cannot_be_revealed() {
     f.c().seal_answer(&id, &b, &stolen);
     f.reveal(&id, &a, true);
     // Even knowing A's now-public salt and photo hash, B cannot open it: the seal names A.
-    assert_err!(f.c().try_reveal_answer(&id, &b, &true, &f.salt(&a), &f.photo(&a)), Error::BadReveal);
+    assert_err!(f.c().try_reveal_answer(&id, &b, &true, &f.salt(&a), &f.photo(&a), &0, &0, &0), Error::BadReveal);
     f.adv(46);
     f.c().advance(&id);
     assert_eq!(f.checker(&b).deposit, DEPOSIT - WRONG);
@@ -967,12 +978,12 @@ fn only_a_picked_checker_can_answer() {
     let (a, b) = f.pair(&id);
     let outsider = f.checkers.borrow().iter().find(|c| **c != a && **c != b).unwrap().clone();
     assert_err!(f.c().try_seal_answer(&id, &outsider, &f.b32(1)), Error::NotAssigned);
-    assert_err!(f.c().try_decide(&id, &a, &true, &f.b32(1)), Error::WrongStatus);
+    assert_err!(f.c().try_decide(&id, &a, &true, &f.b32(1), &0, &0, &0), Error::WrongStatus);
     assert_err!(f.c().try_seal_answer(&f.b32(0xEE), &a, &f.b32(1)), Error::CheckNotFound);
     f.answer_both(&id, true, false);
     let extra = f.extra(&id);
     let other = f.checkers.borrow().iter().find(|c| **c != a && **c != b && **c != extra).unwrap().clone();
-    assert_err!(f.c().try_decide(&id, &other, &true, &f.b32(1)), Error::NotAssigned);
+    assert_err!(f.c().try_decide(&id, &other, &true, &f.b32(1), &0, &0, &0), Error::NotAssigned);
 }
 
 #[test]
@@ -980,11 +991,11 @@ fn signatures_are_required_where_they_matter() {
     let f = F::new();
     let id = f.ask();
     let (a, b) = f.pair(&id);
-    let seal_a = f.c().seal_hash(&id, &a, &true, &f.salt(&a), &f.photo(&a));
-    let seal_b = f.c().seal_hash(&id, &b, &true, &f.salt(&b), &f.photo(&b));
+    let seal_a = f.c().seal_hash(&id, &a, &true, &f.salt(&a), &f.photo(&a), &0, &0, &0);
+    let seal_b = f.c().seal_hash(&id, &b, &true, &f.salt(&b), &f.photo(&b), &0, &0, &0);
 
     f.env.set_auths(&[]); // nothing is signed from here on
-    assert_fails!(f.c().try_create_check(&f.requester, &f.b32(0x33), &ZONE, &f.b32(1), &f.b32(2), &FEE));
+    assert_fails!(f.c().try_create_check(&f.requester, &f.b32(0x33), &ZONE, &f.b32(1), &f.b32(2), &FEE, &f.plain()));
     assert_fails!(f.c().try_seal_answer(&id, &a, &seal_a));
     assert_fails!(f.c().try_deposit(&a, &U));
     assert_fails!(f.c().try_withdraw(&a, &U));
@@ -1000,8 +1011,8 @@ fn signatures_are_required_where_they_matter() {
     f.c().seal_answer(&id, &b, &seal_b);
     f.env.set_auths(&[]);
     // A reveal needs no signature: knowing the salt is the proof. Time-based calls need none either.
-    f.c().reveal_answer(&id, &a, &true, &f.salt(&a), &f.photo(&a));
-    f.c().reveal_answer(&id, &b, &true, &f.salt(&b), &f.photo(&b));
+    f.c().reveal_answer(&id, &a, &true, &f.salt(&a), &f.photo(&a), &0, &0, &0);
+    f.c().reveal_answer(&id, &b, &true, &f.salt(&b), &f.photo(&b), &0, &0, &0);
     assert_eq!(f.check(&id).status, Status::Final);
     f.adv(45);
     f.c().release_stakes(&id);
@@ -1025,7 +1036,7 @@ fn signatures_are_required_where_they_matter() {
 fn the_draw_skips_the_requester_and_anyone_off_duty_suspended_or_short_of_deposit() {
     let f = F::with(0);
     // The requester is also a checker in this zone.
-    f.c().register_checker(&f.requester, &ZONE);
+    f.c().register_checker(&f.requester, &ZONE, &None, &None);
     f.c().deposit(&f.requester, &DEPOSIT);
     f.checkers.borrow_mut().push(f.requester.clone());
     let off_duty = f.add_checker(ZONE, DEPOSIT);
@@ -1035,7 +1046,7 @@ fn the_draw_skips_the_requester_and_anyone_off_duty_suspended_or_short_of_deposi
     let good1 = f.add_checker(ZONE, DEPOSIT);
     // With one eligible checker there is no check.
     assert_err!(
-        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE),
+        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE, &f.plain()),
         Error::NotEnoughCheckers
     );
     let good2 = f.add_checker(ZONE, DEPOSIT);
@@ -1076,13 +1087,13 @@ fn a_checker_whose_free_deposit_is_used_up_is_not_picked() {
     assert_eq!((f.checker(&a).reserved, f.checker(&b).reserved), (STAKE, STAKE));
     // Both are fully reserved, so a second check finds nobody.
     assert_err!(
-        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE),
+        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE, &f.plain()),
         Error::NotEnoughCheckers
     );
     // Still reserved during the hold period after the answer.
     f.answer_both(&id, true, true);
     assert_err!(
-        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE),
+        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE, &f.plain()),
         Error::NotEnoughCheckers
     );
     f.adv(45);
@@ -1161,7 +1172,7 @@ fn a_hidden_test_repays_the_honest_checker_who_lost_to_a_wrong_majority() {
     f.reveal(&id, &a, false);
     f.reveal(&id, &b, true);
     let third = f.extra(&id);
-    f.c().decide(&id, &third, &true, &f.photo(&third)); // the third sides with B
+    f.c().decide(&id, &third, &true, &f.photo(&third), &0, &0, &0); // the third sides with B
 
     // The wrong answer won, and the honest checker was slashed.
     assert_eq!(f.check(&id).answer, ANSWER_YES);
@@ -1189,7 +1200,7 @@ fn a_hidden_test_that_everyone_passes_costs_nobody_anything() {
     let (id, salt) = f.ask_test(true);
     let (a, b) = f.answer_both(&id, true, false);
     let third = f.extra(&id);
-    f.c().decide(&id, &third, &true, &f.photo(&third));
+    f.c().decide(&id, &third, &true, &f.photo(&third), &0, &0, &0);
     let deposits = [f.checker(&a).deposit, f.checker(&b).deposit, f.checker(&third).deposit];
     f.c().reveal_test(&id, &true, &salt);
     assert_eq!(deposits, [f.checker(&a).deposit, f.checker(&b).deposit, f.checker(&third).deposit]);
@@ -1248,7 +1259,7 @@ fn three_failed_tests_suspend_a_checker_until_the_owner_reinstates_it() {
     assert_err!(f.c().try_set_available(&a, &true), Error::Suspended);
     // Suspended checkers are not picked.
     assert_err!(
-        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE),
+        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE, &f.plain()),
         Error::NotEnoughCheckers
     );
     // But they can still take their free deposit out.
@@ -1266,7 +1277,7 @@ fn three_failed_tests_suspend_a_checker_until_the_owner_reinstates_it() {
     assert_eq!(f.c().get_reliability(&a).0, 36);
     // Back on duty is the checker's own step.
     assert_err!(
-        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE),
+        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE, &f.plain()),
         Error::NotEnoughCheckers
     );
     f.c().set_available(&a, &true);
@@ -1289,11 +1300,11 @@ fn checkers_register_deposit_and_withdraw() {
     let a = Address::generate(&f.env);
     f.mint(&a, 50 * U);
     assert_err!(f.c().try_deposit(&a, &U), Error::CheckerNotFound);
-    assert_err!(f.c().try_register_checker(&a, &0), Error::InvalidZone);
-    f.c().register_checker(&a, &7);
+    assert_err!(f.c().try_register_checker(&a, &0, &None, &None), Error::InvalidZone);
+    f.c().register_checker(&a, &7, &None, &None);
     f.checkers.borrow_mut().push(a.clone());
-    assert_err!(f.c().try_register_checker(&a, &7), Error::CheckerExists);
-    assert_err!(f.c().try_register_checker(&a, &8), Error::CheckerExists);
+    assert_err!(f.c().try_register_checker(&a, &7, &None, &None), Error::CheckerExists);
+    assert_err!(f.c().try_register_checker(&a, &8, &None, &None), Error::CheckerExists);
     let p = f.checker(&a);
     assert!(p.available && !p.suspended && p.zone == 7 && p.deposit == 0);
     assert_eq!(f.c().get_zone(&7).len(), 1);
@@ -1317,7 +1328,7 @@ fn a_zone_has_a_limited_number_of_seats_and_only_checkers_on_duty_take_one() {
     }
     let all: Vec<Address> = f.checkers.borrow().clone();
     let late = Address::generate(&f.env);
-    assert_err!(f.c().try_register_checker(&late, &3), Error::ZoneFull);
+    assert_err!(f.c().try_register_checker(&late, &3, &None, &None), Error::ZoneFull);
     // Another zone is unaffected.
     f.add_checker(4, 0);
     assert_eq!(f.c().get_zone(&3).len(), ZONE_CAP);
@@ -1325,7 +1336,7 @@ fn a_zone_has_a_limited_number_of_seats_and_only_checkers_on_duty_take_one() {
     // A seat frees when someone goes off duty, and a newcomer can take it.
     f.c().set_available(&all[0], &false);
     assert_eq!(f.c().get_zone(&3).len(), ZONE_CAP - 1);
-    f.c().register_checker(&late, &3);
+    f.c().register_checker(&late, &3, &None, &None);
     f.checkers.borrow_mut().push(late.clone());
     // The one who left cannot come back until a seat is free again.
     assert_err!(f.c().try_set_available(&all[0], &true), Error::ZoneFull);
@@ -1348,7 +1359,7 @@ fn a_no_show_frees_its_seat_for_someone_else() {
         f.add_checker(ZONE, DEPOSIT);
     }
     let late = Address::generate(&f.env);
-    assert_err!(f.c().try_register_checker(&late, &ZONE), Error::ZoneFull);
+    assert_err!(f.c().try_register_checker(&late, &ZONE, &None, &None), Error::ZoneFull);
     let id = f.ask();
     let (a, b) = f.pair(&id);
     f.seal(&id, &a, true);
@@ -1357,7 +1368,7 @@ fn a_no_show_frees_its_seat_for_someone_else() {
     assert!(!f.checker(&b).available);
     // One left the list and nobody new joined it: the replacement was already on duty.
     assert_eq!(f.c().get_zone(&ZONE).len(), ZONE_CAP - 1);
-    f.c().register_checker(&late, &ZONE);
+    f.c().register_checker(&late, &ZONE, &None, &None);
     f.checkers.borrow_mut().push(late);
     assert_err!(f.c().try_set_available(&b, &true), Error::ZoneFull);
     f.check_invariants(&[id]);
@@ -1401,27 +1412,27 @@ fn reliability_starts_at_fifty_and_follows_the_record() {
 #[test]
 fn the_fee_must_be_inside_the_rules_and_the_id_unused() {
     let f = F::new();
-    let mk = |fee: i128| f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &fee);
+    let mk = |fee: i128| f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &fee, &f.plain());
     assert_err!(mk(U - 1), Error::FeeOutOfRange);
     assert_err!(mk(100 * U + 1), Error::FeeOutOfRange);
     assert_err!(mk(0), Error::FeeOutOfRange);
     assert_err!(mk(-U), Error::FeeOutOfRange);
     assert!(mk(U).is_ok());
     let id = f.ask();
-    assert_err!(f.c().try_create_check(&f.requester, &id, &ZONE, &f.b32(1), &f.b32(2), &FEE), Error::CheckExists);
+    assert_err!(f.c().try_create_check(&f.requester, &id, &ZONE, &f.b32(1), &f.b32(2), &FEE, &f.plain()), Error::CheckExists);
 }
 
 #[test]
 fn the_stake_follows_the_fee() {
     let f = F::new();
     let id = f.id();
-    f.c().create_check(&f.requester, &id, &ZONE, &f.b32(1), &f.b32(2), &(7 * U));
+    f.c().create_check(&f.requester, &id, &ZONE, &f.b32(1), &f.b32(2), &(7 * U), &f.plain());
     assert_eq!(f.check(&id).stake, 35 * U);
     let (a, b) = f.pair(&id);
     assert_eq!((f.checker(&a).reserved, f.checker(&b).reserved), (35 * U, 35 * U));
     // A fee whose stake is more than anyone's free deposit finds nobody.
     assert_err!(
-        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &(21 * U)),
+        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &(21 * U), &f.plain()),
         Error::NotEnoughCheckers
     );
 }
@@ -1529,8 +1540,8 @@ fn pause_stops_new_business_but_never_a_check_in_flight() {
     let (a, b) = f.pair(&id);
     f.c().pause(&f.owner);
     assert!(f.c().paused());
-    assert_err!(f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE), Error::Paused);
-    assert_err!(f.c().try_register_checker(&Address::generate(&f.env), &ZONE), Error::Paused);
+    assert_err!(f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE, &f.plain()), Error::Paused);
+    assert_err!(f.c().try_register_checker(&Address::generate(&f.env), &ZONE, &None, &None), Error::Paused);
     assert_err!(f.c().try_deposit(&a, &U), Error::Paused);
 
     // Everything that finishes a check, or lets people take their money out, still works.
@@ -1543,7 +1554,7 @@ fn pause_stops_new_business_but_never_a_check_in_flight() {
     f.reveal(&id, &a, true);
     f.reveal(&id, &n, false);
     let third = f.extra(&id);
-    f.c().decide(&id, &third, &true, &f.photo(&third));
+    f.c().decide(&id, &third, &true, &f.photo(&third), &0, &0, &0);
     assert_eq!(f.check(&id).status, Status::Final);
     f.adv(45);
     f.c().release_stakes(&id);
@@ -1616,7 +1627,7 @@ fn the_examiner_can_be_replaced_by_the_owner() {
 fn an_upgrade_is_announced_first_and_waits_out_the_delay() {
     let f = F::new();
     let c = f.c();
-    assert_eq!((c.version(), c.get_upgrade_delay(), c.get_pending_upgrade()), (1, 60, None));
+    assert_eq!((c.version(), c.get_upgrade_delay(), c.get_pending_upgrade()), (3, 60, None));
     assert_err!(c.try_execute_upgrade(), Error::NoUpgradePending);
     assert_err!(c.try_cancel_upgrade(), Error::NoUpgradePending);
 
@@ -1656,19 +1667,39 @@ fn golden_hashes_match_the_typescript_client() {
     let account = Address::from_str(&f.env, "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF");
     let contract = Address::from_str(&f.env, "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM");
     let got = [
-        hex(&f.c().seal_hash(&id, &account, &true, &salt, &photo)),
-        hex(&f.c().seal_hash(&id, &account, &false, &salt, &photo)),
-        hex(&f.c().seal_hash(&id, &contract, &true, &salt, &photo)),
+        hex(&f.c().seal_hash(&id, &account, &true, &salt, &photo, &0, &0, &0)),
+        hex(&f.c().seal_hash(&id, &account, &false, &salt, &photo, &0, &0, &0)),
+        hex(&f.c().seal_hash(&id, &contract, &true, &salt, &photo, &0, &0, &0)),
         hex(&f.c().test_seal_hash(&id, &true, &salt)),
         hex(&f.c().test_seal_hash(&id, &false, &salt)),
     ];
     assert_eq!(got, GOLDEN);
+
+    // The same for what version 2 added: a seal that carries a location reading, the draw chain's
+    // hash, and a ticket. The TypeScript client computes the same values.
+    let secret = f.b32(0x44);
+    let seed = f.b32(0x55);
+    let link = f.b32(0x66);
+    let got2 = [
+        hex(&f.c().seal_hash(&id, &account, &true, &salt, &photo, &6_450_123, &3_390_456, &25)),
+        hex(&f.c().seal_hash(&id, &account, &true, &salt, &photo, &-33_868_820, &151_209_290, &7)),
+        hex(&f.c().chain_hash(&secret)),
+        std::format!("{}", crate::ticket_of(&f.env, &id, &seed, 3, &link)),
+    ];
+    assert_eq!(got2, GOLDEN_V2);
 }
 
+const GOLDEN_V2: [&str; 4] = [
+    "7d6b7c9c8426049dfbf3b5a6a0997190bf35764912a4fd9d89b54f0b187a27f7",
+    "d4ce3d0c6a72c92b3589a8cbde1a27eb0040036a368fb0edc6a32c71d9f887de",
+    "b57c8da1dbfffe379b1aec515c3c4c809ab7f37b1d033a8baf7a7976dba44159",
+    "2252420769010936303",
+];
+
 const GOLDEN: [&str; 5] = [
-    "8d754bbae00a1d84fe540cb665f6c2a5bf2f98bc03e52460162d7fca239df89e",
-    "3dbd691a38f6266806f6a017bd8ddf7839cfad802bdfa9cad085d75132097576",
-    "0cc4b53736e672695bbfd9fc1d214abc70edc06fa358b97a995f5bc39c4b819c",
+    "cbe2fbc6e96f1aa9d9636396485db382bf45a397380fd7011e9918e0885f94d2",
+    "33402e6d20763df20b5b3f9d9f269a4b6191de8f898f47ca340d0dc4715afa6b",
+    "45cca45df87e039d6d7319bc6b12b98c2447b4e2357dbf8b4d5f2742f94ff501",
     "e5b2d00cadd74b1657a33c1813c708c0e8086ed7e2ed60a8c35046acfe7b1980",
     "dfa028394935c38fc26cb1ca1a0be73c81ad1496b4d84b6057b33cd2165809c6",
 ];
@@ -1731,7 +1762,7 @@ fn random_run(seed: u64, steps: usize, checkers: usize, rules: Rules) {
                 let truth = rng.chance(50);
                 let salt = f.b32(rng.below(250) as u8);
                 let seal = if is_test { f.c().test_seal_hash(&id, &truth, &salt) } else { f.b32(rng.below(250) as u8) };
-                if f.c().try_create_check(&f.requester, &id, &ZONE, &f.b32(3), &seal, &fee).is_ok() {
+                if f.c().try_create_check(&f.requester, &id, &ZONE, &f.b32(3), &seal, &fee, &f.plain()).is_ok() {
                     if is_test {
                         tests.insert(ids.len(), (truth, salt));
                     }
@@ -1777,7 +1808,7 @@ fn random_run(seed: u64, steps: usize, checkers: usize, rules: Rules) {
                         sealed.insert(key, yes);
                     }
                     Status::Revealing => f.reveal(&id, &who, sealed[&key]),
-                    _ => f.c().decide(&id, &who, &rng.chance(70), &f.photo(&who)),
+                    _ => f.c().decide(&id, &who, &rng.chance(70), &f.photo(&who), &0, &0, &0),
                 }
             }
             8 => f.adv(rng.below(60)),
@@ -1882,3 +1913,5 @@ fn random_sequences_with_few_checkers_and_tight_rules_keep_every_invariant() {
         random_run(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1, 300, 5, rules.clone());
     }
 }
+
+mod v2;

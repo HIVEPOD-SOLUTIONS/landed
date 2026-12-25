@@ -39,6 +39,8 @@ pub struct CheckResult {
     pub decided: bool,
     pub yes: bool,
     pub decided_at: u64,
+    pub appeal: u32,
+    pub settled: bool,
 }
 
 #[contractclient(name = "LandedClient")]
@@ -128,7 +130,9 @@ impl MilestoneEscrow {
         }
         // An unknown check makes this call fail, so nothing moves until the check exists.
         let result = LandedClient::new(&env, &e.landed).get_result(&check_id);
+        // A final answer can still be replaced by an appeal until it is `settled`, so wait for that.
         let (to, outcome) = match result.status {
+            Status::Final if !result.settled => return Err(Error::NoAnswerYet),
             Status::Final if result.yes => (e.seller.clone(), Outcome::PaidSeller),
             // A "no", or a check that ended with no answer: the money goes back.
             Status::Final | Status::Refunded => (e.buyer.clone(), Outcome::RefundedBuyer),
