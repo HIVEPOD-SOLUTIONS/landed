@@ -25,12 +25,19 @@ const PROMISES = [
   { title: "Lying costs more than it pays", text: "A checker stakes five times the fee. A wrong answer loses half of that, paid to the two checkers who were right." },
   { title: "Agreeing on a lie is not safe either", text: "Some checks are hidden tests with a known answer, and look like any other. Two checkers who match on a wrong answer lose their whole stake." },
   { title: "If nobody answers, you are made whole", text: "You get the fee back plus every penalty. No one has to approve it: it is a time-based call anyone can make." },
+  { title: "Nobody can pick the checkers in advance", text: "In a private draw the contract picks nobody. Each checker works out from a key only it holds whether it has a winning ticket, goes, then takes a seat and seals in one step." },
+  { title: "A photo has to be taken at the place", text: "A check can require a location. It is sealed with the answer, and a faraway or missing one cannot even be opened. (A phone's location can be faked: it raises the cost of lying.)" },
+  { title: "A wrong answer can be appealed", text: "The requester can appeal for a bond. Three fresh checkers decide; if they overturn it the wrong side pays them and the bond comes back." },
+  { title: "One person, one account", text: "The contract refuses a second account for the same identity, and an ID desk can withdraw one for good. The desk in this demo is simulated." },
 ] as const;
 
 const STACK = [
   "Soroban smart contract",
   "Random draw on chain",
   "Sealed answers (commit and reveal)",
+  "Private draw (hash-chain tickets)",
+  "Appeals and location proof",
+  "x402 for agents",
   "Passkey smart accounts (secp256r1)",
   "Sponsored fees",
   "OpenZeppelin Stellar Contracts",
@@ -238,7 +245,7 @@ export function Landing({ info, signedIn }: { info: Info | null; signedIn: boole
               ))}
             </ul>
             <p className="caption lp-note">
-              These make lying costly, not impossible. Photos can be faked, two checkers can find each other, and one person could run many accounts. The limits are written down in the repository's TRUST file.
+              These make lying costly, not impossible. Photos and locations can be faked, and the ID desk in this demo checks nothing. The limits are written down in the repository's TRUST file.
             </p>
           </Reveal>
         </section>
@@ -247,7 +254,7 @@ export function Landing({ info, signedIn }: { info: Info | null; signedIn: boole
           <Reveal>
             <p className="lp-eyebrow">For apps and contracts</p>
             <h2 id="apps-title" className="lp-h2">One answer, readable by anything</h2>
-            <p className="lp-sub">An escrow can release a payment when the roof is on. A lender can check the shop exists. An aid group can confirm the borehole works. An AI agent can find out what it cannot see.</p>
+            <p className="lp-sub">An escrow can release a payment when the roof is on. A lender can check the shop exists. An aid group can confirm the borehole works. An AI agent can find out what it cannot see, and pay for it in the same web request.</p>
           </Reveal>
           <Reveal delay={60}>
             <div className="lp-two">
@@ -274,6 +281,19 @@ match landed.is_yes(&check_id) {
     None        => {} // no answer yet
 }`}</pre>
               </div>
+            </div>
+          </Reveal>
+          <Reveal delay={90}>
+            <div className="lp-code-card" style={{ marginTop: 16 }}>
+              <span className="lp-tag">An AI agent pays with x402, in one request</span>
+              <pre className="code">{`POST ${origin}/v1/agent/checks  { "question": "…", "place": "…", "zone": 1, "consent": true }
+  <- 402  PAYMENT-REQUIRED: the price, as the stock x402 "exact" scheme on stellar:testnet
+
+POST ${origin}/v1/agent/checks  + PAYMENT-SIGNATURE: a signed token transfer
+  <- 200  { "check_id": "…", … }  PAYMENT-RESPONSE: the receipt
+
+// Landed's gateway fronted the fee and named the agent as beneficiary,
+// so a refund goes straight back to the agent on chain.`}</pre>
             </div>
           </Reveal>
         </section>
@@ -307,7 +327,7 @@ match landed.is_yes(&check_id) {
           <Reveal>
             <p className="lp-eyebrow">Built on Stellar</p>
             <h2 id="stack-title" className="lp-h2">What runs in this demo</h2>
-            <p className="lp-sub">The contract, every transaction and every balance are real, on testnet. What is simulated is said plainly: the four checkers in the demo zone and the places they "visit". A real person can be a checker from a phone.</p>
+            <p className="lp-sub">The contract, every transaction and every balance are real, on testnet. What is simulated is said plainly: the seven checkers in the demo zone, the places they "visit" and the ID desk. A real person can be a checker from a phone.</p>
           </Reveal>
           <Reveal delay={60}>
             <ul className="lp-chips">

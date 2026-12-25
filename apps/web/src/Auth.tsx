@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ApiFailure } from "./api";
 import { createAccount, passkeySupported, signIn, startDemoKey } from "./session";
+import { passkeyProblemText } from "./passkey";
 import { Busy, Notice } from "./ui";
 
 const message = (e: unknown, fallback: string) => {
@@ -34,7 +35,7 @@ export function Auth({ onDone }: { onDone?: () => void }) {
     return (
       <section className="panel stack-16" aria-labelledby="auth-h">
         <h2 id="auth-h" className="section-heading">Sign in</h2>
-        <Notice kind="warn">This browser cannot use passkeys, so you cannot sign in here. Open Landed in a current Chrome, Safari, Edge or Firefox.</Notice>
+        <Notice kind="warn">{passkeyProblemText() ?? "This browser cannot use passkeys, so you cannot sign in here. Open Landed in a current Chrome, Safari, Edge or Firefox."}</Notice>
         <p className="small">To look around anyway, use a throwaway testnet key kept in this browser. It is not protected by a passkey.</p>
         <button className="btn btn-ghost" onClick={() => { startDemoKey(); onDone?.(); }}>Continue with a demo key</button>
       </section>

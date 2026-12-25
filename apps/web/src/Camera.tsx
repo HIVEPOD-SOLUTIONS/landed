@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { cameraProblem, looksBlank } from "@landed/shared-browser";
 import { CameraIcon } from "./icons";
+import { readEnv, useCameraStream } from "./secure";
 import { Notice } from "./ui";
 
 /**
@@ -9,68 +11,59 @@ import { Notice } from "./ui";
  *
  * This raises the cost of an old or edited picture; it does not make one impossible. A person
  * with a virtual camera can still feed it a fake (docs/TRUST.md).
+ *
+ * Made for a real phone, NOT YET RUN ON ONE (docs/PHONE-TEST.md): the photo button waits for the first real
+ * picture (so a 0 x 0 or black frame is never taken), the camera is switched off when the person leaves the
+ * page and after the photo, and a page that is not secure (plain http at a LAN address) says so instead of
+ * "No camera was found".
  */
 export function Camera({ code, onPhoto }: { code: string; onPhoto: (dataUrl: string | null) => void }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const stream = useRef<MediaStream | null>(null);
-  const [on, setOn] = useState(false);
+  const cam = useCameraStream();
   const [photo, setPhoto] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState(true);
-
-  const stop = useCallback(() => {
-    stream.current?.getTracks().forEach((t) => t.stop());
-    stream.current = null;
-    setOn(false);
-  }, []);
-  useEffect(() => stop, [stop]);
-
-  async function open() {
-    setError(null);
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("no-camera");
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false });
-      stream.current = s;
-      setOn(true);
-      // The <video> element only exists once `on` is true.
-      requestAnimationFrame(() => {
-        if (video.current) {
-          video.current.srcObject = s;
-          void video.current.play().catch(() => undefined);
-        }
-      });
-    } catch (e) {
-      const name = e instanceof DOMException ? e.name : "";
-      setError(name === "NotAllowedError" ? "The camera was not allowed. Allow it in your browser and try again." : "No camera was found on this device.");
-    }
-  }
+  const [fault, setFault] = useState<string | null>(null);
+  // On a page the browser treats as insecure there is no camera API at all: say why before the person taps.
+  const blocked = useMemo(() => cameraProblem(readEnv())?.text ?? null, []);
+  const error = cam.error ?? fault ?? blocked;
 
   /** Draw the frame and stamp the code and the time along the bottom. */
   function stamp(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, w: number, h: number, isLive: boolean) {
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    draw(ctx, w, h);
-    const bar = Math.max(44, Math.round(h * 0.085));
-    ctx.fillStyle = "rgba(15, 16, 13, 0.82)";
-    ctx.fillRect(0, h - bar, w, bar);
-    ctx.fillStyle = "#f2f0e8";
-    ctx.font = `700 ${Math.round(bar * 0.42)}px monospace`;
-    ctx.textBaseline = "middle";
-    const when = `${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`;
-    ctx.fillText(`LANDED  code ${code}  ${when}${isLive ? "" : "  NOT A LIVE PHOTO"}`, Math.round(bar * 0.4), h - bar / 2);
-    const url = canvas.toDataURL("image/jpeg", 0.72);
-    setPhoto(url);
-    setLive(isLive);
-    onPhoto(url);
-    stop();
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("no canvas");
+      draw(ctx, w, h);
+      // A paused or interrupted camera sends black. Keep the camera on and ask again rather than save that.
+      if (isLive && looksBlank(ctx.getImageData(0, 0, w, h).data, 11).blank) {
+        setFault("The picture came out black. Wait a second and take it again, or use a test picture.");
+        return;
+      }
+      const bar = Math.max(44, Math.round(h * 0.085));
+      ctx.fillStyle = "rgba(15, 16, 13, 0.82)";
+      ctx.fillRect(0, h - bar, w, bar);
+      ctx.fillStyle = "#f2f0e8";
+      ctx.font = `700 ${Math.round(bar * 0.42)}px monospace`;
+      ctx.textBaseline = "middle";
+      const when = `${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`;
+      ctx.fillText(`LANDED  code ${code}  ${when}${isLive ? "" : "  NOT A LIVE PHOTO"}`, Math.round(bar * 0.4), h - bar / 2);
+      const url = canvas.toDataURL("image/jpeg", 0.72);
+      if (!url.startsWith("data:image/")) throw new Error("no picture");
+      setFault(null);
+      setPhoto(url);
+      setLive(isLive);
+      onPhoto(url);
+      cam.stop();
+    } catch {
+      setFault("This device could not make the picture. Try again, or use a test picture.");
+    }
   }
 
   function take() {
-    const v = video.current;
-    if (!v || !v.videoWidth) return;
+    const v = cam.videoRef.current;
+    // Never from a camera that has not shown its first picture: that frame is 0 x 0 or empty.
+    if (!v || !cam.ready || !v.videoWidth || !v.videoHeight) return;
     const w = Math.min(960, v.videoWidth);
     const h = Math.round((v.videoHeight / v.videoWidth) * w);
     stamp((ctx) => ctx.drawImage(v, 0, 0, w, h), w, h, true);
@@ -97,8 +90,9 @@ export function Camera({ code, onPhoto }: { code: string; onPhoto: (dataUrl: str
 
   function retake() {
     setPhoto(null);
+    setFault(null);
     onPhoto(null);
-    void open();
+    void cam.open();
   }
 
   if (photo) {
@@ -113,20 +107,26 @@ export function Camera({ code, onPhoto }: { code: string; onPhoto: (dataUrl: str
 
   return (
     <div className="stack-12">
-      {on ? (
+      {cam.on ? (
         <>
-          <video ref={video} className="photo" playsInline muted aria-label="Camera preview" />
-          <button type="button" className="btn btn-primary btn-block" onClick={take} data-testid="take-photo">
+          <video ref={cam.videoRef} className="photo" autoPlay playsInline muted aria-label="Camera preview" onClick={cam.tap} />
+          {!cam.ready && (
+            <p className="caption" role="status">
+              {cam.needsTap ? "Tap the picture to start the camera preview." : "Starting the camera…"}
+            </p>
+          )}
+          <button type="button" className="btn btn-primary btn-block" onClick={take} disabled={!cam.ready} data-testid="take-photo">
             <CameraIcon size={16} />
             Take the photo
           </button>
         </>
       ) : (
-        <button type="button" className="btn btn-secondary btn-block" onClick={open} data-testid="open-camera">
+        <button type="button" className="btn btn-secondary btn-block" onClick={() => void cam.open()} data-testid="open-camera">
           <CameraIcon size={16} />
           Open the camera
         </button>
       )}
+      {cam.notice && !cam.on && <Notice kind="info">{cam.notice}</Notice>}
       {error && (
         <Notice kind="warn">
           <div className="stack-8">

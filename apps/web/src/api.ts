@@ -23,9 +23,16 @@ export interface Info {
   /** Bigints arrive as integer strings. */
   rules: { [K in keyof Rules]: Rules[K] extends bigint ? string : Rules[K] };
   /** The demo's made-up places. */
-  places: { id: string; zone: number; place: string; question: string }[];
+  places: { id: string; zone: number; place: string; question: string; lat: number; lon: number }[];
   scenarios: { id: string; label: string; note: string }[];
   simulated_checkers: { id: string; name: string; address: string; zone: number }[];
+  features?: {
+    identity: boolean;
+    private_draw: boolean;
+    location: boolean;
+    appeals: { bond_multiple: number; window_seconds: string; panel: number };
+    x402?: { route: string; network: string; scheme: string; asset: string; pay_to: string };
+  };
   labels: string[];
 }
 
@@ -35,6 +42,15 @@ export interface Question {
   place: string;
   place_id?: string;
   question: string;
+  /** Where the photo has to be taken (degrees, metres), when the requester asked for a location. */
+  geo?: { lat: number; lon: number; radius_m: number };
+}
+
+/** The place a check asks the photo to be taken, as the API shows it. */
+export interface Geo {
+  lat: number;
+  lon: number;
+  radius_m: number;
 }
 
 export interface Draft {
@@ -55,6 +71,10 @@ export interface Draft {
   simulated_place: boolean;
   scenario: string | null;
   what_happens: string;
+  private: boolean;
+  geo: Geo | null;
+  hold_period_seconds: string;
+  appeal_bond: string;
 }
 
 export type CheckStatus = "Draft" | "Sealing" | "Revealing" | "Deciding" | "Final" | "Refunded";
@@ -77,6 +97,19 @@ export interface SnapSlot {
   lost: string;
   paid: string;
   stake_held: boolean;
+  /** Where this checker said it was, sealed with its answer. `verdict` compares it with the place. */
+  reading: { lat: number; lon: number; accuracy_m: number; verdict: "near" | "far" | "vague" | "none"; distance_m: number | null } | null;
+}
+
+export type AppealState = "Open" | "Upheld" | "Overturned" | "Unresolved";
+
+export interface AppealInfo {
+  state: AppealState;
+  bond: string;
+  appeal_check: string;
+  appellant: string;
+  original_answer: Answer;
+  opened_at: string;
 }
 
 export interface TimelineItem {
@@ -113,6 +146,20 @@ export interface Snapshot {
   slots: SnapSlot[];
   timeline: TimelineItem[];
   contract_url: string;
+  /** Nobody is picked at creation: checkers who hold a winning ticket take a seat. */
+  private_draw?: boolean;
+  draw?: { round: number; epoch: number; pool: number } | null;
+  beneficiary?: string;
+  panel?: number;
+  /** Set when this check is the panel of an appeal: the check that was appealed. */
+  appeal_of?: string | null;
+  geo?: Geo | null;
+  /** The answer can no longer change: it is final, no appeal is open, and the time to appeal is over. */
+  settled?: boolean;
+  can_appeal?: boolean;
+  appeal_bond?: string | null;
+  appeal_until?: string | null;
+  appeal?: AppealInfo | null;
 }
 
 export interface Reliability {
@@ -144,12 +191,55 @@ export interface CheckerRow {
   reliability: Reliability;
   /** The check this checker missed, if that is why the contract took it off duty. */
   off_duty_after_missing: string | null;
+  /** The identity the ID desk attested (a hash, never a name), and until when. */
+  identity: string | null;
+  identityExpires: string;
+  hasChain: boolean;
+  chainEnd: string | null;
+}
+
+/** A private check with a seat still open, with what a checker needs to tell whether it holds a winning ticket. */
+export interface Claimable {
+  check_id: string;
+  status: "Sealing" | "Deciding";
+  question: Question | null;
+  zone_name: string;
+  fee: string;
+  stake: string;
+  deadline: string;
+  seed: string;
+  epoch: number;
+  round: number;
+  pool: number;
+  seats_left: number;
+  panel: number;
+  appeal_of: string | null;
+  geo: Geo | null;
+  code: string;
+}
+
+export interface IdentityInfo {
+  required: boolean;
+  desk: { simulated: boolean; public_key: string; checks: string };
+  valid_for_seconds: number;
+}
+
+export interface IdentityProof {
+  identity: string;
+  expires_at: string;
+  attestation: string;
+  desk: string;
+  simulated: boolean;
+  note: string;
 }
 
 export interface Job {
   check_id: string;
   status: CheckStatus;
   todo: "seal" | "reveal" | "decide" | null;
+  private_draw?: boolean;
+  geo?: Geo | null;
+  panel?: number;
   question: Question | null;
   zone_name: string;
   fee: string;
@@ -165,16 +255,37 @@ export interface SponsoredPrep {
   xdr: string;
   valid_until: number;
   signers: { index: number; payload: string }[];
+  /** For an appeal: the panel's own check. */
+  appeal_id?: string;
+}
+
+/** What the ID desk signed, as the contract's register and verify calls take it. */
+export interface ProofBody {
+  identity: string;
+  expires_at: string;
+  attestation: string;
+}
+
+/** A location reading, sealed with an answer or given in the open. `accuracy_m` 0 means none. */
+export interface ReadingBody {
+  lat_e6: number;
+  lon_e6: number;
+  accuracy_m: number;
 }
 
 /** One action by one account. Each maps to exactly one contract call, built by the API. */
 export type Action =
   | { action: "create_check"; check_id: string }
-  | { action: "register_checker"; zone: number }
+  | { action: "register_checker"; zone: number; proof?: ProofBody; chain_end?: string }
+  | { action: "verify_identity"; proof: ProofBody }
+  | { action: "set_chain"; chain_end: string }
   | { action: "deposit" | "withdraw"; amount: string }
   | { action: "set_available"; available: boolean }
   | { action: "seal"; check_id: string; commitment: string }
-  | { action: "decide"; check_id: string; yes: boolean; evidence_hash: string }
+  | ({ action: "claim_seal"; check_id: string; secret: string; commitment: string })
+  | ({ action: "decide"; check_id: string; yes: boolean; evidence_hash: string } & Partial<ReadingBody>)
+  | ({ action: "claim_decide"; check_id: string; secret: string; yes: boolean; evidence_hash: string } & Partial<ReadingBody>)
+  | { action: "open_appeal"; check_id: string }
   | { action: "claim" };
 
 export class ApiFailure extends Error {
@@ -203,21 +314,24 @@ type Tx = { hash: string; explorer_url: string };
 
 export const api = {
   info: () => req<Info>("GET", "/v1/info"),
-  draft: (b: { requester: string; zone: number; place: string; place_id?: string; question: string; fee: string; consent: boolean; scenario?: string }) => req<Draft>("POST", "/v1/checks", b),
+  draft: (b: { requester: string; zone: number; place: string; place_id?: string; question: string; fee: string; consent: boolean; scenario?: string; private?: boolean; location?: Geo }) => req<Draft>("POST", "/v1/checks", b),
   check: (id: string) => req<Snapshot>("GET", `/v1/checks/${id}`),
   recent: (requester: string) => req<{ checks: { id: string; zone_name: string; place: string; question: string; fee: string; created_at: number; status: CheckStatus; answer: Answer }[] }>("GET", `/v1/checks?requester=${requester}`),
   result: (id: string) => req<Record<string, unknown>>("GET", `/v1/results/${id}`),
   checkers: () => req<{ checkers: CheckerRow[]; totals: Record<string, string> | null; rules: Info["rules"]; zones: Zone[]; contract_id: string; contract_url: string }>("GET", "/v1/checkers"),
   checker: (addr: string) => req<CheckerRow & { balance: string; claimable: string }>("GET", `/v1/checkers/${addr}`),
   jobs: (addr: string) => req<{ jobs: Job[]; server_time: number }>("GET", `/v1/checkers/${addr}/jobs`),
+  claimable: (addr: string) => req<{ checks: Claimable[]; server_time: number }>("GET", `/v1/checkers/${addr}/claimable`),
+  identity: () => req<IdentityInfo>("GET", "/v1/identity"),
+  attest: (account: string, document: string) => req<IdentityProof>("POST", "/v1/identity/attest", { account, document }),
   /** For a classic key that pays its own fee: an unsigned transaction to sign. */
-  actionTx: (b: Action & { caller: string }) => req<{ xdr: string; network_passphrase: string }>("POST", "/v1/actions/tx", b),
+  actionTx: (b: Action & { caller: string }) => req<{ xdr: string; network_passphrase: string; appeal_id?: string }>("POST", "/v1/actions/tx", b),
   submit: (xdr: string) => req<Tx>("POST", "/v1/transactions", { xdr }),
   /** For a passkey account: the sponsor pays, the passkey signs the authorisation. */
   sponsoredPrepare: (b: Action & { caller: string }) => req<SponsoredPrep>("POST", "/v1/sponsored/prepare", b),
   sponsoredSubmit: (xdr: string, validUntil: number, signatures: { index: number; signature_scval: string }[]) => req<Tx & { fee_paid_by: string }>("POST", "/v1/sponsored/submit", { xdr, valid_until: validUntil, signatures }),
   /** Opening a sealed answer needs no signature: the salt is the proof. The photo goes with it. */
-  reveal: (id: string, b: { checker: string; yes: boolean; salt: string; evidence_hash: string; data?: string }) => req<Tx & { evidence_stored: boolean; evidence_note: string | null }>("POST", `/v1/checks/${id}/reveal`, b),
+  reveal: (id: string, b: { checker: string; yes: boolean; salt: string; evidence_hash: string; data?: string } & Partial<ReadingBody>) => req<Tx & { evidence_stored: boolean; evidence_note: string | null }>("POST", `/v1/checks/${id}/reveal`, b),
   evidence: (b: { check_id: string; checker: string; data: string }) => req<{ hash: string; url: string }>("POST", "/v1/evidence", b),
   passkeyRegister: (credentialId: string, publicKeyHex: string) => req<{ account: string; created: boolean; explorer_url: string }>("POST", "/v1/passkeys/register", { credential_id: credentialId, public_key: publicKeyHex }),
   passkeyChallenge: () => req<{ challenge: string }>("POST", "/v1/passkeys/challenge", {}),
@@ -226,9 +340,9 @@ export const api = {
   walletPrepare: (pub: string) => req<{ needs_trustline: boolean; xdr?: string; network_passphrase?: string }>("POST", "/demo/wallet/prepare", { public: pub }),
   walletFund: (pub: string) => req<{ funded: boolean; balance: string }>("POST", "/demo/wallet/fund", { public: pub }),
   balance: (pub: string) => req<{ balance: string }>("GET", `/demo/balance/${pub}`),
-  plan: (id: string, checker: string, behave: "honest" | "lie" | "absent" | "hide") => req<{ ok: boolean; name: string; behave: string }>("POST", `/demo/checks/${id}/plan`, { checker, behave }),
+  plan: (id: string, checker: string, behave: "honest" | "lie" | "absent" | "hide" | "far") => req<{ ok: boolean; name: string; behave: string }>("POST", `/demo/checks/${id}/plan`, { checker, behave }),
   hiddenTest: (b: { place_id?: string; scenario?: string }) => req<{ check_id: string }>("POST", "/demo/hidden-test", b),
   duty: (b: { zone: number; mode?: "all"; keep?: number; hold?: boolean }) => req<{ ok: boolean; on_duty: string[]; off_duty: string[]; they_return: string | null }>("POST", "/demo/duty", b),
-  practice: (checker: string) => req<{ check_id: string; partner: string; place: string; question: string; hint: "yes" | "no" }>("POST", "/demo/practice", { checker }),
+  practice: (checker: string, isPrivate = false) => req<{ check_id: string; partner: string; place: string; question: string; hint: "yes" | "no"; private: boolean }>("POST", "/demo/practice", { checker, ...(isPrivate ? { private: true } : {}) }),
   reset: () => req<{ ok: boolean; message: string }>("POST", "/demo/reset"),
 };

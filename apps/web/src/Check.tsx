@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiFailure, type Info, type SnapSlot, type Snapshot } from "./api";
 import { Badge, Busy, Notice, Row, Skeleton, SlotStatus, StatusPill, mmss, short, tok, useNow } from "./ui";
 import { BlockIcon, CheckIcon, ChevronDownIcon, ClockIcon, ExternalIcon, EyeIcon } from "./icons";
+import { authorize, useSession } from "./session";
 
 /** Live view of one check. Everything shown comes from the chain through the API, never from local guesses. */
 export function Check({ id, info }: { id: string; info: Info | null }) {
@@ -91,6 +92,8 @@ export function Check({ id, info }: { id: string; info: Info | null }) {
         {snap.status === "Draft" && <Notice kind="info">The requester has not locked the fee yet, so no checker has been picked.</Notice>}
       </section>
 
+      <AppealPanel snap={snap} serverNow={serverNow} code={code} />
+
       {snap.test && (
         <section className={`panel stack-12 ${snap.test.failed > 0 ? "panel-bad" : ""}`} aria-labelledby="test-h" data-testid="hidden-test">
           <div className="panel-head" style={{ marginBottom: 0 }}>
@@ -119,12 +122,28 @@ export function Check({ id, info }: { id: string; info: Info | null }) {
             <Row label="Zone" plain>{snap.zone_name}</Row>
             <Row label="Fee locked">{tok(snap.fee, code)}</Row>
             {snap.stake && <Row label="Each checker's stake">{tok(snap.stake, code)}</Row>}
-            <Row label="Asked by"><span className="mono" title={snap.requester}>{short(snap.requester)}</span></Row>
+            {snap.private_draw !== undefined && (
+              <Row label="Checkers" plain>
+                <span data-testid="draw-kind">{snap.private_draw ? "Private draw: nobody was picked in advance" : "Public draw: picked at random when it was asked"}</span>
+              </Row>
+            )}
+            {snap.geo && <Row label="The photo must be taken within" plain><span data-testid="geo">{snap.geo.radius_m} m of {snap.geo.lat.toFixed(4)}, {snap.geo.lon.toFixed(4)}</span></Row>}
+            <Row label="Asked by"><span className="mono" title={snap.beneficiary ?? snap.requester}>{short(snap.beneficiary ?? snap.requester)}</span>{snap.beneficiary && snap.beneficiary !== snap.requester && <span className="row-note">bought through the x402 gateway, which signed for it; refunds go to this account</span>}</Row>
           </dl>
         ) : (
           <Notice kind="warn">This check is on chain, but its question text is not held here (or does not match the hash on chain), so it is not shown.</Notice>
         )}
       </section>
+
+      {snap.private_draw && snap.slots.length === 0 && running && snap.draw && (
+        <section className="panel stack-12" aria-labelledby="draw-h" data-testid="private-note">
+          <h2 id="draw-h" className="section-heading">Nobody is picked yet</h2>
+          <p className="support">
+            This is a private draw. When it was asked, the contract picked nobody. Each of the {snap.draw.pool} checkers who could answer works out for itself, from a key only it holds, whether it has a winning ticket. Those who do go to the place, then take a seat and seal an answer in one step. Their names appear here once they have, not before.
+          </p>
+          <p className="caption">Round {snap.draw.round + 1} of 4. If too few claim a seat before the time runs out, more tickets win in the next round; in the last one every checker on duty may answer.</p>
+        </section>
+      )}
 
       {snap.slots.length > 0 && (
         <section className="panel stack-16" aria-labelledby="who-h">
@@ -174,6 +193,86 @@ export function Check({ id, info }: { id: string; info: Info | null }) {
   );
 }
 
+/**
+ * An appeal: the person who asked can dispute a final answer for a while after it, by putting up a
+ * bond. A panel of three checkers who answered nothing before decides. This shows the button, what
+ * it costs, and how an appeal that was made ended.
+ */
+function AppealPanel({ snap, serverNow, code }: { snap: Snapshot; serverNow: number; code: string }) {
+  const session = useSession();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const mine = session !== null && snap.beneficiary !== undefined && snap.beneficiary === session.account;
+  const left = snap.appeal_until ? Number(snap.appeal_until) - serverNow : null;
+
+  async function appeal() {
+    if (!session) return;
+    setError(null);
+    setBusy("Preparing…");
+    try {
+      const r = await authorize(session, { action: "open_appeal", check_id: snap.id }, setBusy);
+      if (r.appeal_id) location.hash = `#/check/${r.appeal_id}`;
+    } catch (e) {
+      setError(e instanceof ApiFailure ? e.message : e instanceof DOMException ? "The passkey request was cancelled or timed out. Try again." : e instanceof Error ? e.message : "Could not appeal.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (snap.appeal_of) {
+    return (
+      <section className="panel stack-8" data-testid="appeal-panel-note">
+        <div className="panel-head" style={{ marginBottom: 0 }}>
+          <h2 className="section-heading">An appeal panel</h2>
+          <Badge tone="gold">Appeal</Badge>
+        </div>
+        <p className="support">This check is a panel of {snap.panel ?? 3} checkers who answered nothing before, asked to decide again <a href={`#/check/${snap.appeal_of}`}>an answer that was disputed</a>. The majority wins.</p>
+      </section>
+    );
+  }
+  if (snap.appeal) {
+    const a = snap.appeal;
+    const tone = a.state === "Overturned" ? "bad" : a.state === "Open" ? "warn" : "ok";
+    return (
+      <section className={`panel stack-8 ${a.state === "Overturned" ? "panel-bad" : ""}`} data-testid="appeal-result" data-state={a.state}>
+        <div className="panel-head" style={{ marginBottom: 0 }}>
+          <h2 className="section-heading">{a.state === "Open" ? "Appealed: a panel is deciding" : a.state === "Overturned" ? "A panel overturned this answer" : a.state === "Upheld" ? "A panel reviewed this answer and agreed" : "Appealed, but the panel could not decide"}</h2>
+          <Badge tone={tone}>{a.state}</Badge>
+        </div>
+        <p className="support">
+          {a.state === "Open" && `The requester put up a bond of ${tok(a.bond, code)}. Until the panel decides, the answer may still change and the winners' stakes stay held.`}
+          {a.state === "Upheld" && `The panel gave the same answer, so it stands. The bond of ${tok(a.bond, code)} paid the panel.`}
+          {a.state === "Overturned" && `The first answer was ${a.original_answer}. The panel's majority said otherwise, so the answer is now ${snap.answer}. The checkers who gave the first answer lost part of their stake, the panel was paid from it, and the bond of ${tok(a.bond, code)} was returned.`}
+          {a.state === "Unresolved" && `The panel could not reach an answer, so the first answer stands and the bond of ${tok(a.bond, code)} was returned.`}
+        </p>
+        <a className="text-action" href={`#/check/${a.appeal_check}`}>See the panel's check</a>
+      </section>
+    );
+  }
+  if (!snap.can_appeal) return null;
+  return (
+    <section className="panel stack-12" aria-labelledby="appeal-h" data-testid="appeal-offer">
+      <div className="panel-head" style={{ marginBottom: 0 }}>
+        <h2 id="appeal-h" className="section-heading">Think the answer is wrong?</h2>
+        {left !== null && <span className={`mono ${left < 15 ? "text-bad" : ""}`}>{mmss(Math.max(0, left))} left to appeal</span>}
+      </div>
+      {mine ? (
+        <>
+          <p className="support">
+            You can appeal once. You put up a bond of {tok(snap.appeal_bond ?? "0", code)}. Three checkers who answered nothing before are drawn and answer sealed; the majority wins. If they agree with the first answer, the bond pays them. If they do not, the answer is replaced, the checkers who got it wrong lose half their stake to the panel, and your bond comes back.
+          </p>
+          <button className="btn btn-secondary" onClick={appeal} disabled={busy !== null || (left !== null && left <= 0)} aria-busy={busy !== null} data-testid="appeal">
+            {busy ? <Busy label={busy} /> : `Appeal for ${tok(snap.appeal_bond ?? "0", code)}`}
+          </button>
+          {error && <Notice kind="error">{error}</Notice>}
+        </>
+      ) : (
+        <p className="caption">The person who asked can appeal this answer for a short while after it is final, until the winners' stakes are released.</p>
+      )}
+    </section>
+  );
+}
+
 function nextStep(s: Snapshot): string {
   switch (s.status) {
     case "Sealing":
@@ -205,6 +304,14 @@ function SlotCard({ slot, snap, code }: { slot: SnapSlot; snap: Snapshot; code: 
           {lost > 0n && <> · lost <strong className="text-bad">{tok(lost, code)}</strong></>}
           {slot.off_duty && <> · taken off duty</>}
         </div>
+        {slot.reading && (
+          <div className="caption" data-testid="reading" data-verdict={slot.reading.verdict}>
+            <span className={slot.reading.verdict === "near" ? "text-ok" : "text-bad"}>
+              {slot.reading.verdict === "near" ? "Near the place" : slot.reading.verdict === "far" ? "Far from the place" : slot.reading.verdict === "vague" ? "Location too vague" : "No location"}
+            </span>
+            {slot.reading.distance_m !== null && <> · about {slot.reading.distance_m} m away</>} · good to {slot.reading.accuracy_m} m · <span className="mono">{slot.reading.lat.toFixed(4)}, {slot.reading.lon.toFixed(4)}</span>
+          </div>
+        )}
       </div>
       {slot.evidence_url ? (
         <a className="slot-photo" href={slot.evidence_url} target="_blank" rel="noreferrer" title="Open the picture">
@@ -243,7 +350,7 @@ function ForApps({ id, snap }: { id: string; snap: Snapshot }) {
 function DemoControls({ snap }: { snap: Snapshot }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  async function plan(slot: SnapSlot, behave: "lie" | "absent" | "hide" | "honest", label: string) {
+  async function plan(slot: SnapSlot, behave: "lie" | "absent" | "hide" | "honest" | "far", label: string) {
     setBusy(`${slot.checker}:${behave}`);
     setMsg(null);
     try {
@@ -278,6 +385,7 @@ function DemoControls({ snap }: { snap: Snapshot }) {
                       {busy === `${s.checker}:lie` ? <Busy label="Telling it…" /> : "Make it lie"}
                     </button>
                     <button className="btn btn-demo btn-compact" disabled={busy !== null} onClick={() => plan(s, "absent", "it will stay away")}>Make it stay away</button>
+                    <button className="btn btn-demo btn-compact" disabled={busy !== null} onClick={() => plan(s, "far", "it will report a location far from the place")}>Make it report a faraway location</button>
                   </>
                 )}
                 {s.sealed_round && <button className="btn btn-demo btn-compact" disabled={busy !== null} onClick={() => plan(s, "hide", "it will seal and then hide its answer")}>Make it hide its answer</button>}

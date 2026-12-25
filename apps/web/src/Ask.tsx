@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { parseUnits } from "@landed/shared-browser";
-import { api, ApiFailure, type Draft, type Info } from "./api";
+import { api, ApiFailure, type Draft, type Geo, type Info } from "./api";
+import { currentReading, whyNoReading } from "./location";
 import { Badge, Busy, HeroAmount, Notice, Row, Skeleton, StatusPill, mmss, short, tok } from "./ui";
 import { KeyIcon } from "./icons";
 import { authorize, getTestTokens, newDemoKey, signOut, type Session } from "./session";
@@ -86,6 +87,14 @@ export function Ask({ info, session, onAsked }: { info: Info | null; session: Se
   const [fee, setFee] = useState("2");
   const [scenario, setScenario] = useState("honest");
   const [consent, setConsent] = useState(false);
+  // Options beyond the question: hide who the checkers are, and ask for the photo to be taken at the place.
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [needPlace, setNeedPlace] = useState(false);
+  const [lat, setLat] = useState("");
+  const [lon, setLon] = useState("");
+  const [radius, setRadius] = useState(150);
+  const [locating, setLocating] = useState(false);
+  const [whereError, setWhereError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -109,6 +118,29 @@ export function Ask({ info, session, onAsked }: { info: Info | null; session: Se
   const hasSimulated = (info?.simulated_checkers ?? []).some((c) => c.zone === zone);
   const activeScenario = info?.scenarios.find((x) => x.id === scenario);
   const rules = info?.rules;
+  const presetPlace = preset ? info?.places.find((p) => p.id === preset) : undefined;
+  /** The place the photo has to be taken at: a made-up place's own coordinates, or what was typed. */
+  const geo = (): Geo | null => {
+    if (!needPlace) return null;
+    const la = presetPlace ? presetPlace.lat : lat.trim() === "" ? NaN : Number(lat);
+    const lo = presetPlace ? presetPlace.lon : lon.trim() === "" ? NaN : Number(lon);
+    return Number.isFinite(la) && Number.isFinite(lo) ? { lat: la, lon: lo, radius_m: radius } : null;
+  };
+
+  async function useMyLocation() {
+    setWhereError(null);
+    setLocating(true);
+    try {
+      const r = await currentReading();
+      setLat((r.latE6 / 1e6).toFixed(6));
+      setLon((r.lonE6 / 1e6).toFixed(6));
+      setDraft(null);
+    } catch (e) {
+      setWhereError(whyNoReading(e));
+    } finally {
+      setLocating(false);
+    }
+  }
 
   function pick(id: string) {
     const p = info?.places.find((x) => x.id === id);
@@ -138,9 +170,14 @@ export function Ask({ info, session, onAsked }: { info: Info | null; session: Se
       setError("Enter a fee like 2 or 2.5.");
       return;
     }
+    const where = geo();
+    if (needPlace && !where) {
+      setError("Give the place's latitude and longitude, or use your own location.");
+      return;
+    }
     setBusy("Checking the zone…");
     try {
-      setDraft(await api.draft({ requester: session.account, zone, place, ...(preset ? { place_id: preset } : {}), question, fee: units.toString(), consent, ...(info?.demo_mode && hasSimulated ? { scenario } : {}) }));
+      setDraft(await api.draft({ requester: session.account, zone, place, ...(preset ? { place_id: preset } : {}), question, fee: units.toString(), consent, ...(info?.demo_mode && hasSimulated ? { scenario } : {}), ...(isPrivate ? { private: true } : {}), ...(where ? { location: where } : {}) }));
     } catch (e) {
       setError(fail(e, "Could not prepare the question."));
     } finally {
@@ -242,6 +279,43 @@ export function Ask({ info, session, onAsked }: { info: Info | null; session: Se
           </fieldset>
         )}
 
+        <fieldset className="choice inset" data-testid="ask-options">
+          <legend className="label" style={{ float: "left", width: "100%" }}>Options</legend>
+          <div className="stack-12" style={{ clear: "both" }}>
+            <label className="check-row" htmlFor="private-draw">
+              <input id="private-draw" type="checkbox" checked={isPrivate} onChange={(e) => { setIsPrivate(e.target.checked); setDraft(null); }} data-testid="private-draw" />
+              <span className="small"><strong>Hide who the checkers are until they answer.</strong> Nobody is picked when you ask. Checkers who hold a winning ticket take a seat after they have been to the place, so nobody, you included, can know in advance who will answer, and nobody can be paid or pressed to say what you want.</span>
+            </label>
+            <label className="check-row" htmlFor="need-place">
+              <input id="need-place" type="checkbox" checked={needPlace} onChange={(e) => { setNeedPlace(e.target.checked); setDraft(null); }} data-testid="need-place" />
+              <span className="small"><strong>Require the photo to be taken at the place.</strong> A checker whose location is missing or too far cannot open its answer, and loses {rules ? `${rules.wrongBps / 100}%` : "part"} of its stake, the same as one who hid it. A phone's location can be faked, so this raises the cost of lying; it does not prove anything.</span>
+            </label>
+            {needPlace && (
+              <div className="stack-8" data-testid="place-fields">
+                {presetPlace ? (
+                  <p className="caption">Using this made-up place's own coordinates: {presetPlace.lat}, {presetPlace.lon}.</p>
+                ) : (
+                  <div className="grid-2">
+                    <label className="field" htmlFor="lat"><span className="label">Latitude</span><input id="lat" className="input" inputMode="decimal" value={lat} onChange={(e) => { setLat(e.target.value); setDraft(null); }} placeholder="6.4318" data-testid="lat" /></label>
+                    <label className="field" htmlFor="lon"><span className="label">Longitude</span><input id="lon" className="input" inputMode="decimal" value={lon} onChange={(e) => { setLon(e.target.value); setDraft(null); }} placeholder="3.4618" data-testid="lon" /></label>
+                  </div>
+                )}
+                {!presetPlace && (
+                  <div><button type="button" className="btn btn-secondary btn-compact" onClick={useMyLocation} disabled={locating}>{locating ? <Busy label="Finding you…" /> : "Use my location"}</button></div>
+                )}
+                <label className="field" htmlFor="radius">
+                  <span className="label">How close, in metres</span>
+                  <select id="radius" className="input" value={radius} onChange={(e) => { setRadius(Number(e.target.value)); setDraft(null); }} data-testid="radius">
+                    {[50, 100, 150, 300, 500, 1000].map((m) => <option key={m} value={m}>{m} m</option>)}
+                  </select>
+                  <span className="caption">The checker's reading has to be within this distance plus its own accuracy (never worse than 200 m).</span>
+                </label>
+                {whereError && <Notice kind="warn">{whereError}</Notice>}
+              </div>
+            )}
+          </div>
+        </fieldset>
+
         <label className="check-row" htmlFor="consent">
           <input id="consent" type="checkbox" checked={consent} onChange={(e) => { setConsent(e.target.checked); setDraft(null); }} />
           <span className="small">This place is my own property, a business, a delivery or a public project. It is not a private person's home, unless I have their signed consent.</span>
@@ -267,6 +341,9 @@ export function Ask({ info, session, onAsked }: { info: Info | null; session: Se
             <Row label="If their answers match, each gets">{tok(draft.each_if_match, code)}<span className="row-note">Landed keeps {tok(draft.cut, code)}</span></Row>
             <Row label="A wrong answer costs a checker">{tok(draft.wrong_penalty, code)}<span className="row-note">paid to the two who were right</span></Row>
             <Row label="Time to answer">{mmss(Number(draft.seal_window_seconds))}<span className="row-note">demo timing</span></Row>
+            <Row label="Checkers" plain>{draft.private ? "Private draw: nobody is picked until they answer" : "Picked at random as soon as you ask"}</Row>
+            {draft.geo && <Row label="Photo must be taken within" plain>{draft.geo.radius_m} m of {draft.geo.lat.toFixed(4)}, {draft.geo.lon.toFixed(4)}</Row>}
+            <Row label="If you think the answer is wrong">You can appeal<span className="row-note">for {mmss(Number(draft.hold_period_seconds))} after it is final. It costs a bond of {tok(draft.appeal_bond, code)}, returned if the panel overturns the answer</span></Row>
           </dl>
           <p className="small"><strong>What happens.</strong> {draft.what_happens}</p>
           {!enough && <Notice kind="warn">Your account needs at least {tok(draft.fee, code)}. Use "Get test tokens" above.</Notice>}

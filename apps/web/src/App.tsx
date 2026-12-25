@@ -4,6 +4,7 @@ import { Ask } from "./Ask";
 import { Check } from "./Check";
 import { Checker } from "./Checker";
 import { Network } from "./Network";
+import PhoneCheck from "./PhoneCheck";
 import { Notice } from "./ui";
 import { ExternalIcon, LandedMark, NavIcon } from "./icons";
 import { Auth } from "./Auth";
@@ -11,7 +12,7 @@ import { Landing } from "./Landing";
 import { signOut, useSession } from "./session";
 import "./landing.css";
 
-type Route = { name: "home" } | { name: "signin" } | { name: "ask" } | { name: "checker" } | { name: "network" } | { name: "check"; id: string };
+type Route = { name: "home" } | { name: "signin" } | { name: "ask" } | { name: "checker" } | { name: "network" } | { name: "phone-check" } | { name: "check"; id: string };
 
 function parse(hash: string): Route {
   const m = /^#\/check\/([0-9a-f]{64})$/.exec(hash);
@@ -20,6 +21,7 @@ function parse(hash: string): Route {
   if (hash === "#/ask") return { name: "ask" };
   if (hash === "#/checker") return { name: "checker" };
   if (hash === "#/signin") return { name: "signin" };
+  if (hash === "#/phone-check") return { name: "phone-check" };
   return { name: "home" };
 }
 
@@ -136,6 +138,7 @@ export function App() {
         {route.name === "ask" && (session ? <Ask info={info} session={session} onAsked={asked} /> : <Auth />)}
         {route.name === "checker" && (session ? <Checker info={info} session={session} /> : <Auth />)}
         {route.name === "network" && <Network info={info} />}
+        {route.name === "phone-check" && <PhoneCheck />}
         {route.name === "check" && <Check id={route.id} info={info} />}
 
         <footer className="footer caption">

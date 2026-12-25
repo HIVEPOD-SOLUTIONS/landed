@@ -12,6 +12,8 @@ export interface SealedAnswer {
   evidenceHash: string;
   /** The photo as a data: URL. */
   photo: string;
+  /** Where the checker said it was, sealed with the answer: millionths of a degree and metres (accuracy 0: none). */
+  reading?: { latE6: number; lonE6: number; accuracyM: number };
 }
 
 const key = (account: string, checkId: string) => `${KEY}:${account}:${checkId}`;

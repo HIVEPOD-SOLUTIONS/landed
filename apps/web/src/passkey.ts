@@ -5,54 +5,194 @@
 // that checks the signature is tested, and `npm run ui-tour` runs this exact code
 // in a real Chrome against Chrome's software WebAuthn authenticator, asking and
 // answering checks on testnet. What has not been run is a physical fingerprint/face sensor.
+// To find out, open #/phone-check on a phone (docs/PHONE-TEST.md).
+//
+// Every failure leaves here as an Error whose message is plain words with the next step, so a page that
+// shows `e.message` shows something a person can act on (the rules and their tests are in
+// packages/shared/src/webauthn-support.ts).
 
-import { assertionFromWebAuthn, fromBase64Url, passkeySignatureScVal, spkiToUncompressed, toBase64Url } from "@landed/shared-browser";
+import {
+  ExplainedError,
+  assertionFromWebAuthn,
+  bytesToHex,
+  explainError,
+  extractPasskeyPublicKey,
+  fromBase64Url,
+  hexToBytes,
+  passkeyProblem,
+  passkeySignatureScVal,
+  toBase64Url,
+  type ErrorContext,
+  type KeySource,
+} from "@landed/shared-browser";
+import { readEnv } from "./secure";
 
-export const passkeySupported = (): boolean => typeof window !== "undefined" && !!window.PublicKeyCredential && !!navigator.credentials;
+/** Can a passkey work on this page? False on plain http (except localhost), on an IP address, and in a browser without passkeys. */
+export const passkeySupported = (): boolean => passkeyProblem(readEnv()) === null;
+
+/** Why passkeys cannot work on this page, in plain words with the next step; null when they can. */
+export const passkeyProblemText = (): string | null => passkeyProblem(readEnv())?.text ?? null;
+
+const friendly = (e: unknown, ctx: ErrorContext): ExplainedError => (e instanceof ExplainedError ? e : new ExplainedError(explainError(e, ctx, readEnv())));
+
+/** Where the credential can be reached, as the device told us at creation: a hint for the browser when we ask for it again. */
+const TRANSPORT_KEY = "landed.passkey.transports.v1";
+const KNOWN_TRANSPORTS: AuthenticatorTransport[] = ["ble", "hybrid", "internal", "nfc", "usb"];
+const DEFAULT_TRANSPORTS: AuthenticatorTransport[] = ["internal", "hybrid"];
+
+function readTransports(): Record<string, unknown> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(TRANSPORT_KEY) ?? "{}");
+    return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function rememberTransports(credentialId: string, transports: string[]): void {
+  try {
+    localStorage.setItem(TRANSPORT_KEY, JSON.stringify({ ...readTransports(), [credentialId]: transports }));
+  } catch {
+    /* storage unavailable: the default hint is used instead */
+  }
+}
+
+/**
+ * The transport hint for a credential whose id we know: what the device reported when it made the passkey, or
+ * ["internal", "hybrid"] (this phone, or a phone reached by QR code) when we do not know. A passkey kept on a
+ * USB or NFC key is only found if we say so, which is why the device's own answer wins.
+ */
+export function transportsFor(credentialId: string): AuthenticatorTransport[] {
+  const saved = readTransports()[credentialId];
+  const known = Array.isArray(saved) ? saved.filter((t): t is AuthenticatorTransport => KNOWN_TRANSPORTS.includes(t as AuthenticatorTransport)) : [];
+  return known.length > 0 ? known : DEFAULT_TRANSPORTS;
+}
+
+export interface CreatedPasskey {
+  /** base64url */
+  credentialId: string;
+  /** The 65-byte public key, hex. */
+  publicKeyHex: string;
+  // Everything below is for the phone check page. The app itself uses only the two fields above.
+  publicKey: Uint8Array;
+  /** The COSE algorithm if the browser or the attestation said. -7 is ES256. */
+  algorithm: number | undefined;
+  /** Where the public key was read from. "attestationObject" means getPublicKey() was missing. */
+  keySource: KeySource;
+  attestationObject: Uint8Array;
+  transports: string[];
+  /** "platform" (this device) or "cross-platform" (a security key or another phone), when the browser says. */
+  attachment: string | null;
+  credentialIdLength: number;
+}
 
 /** Ask the device for a new passkey. Returns its id and the 65-byte public key (hex). */
-export async function createPasskey(name?: string): Promise<{ credentialId: string; publicKeyHex: string }> {
+export async function createPasskey(name?: string): Promise<CreatedPasskey> {
   const label = name?.trim() || "Landed account";
-  const cred = (await navigator.credentials.create({
-    publicKey: {
-      rp: { name: "Landed (testnet demo)", id: location.hostname },
-      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: label, displayName: label },
-      challenge: crypto.getRandomValues(new Uint8Array(32)),
-      pubKeyCredParams: [{ type: "public-key", alg: -7 }], // ES256 / P-256
-      // A discoverable passkey, so signing in later needs no username.
-      authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
-      timeout: 60_000,
-    },
-  })) as PublicKeyCredential | null;
-  if (!cred) throw new Error("No passkey was created.");
+  // Nothing is awaited before the request below: Safari wants the passkey prompt to follow the tap straight away.
+  const problem = passkeyProblem(readEnv());
+  if (problem) throw new ExplainedError(problem);
+  let cred: PublicKeyCredential | null;
+  try {
+    cred = (await navigator.credentials.create({
+      publicKey: {
+        rp: { name: "Landed (testnet demo)", id: location.hostname },
+        user: { id: crypto.getRandomValues(new Uint8Array(16)), name: label, displayName: label },
+        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }], // ES256 / P-256
+        // A discoverable passkey, so signing in later needs no username. Older browsers know only requireResidentKey.
+        authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "preferred" },
+        timeout: 60_000,
+      },
+    })) as PublicKeyCredential | null;
+  } catch (e) {
+    throw friendly(e, "passkey-create");
+  }
+  if (!cred) throw new ExplainedError({ code: "no-credential", message: "No passkey was created.", next: "Try again.", text: "No passkey was created. Try again." });
   const resp = cred.response as AuthenticatorAttestationResponse;
+  const attestationObject = new Uint8Array(resp.attestationObject);
   const spki = resp.getPublicKey?.();
-  if (!spki) throw new Error("This browser cannot export the passkey's public key.");
-  const point = spkiToUncompressed(new Uint8Array(spki));
-  return { credentialId: toBase64Url(new Uint8Array(cred.rawId)), publicKeyHex: Array.from(point, (b) => b.toString(16).padStart(2, "0")).join("") };
+  // The key must be ES256 (the browser says so when it can). Without getPublicKey() the key is read from the attestation data.
+  const key = extractPasskeyPublicKey({ spki: spki ? new Uint8Array(spki) : null, algorithm: resp.getPublicKeyAlgorithm?.(), attestationObject });
+  const credentialId = toBase64Url(new Uint8Array(cred.rawId));
+  const transports = resp.getTransports?.() ?? [];
+  rememberTransports(credentialId, transports);
+  return {
+    credentialId,
+    publicKeyHex: bytesToHex(key.point),
+    publicKey: key.point,
+    algorithm: key.algorithm,
+    keySource: key.source,
+    attestationObject,
+    transports,
+    attachment: cred.authenticatorAttachment ?? null,
+    credentialIdLength: cred.rawId.byteLength,
+  };
+}
+
+export interface RawAssertion {
+  credentialId: Uint8Array;
+  authenticatorData: Uint8Array;
+  clientDataJson: Uint8Array;
+  /** DER, as the device returns it. */
+  signature: Uint8Array;
+  attachment: string | null;
+  /** The browser's own object, for the conversion the contract needs (assertionFromWebAuthn). */
+  response: AuthenticatorAssertionResponse;
+}
+
+/**
+ * Ask the device to sign `challenge`. With a credential id it asks for that passkey (and says how it is reached);
+ * without one the person picks any passkey for this site.
+ */
+export async function getAssertion(opts: { challenge: Uint8Array; credentialId?: string }): Promise<RawAssertion> {
+  const problem = passkeyProblem(readEnv());
+  if (problem) throw new ExplainedError(problem);
+  let got: PublicKeyCredential | null;
+  try {
+    got = (await navigator.credentials.get({
+      publicKey: {
+        challenge: opts.challenge,
+        rpId: location.hostname,
+        userVerification: "preferred",
+        timeout: 60_000,
+        ...(opts.credentialId ? { allowCredentials: [{ type: "public-key" as const, id: fromBase64Url(opts.credentialId), transports: transportsFor(opts.credentialId) }] } : {}),
+      },
+    })) as PublicKeyCredential | null;
+  } catch (e) {
+    throw friendly(e, "passkey-sign");
+  }
+  if (!got) throw new ExplainedError({ code: "no-credential", message: "No passkey was used.", next: "Try again.", text: "No passkey was used. Try again.", cancelled: true });
+  const r = got.response as AuthenticatorAssertionResponse;
+  return {
+    credentialId: new Uint8Array(got.rawId),
+    authenticatorData: new Uint8Array(r.authenticatorData),
+    clientDataJson: new Uint8Array(r.clientDataJSON),
+    signature: new Uint8Array(r.signature),
+    attachment: got.authenticatorAttachment ?? null,
+    response: r,
+  };
 }
 
 /** Sign in: the device lets the person pick one of their passkeys for this site and signs the server's challenge. */
 export async function signInAssertion(challengeB64Url: string): Promise<{ credential_id: string; authenticator_data: string; client_data_json: string; signature: string }> {
-  const got = (await navigator.credentials.get({
-    publicKey: { challenge: fromBase64Url(challengeB64Url), rpId: location.hostname, userVerification: "preferred", timeout: 60_000 },
-  })) as PublicKeyCredential | null;
-  if (!got) throw new Error("The sign-in request was cancelled.");
-  const r = got.response as AuthenticatorAssertionResponse;
+  const a = await getAssertion({ challenge: fromBase64Url(challengeB64Url) });
   return {
-    credential_id: toBase64Url(new Uint8Array(got.rawId)),
-    authenticator_data: toBase64Url(new Uint8Array(r.authenticatorData)),
-    client_data_json: toBase64Url(new Uint8Array(r.clientDataJSON)),
-    signature: toBase64Url(new Uint8Array(r.signature)),
+    credential_id: toBase64Url(a.credentialId),
+    authenticator_data: toBase64Url(a.authenticatorData),
+    client_data_json: toBase64Url(a.clientDataJson),
+    signature: toBase64Url(a.signature),
   };
 }
 
 /** Sign an authorisation payload (32 bytes, hex) with the passkey; returns the ScVal XDR the contract expects. */
 export async function signPayload(credentialId: string, payloadHex: string): Promise<string> {
-  const challenge = Uint8Array.from(payloadHex.match(/../g)!.map((h) => parseInt(h, 16)));
-  const got = (await navigator.credentials.get({
-    publicKey: { challenge, allowCredentials: [{ type: "public-key", id: fromBase64Url(credentialId) }], rpId: location.hostname, userVerification: "preferred", timeout: 60_000 },
-  })) as PublicKeyCredential | null;
-  if (!got) throw new Error("The passkey request was cancelled.");
-  return passkeySignatureScVal(assertionFromWebAuthn(got.response as AuthenticatorAssertionResponse)).toXDR("base64");
+  let challenge: Uint8Array;
+  try {
+    challenge = hexToBytes(payloadHex);
+  } catch {
+    throw new Error("The payload to sign is not valid hex, so the passkey was not asked.");
+  }
+  const a = await getAssertion({ challenge, credentialId });
+  return passkeySignatureScVal(assertionFromWebAuthn(a.response)).toXDR("base64");
 }

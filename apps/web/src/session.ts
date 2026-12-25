@@ -95,7 +95,7 @@ export { passkeySupported };
  * signs the authorisation, the sponsor submits and pays. With the demo key: the key signs the whole
  * transaction and pays its own fee.
  */
-export async function authorize(s: Session, a: Action, onStep?: (label: string) => void): Promise<{ hash: string; explorer_url: string }> {
+export async function authorize(s: Session, a: Action, onStep?: (label: string) => void): Promise<{ hash: string; explorer_url: string; appeal_id?: string }> {
   if (s.kind === "passkey") {
     onStep?.("Preparing…");
     const prep = await api.sponsoredPrepare({ ...a, caller: s.account });
@@ -103,7 +103,8 @@ export async function authorize(s: Session, a: Action, onStep?: (label: string) 
     const signatures: { index: number; signature_scval: string }[] = [];
     for (const sg of prep.signers) signatures.push({ index: sg.index, signature_scval: await signPayload(s.credentialId, sg.payload) });
     onStep?.("Waiting for Stellar to confirm…");
-    return api.sponsoredSubmit(prep.xdr, prep.valid_until, signatures);
+    const done = await api.sponsoredSubmit(prep.xdr, prep.valid_until, signatures);
+    return { ...done, appeal_id: prep.appeal_id };
   }
   const wallet = getWallet();
   onStep?.("Building the transaction…");
@@ -111,7 +112,7 @@ export async function authorize(s: Session, a: Action, onStep?: (label: string) 
   onStep?.("Signing with the demo key…");
   const signed = wallet.sign(built.xdr, built.network_passphrase);
   onStep?.("Waiting for Stellar to confirm…");
-  return api.submit(signed);
+  return { ...(await api.submit(signed)), appeal_id: built.appeal_id };
 }
 
 /** Give this account test tokens (demo only). A classic demo key first needs test XLM and a trustline. */

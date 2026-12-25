@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { parseUnits, sealHash } from "@landed/shared-browser";
-import { api, ApiFailure, type CheckerRow, type Info, type Job } from "./api";
+import { NO_READING, holdsTicket, locationVerdict, parseUnits, readingOk, sealHash, toE6, type GeoView, type Reading } from "@landed/shared-browser";
+import { api, ApiFailure, type Claimable, type CheckerRow, type Geo, type Info, type Job, type Question } from "./api";
 import { AccountPanel } from "./Ask";
 import { Camera } from "./Camera";
 import { Badge, Busy, Notice, Row, Skeleton, StatusPill, mmss, tok, useNow } from "./ui";
 import { BlockIcon, CheckIcon, ClockIcon, LockIcon } from "./icons";
 import { authorize, type Session } from "./session";
 import { dataUrlBytes, dropSealed, fromHex, loadSealed, saveSealed, sha256, toHex } from "./sealed";
+import { drawChainEnd, hasDrawRoot, nextLink } from "./draw-keys";
+import { currentReading, describeReading, whyNoReading } from "./location";
 
 type Me = CheckerRow & { balance: string; claimable: string };
 
@@ -21,14 +23,17 @@ export function Checker({ info, session }: { info: Info | null; session: Session
   const code = info?.token.code ?? "tUSDC";
   const [me, setMe] = useState<Me | "none" | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [open, setOpen] = useState<Claimable[]>([]);
   const [serverOffset, setServerOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setMe(await api.checker(account));
-      const j = await api.jobs(account);
+      const mine = await api.checker(account);
+      setMe(mine);
+      const [j, c] = await Promise.all([api.jobs(account), mine.hasChain ? api.claimable(account) : Promise.resolve({ checks: [] as Claimable[] })]);
       setJobs(j.jobs);
+      setOpen(c.checks);
       setServerOffset(j.server_time - Date.now() / 1000);
       setError(null);
     } catch (e) {
@@ -52,6 +57,7 @@ export function Checker({ info, session }: { info: Info | null; session: Session
         <>
           <Profile me={me} info={info} session={session} code={code} onChange={load} />
           {info?.demo_mode && <Practice me={me} info={info} onStarted={load} />}
+          <PrivateChecks me={me} open={open} session={session} code={code} serverOffset={serverOffset} onChange={load} />
           <section className="panel stack-16" aria-labelledby="jobs-h">
             <h2 id="jobs-h" className="section-heading">Your checks</h2>
             {jobs.length === 0 ? (
@@ -74,13 +80,24 @@ export function Checker({ info, session }: { info: Info | null; session: Session
 
 function Join({ info, session, onDone }: { info: Info | null; session: Session; onDone: () => void }) {
   const [zone, setZone] = useState<number>(info?.zones[0]?.id ?? 1);
+  const [doc, setDoc] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const idRequired = info?.features?.identity ?? false;
   async function join() {
     setError(null);
     setBusy("Preparing…");
     try {
-      await authorize(session, { action: "register_checker", zone }, setBusy);
+      let proof;
+      if (idRequired) {
+        if (doc.replace(/[\s.\-_/]/g, "").length < 4) throw new Error("Type an ID number of at least 4 characters. For this demo make one up: nothing is checked.");
+        setBusy("Asking the ID desk…");
+        const p = await api.attest(session.account, doc);
+        proof = { identity: p.identity, expires_at: p.expires_at, attestation: p.attestation };
+      }
+      // The end of a hash chain only this device can walk: it is what lets this account be picked privately.
+      const chainEnd = toHex(drawChainEnd(session.account));
+      await authorize(session, { action: "register_checker", zone, ...(proof ? { proof } : {}), chain_end: chainEnd }, setBusy);
       onDone();
     } catch (e) {
       setError(fail(e, "Could not register."));
@@ -103,11 +120,18 @@ function Join({ info, session, onDone }: { info: Info | null; session: Session; 
         </div>
         <p className="caption" style={{ marginTop: 8 }}>{info?.zones.find((z) => z.id === zone)?.note} You are only picked for checks in your zone. It cannot be changed later in this version.</p>
       </fieldset>
-      <button className="btn btn-primary btn-block" onClick={join} disabled={busy !== null} aria-busy={busy !== null}>
+      {idRequired && (
+        <label className="field" htmlFor="id-number">
+          <span className="label">Your ID number <Badge tone="gold">Simulated ID desk</Badge></span>
+          <input id="id-number" className="input" autoComplete="off" value={doc} onChange={(e) => setDoc(e.target.value)} placeholder="Make one up, for example NG-1234-5678" data-testid="id-number" />
+          <span className="caption">This network lets one person hold one checker account, so nobody can fill the draw with copies of themselves. The ID desk in this demo is <strong>simulated: it checks nothing</strong> and accepts any number you type, once. It keeps only a salted hash, never the number, and signs that the hash is yours. A real network would put a real identity check behind the same signature.</span>
+        </label>
+      )}
+      <button className="btn btn-primary btn-block" onClick={join} disabled={busy !== null} aria-busy={busy !== null} data-testid="join">
         {busy ? <Busy label={busy} /> : "Become a checker"}
       </button>
       {error && <Notice kind="error">{error}</Notice>}
-      <p className="caption">Testnet only. Anyone can register here. A real network would check who you are first, so one person cannot hold many seats.</p>
+      <p className="caption">Testnet only. Your account also sets up a private-draw key on this device, so you can be picked without anyone knowing in advance.</p>
     </section>
   );
 }
@@ -163,7 +187,31 @@ function Profile({ me, info, session, code, onChange }: { me: Me; info: Info | n
           {me.reliability.score}/100 <Badge tone={tone}>{me.reliability.label}</Badge>
           <span className="row-note">{me.right} right · {me.wrong} wrong · {me.noShows} missed · {me.testsFailed} failed tests</span>
         </Row>
+        {info?.features?.identity && (
+          <Row label="ID desk" plain>
+            {me.identity ? (
+              <span data-testid="identity">
+                Verified until {new Date(Number(me.identityExpires) * 1000).toLocaleDateString()} <Badge tone="gold">Simulated</Badge>
+                <span className="row-note mono">{me.identity.slice(0, 10)}…</span>
+              </span>
+            ) : (
+              <span data-testid="identity">Not verified yet</span>
+            )}
+          </Row>
+        )}
+        <Row label="Private draw" plain>
+          <span data-testid="draw-chain">{me.hasChain ? (hasDrawRoot(session.account) ? "Ready: this device holds your key" : "Set up, but the key is not on this device") : "Not set up"}</span>
+        </Row>
       </dl>
+      {info?.features?.identity && <Renewal me={me} session={session} onChange={onChange} />}
+      {me.hasChain && !hasDrawRoot(session.account) && (
+        <Notice kind="warn">
+          <div className="stack-8">
+            <span>Your private-draw key was made on another device or has been cleared from this browser. You can still be picked in an ordinary draw. To be picked privately from this device, make a new key.</span>
+            <div><button className="btn btn-secondary btn-compact" disabled={doing !== null} onClick={() => run("duty", () => authorize(session, { action: "set_chain", chain_end: toHex(drawChainEnd(session.account, true)) }, setBusy))}>Make a new key</button></div>
+          </div>
+        </Notice>
+      )}
       {me.suspended && <Notice kind="error">This account failed {rules?.maxFailedTests ?? "too many"} hidden tests and is suspended: it is off duty and cannot go back on. Only the contract's owner can lift that. Your free deposit is still yours to withdraw.</Notice>}
       {!me.suspended && !me.available && me.off_duty_after_missing && (
         <Notice kind="warn">
@@ -200,19 +248,59 @@ function Profile({ me, info, session, code, onChange }: { me: Me; info: Info | n
   );
 }
 
+/**
+ * The ID desk's statement runs out (a month in this demo), and an account made before a desk was set
+ * has none. Either way, the person types their ID number again and the desk signs it again.
+ */
+function Renewal({ me, session, onChange }: { me: Me; session: Session; onChange: () => void }) {
+  const [doc, setDoc] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const left = Number(me.identityExpires) - Date.now() / 1000;
+  if (me.identity && left > 3 * 86_400) return null;
+  async function renew() {
+    setError(null);
+    setBusy("Asking the ID desk…");
+    try {
+      const p = await api.attest(session.account, doc);
+      await authorize(session, { action: "verify_identity", proof: { identity: p.identity, expires_at: p.expires_at, attestation: p.attestation } }, setBusy);
+      setDoc("");
+      onChange();
+    } catch (e) {
+      setError(fail(e, "Could not renew."));
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <Notice kind={left <= 0 || !me.identity ? "warn" : "info"}>
+      <div className="stack-8">
+        <span>{!me.identity ? "This account has no ID desk statement, so it cannot be picked." : left <= 0 ? "Your ID desk statement has run out, so you are not picked until you renew it." : "Your ID desk statement runs out soon."} Type the same ID number again (the simulated desk accepts it only for this account).</span>
+        <input className="input" aria-label="ID number" autoComplete="off" value={doc} onChange={(e) => setDoc(e.target.value)} data-testid="renew-id-number" />
+        <div><button className="btn btn-secondary btn-compact" disabled={busy !== null || doc.length < 4} onClick={renew} data-testid="renew-id">{busy ? <Busy label={busy} /> : "Renew"}</button></div>
+        {error && <span className="text-bad">{error}</span>}
+      </div>
+    </Notice>
+  );
+}
+
 /** DEMO: one person can try being a checker without a second person to ask the question. */
 function Practice({ me, info, onStarted }: { me: Me; info: Info; onStarted: () => void }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!info.simulated_checkers.some((c) => c.zone === me.zone)) return null;
-  async function start() {
+  async function start(isPrivate: boolean) {
     setBusy(true);
     setError(null);
     setMsg(null);
     try {
-      const r = await api.practice(me.address);
-      setMsg(`A made-up question was asked in your zone: "${r.question}" You and ${r.partner} were the only checkers on duty, so you were both picked. It appears below in a few seconds. The place is made up, so there is nothing real to photograph: ${r.partner} will answer "${r.hint}". Answer the same to see a match, or the opposite to see a third checker decide.`);
+      const r = await api.practice(me.address, isPrivate);
+      setMsg(
+        r.private
+          ? `A made-up question was asked in your zone, as a private draw: "${r.question}" Nobody was picked. You and ${r.partner} were the only checkers on duty, so you both hold a winning ticket. Your check appears under "Private checks" below in a few seconds. The place is made up, so there is nothing real to photograph: ${r.partner} will answer "${r.hint}".`
+          : `A made-up question was asked in your zone: "${r.question}" You and ${r.partner} were the only checkers on duty, so you were both picked. It appears below in a few seconds. The place is made up, so there is nothing real to photograph: ${r.partner} will answer "${r.hint}". Answer the same to see a match, or the opposite to see a third checker decide.`,
+      );
       onStarted();
     } catch (e) {
       setError(fail(e, "Could not start a practice check."));
@@ -227,10 +315,76 @@ function Practice({ me, info, onStarted }: { me: Me; info: Info; onStarted: () =
         <Badge tone="gold">Demo</Badge>
       </div>
       <p className="small">You cannot be picked for a question you ask yourself. This asks a made-up one for you from the demo's own account, with the simulated checkers off duty except one, so you are sure to be picked.</p>
-      <button className="btn btn-demo" disabled={busy} onClick={start} data-testid="practice">{busy ? <Busy label="Asking a question in your zone…" /> : "Ask a practice question"}</button>
+      <div className="actions">
+        <button className="btn btn-demo" disabled={busy} onClick={() => start(false)} data-testid="practice">{busy ? <Busy label="Asking a question in your zone…" /> : "Ask a practice question"}</button>
+        {me.hasChain && <button className="btn btn-demo" disabled={busy} onClick={() => start(true)} data-testid="practice-private">Ask one as a private draw</button>}
+      </div>
       {msg && <Notice kind="info">{msg}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
     </section>
+  );
+}
+
+/**
+ * Private checks with a seat open. Nobody was picked for them: every checker in the zone looks, works
+ * out from its own key whether it holds a winning ticket, and only then goes. Only those it holds one
+ * for are shown. Nobody else can tell which they are until it takes the seat.
+ */
+function PrivateChecks({ me, open, session, code, serverOffset, onChange }: { me: Me; open: Claimable[]; session: Session; code: string; serverOffset: number; onChange: () => void }) {
+  const link = me.hasChain ? nextLink(session.account, me.chainEnd) : null;
+  if (!me.hasChain || open.length === 0) return null;
+  const mine = link ? open.filter((c) => holdsTicket({ id: c.check_id, seed: c.seed, epoch: c.epoch, pool: c.pool, round: c.round }, link)) : [];
+  return (
+    <section className="panel stack-16" aria-labelledby="private-h" data-testid="private-checks">
+      <div className="panel-head" style={{ marginBottom: 0 }}>
+        <h2 id="private-h" className="section-heading">Private checks</h2>
+        <Badge tone="gold">{open.length} open in your zone</Badge>
+      </div>
+      <p className="support">
+        Nobody is picked for a private check. Each checker works out for itself, from a key only it holds, whether it has a winning ticket. If you do, go to the place, then take a seat and seal your answer in one step. Until then nobody, the person who asked included, can know who will answer.
+      </p>
+      {!link && <Notice kind="warn">This device does not hold your private-draw key, so it cannot tell whether you hold a ticket. Make a new key above.</Notice>}
+      {link && mine.length === 0 && <p className="empty" data-testid="no-ticket">You hold no winning ticket for the {open.length === 1 ? "private check" : `${open.length} private checks`} open now. Nobody can see that, not even the network.</p>}
+      <ul className="stack-16">
+        {mine.map((c) => (
+          <li key={c.check_id}>
+            <ClaimCard claim={c} link={toHex(link!)} session={session} code={code} serverOffset={serverOffset} onChange={onChange} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ClaimCard({ claim, link, session, code, serverOffset, onChange }: { claim: Claimable; link: string; session: Session; code: string; serverOffset: number; onChange: () => void }) {
+  const now = useNow() + serverOffset;
+  const left = Number(claim.deadline) - now;
+  const [others, setOthers] = useState<Job["others"]>([]);
+  useEffect(() => {
+    // The extra checker answers in the open, so it may look at what the others said and showed.
+    if (claim.status !== "Deciding") return;
+    void api.check(claim.check_id).then((c) =>
+      setOthers(c.slots.filter((x) => x.state === "Revealed").map((x) => ({ name: x.name, answer: x.answer, code: x.code, evidence_url: x.evidence_url }))),
+    );
+  }, [claim.check_id, claim.status]);
+  return (
+    <article className="inset stack-12" data-testid="claim">
+      <div className="panel-head" style={{ marginBottom: 0, alignItems: "center", flexWrap: "wrap" }}>
+        <Badge tone="ok" icon={<LockIcon size={14} />}>You hold a winning ticket</Badge>
+        <span className={`mono ${left < 20 ? "text-bad" : ""}`}>{mmss(left)} left</span>
+      </div>
+      <div>
+        <div className="row-title">{claim.question?.question ?? "A question whose text is not held here"}</div>
+        <div className="caption">{claim.question?.place} · {claim.zone_name} · fee {tok(claim.fee, code)} · your stake {tok(claim.stake, code)}{claim.appeal_of ? " · an appeal panel" : ""}</div>
+      </div>
+      <AnswerForm
+        job={{ check_id: claim.check_id, code: claim.code, question: claim.question, geo: claim.geo, others }}
+        session={session}
+        sealed={claim.status === "Sealing"}
+        claim={{ link }}
+        onChange={onChange}
+      />
+    </article>
   );
 }
 
@@ -270,34 +424,70 @@ function JobCard({ job, session, code, serverOffset, onChange }: { job: Job; ses
   );
 }
 
+type Answerable = { check_id: string; code: string; question: Question | null; geo?: Geo | null; others: Job["others"] };
+
+const geoView = (g: Geo | null | undefined): GeoView | null => (g ? { latE6: toE6(g.lat), lonE6: toE6(g.lon), radiusM: g.radius_m } : null);
+
 /**
- * The checker's answer. `sealed` is the normal case: the answer is hashed with a secret salt and the
- * photo's hash, and only the hash goes on chain. The answer, the salt and the photo stay on this
- * device until both checkers have sealed. When `sealed` is false this checker is the extra one, who
- * answers in the open and may see what the others said.
+ * The checker's answer. `sealed` is the normal case: the answer is hashed with a secret salt, the
+ * photo's hash and where the checker was, and only the hash goes on chain. The answer, the salt, the
+ * photo and the reading stay on this device until both checkers have sealed. When `sealed` is false
+ * this checker is the extra one, who answers in the open and may see what the others said. With
+ * `claim` the checker was not picked: it holds a winning ticket and takes its seat in the same call.
  */
-function AnswerForm({ job, session, sealed, onChange }: { job: Job; session: Session; sealed: boolean; onChange: () => void }) {
+function AnswerForm({ job, session, sealed, claim, onChange }: { job: Answerable; session: Session; sealed: boolean; claim?: { link: string }; onChange: () => void }) {
   const [photo, setPhoto] = useState<string | null>(null);
   const [yes, setYes] = useState<boolean | null>(null);
+  const [reading, setReading] = useState<Reading | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [whereError, setWhereError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const geo = geoView(job.geo);
+  const verdict = reading ? locationVerdict(geo, reading) : null;
+  // A check that asks for a place cannot be answered from anywhere else: the contract would refuse to open it.
+  const placeOk = !geo || (reading !== null && readingOk(geo, reading));
+
+  async function locate() {
+    setWhereError(null);
+    setLocating(true);
+    try {
+      setReading(await currentReading());
+    } catch (e) {
+      setReading(null);
+      setWhereError(whyNoReading(e));
+    } finally {
+      setLocating(false);
+    }
+  }
+
   async function send() {
-    if (!photo || yes === null) return;
+    if (!photo || yes === null || !placeOk) return;
     setError(null);
     setBusy("Preparing…");
+    const r = reading ?? NO_READING;
+    const where = { lat_e6: r.latE6, lon_e6: r.lonE6, accuracy_m: r.accuracyM };
     try {
       const evidence = await sha256(dataUrlBytes(photo));
       if (sealed) {
         const salt = crypto.getRandomValues(new Uint8Array(32));
-        const commitment = sealHash(fromHex(job.check_id), session.account, yes, salt, evidence);
+        const commitment = sealHash(fromHex(job.check_id), session.account, yes, salt, evidence, r);
         // Keep what is needed to open the answer BEFORE anything goes on chain.
-        if (!saveSealed(session.account, job.check_id, { yes, salt: toHex(salt), evidenceHash: toHex(evidence), photo })) {
+        if (!saveSealed(session.account, job.check_id, { yes, salt: toHex(salt), evidenceHash: toHex(evidence), photo, reading: r })) {
           throw new Error("This browser cannot keep your sealed answer, so it could not be opened later. Leave private browsing and try again.");
         }
-        await authorize(session, { action: "seal", check_id: job.check_id, commitment: toHex(commitment) }, setBusy);
+        try {
+          if (claim) await authorize(session, { action: "claim_seal", check_id: job.check_id, secret: claim.link, commitment: toHex(commitment) }, setBusy);
+          else await authorize(session, { action: "seal", check_id: job.check_id, commitment: toHex(commitment) }, setBusy);
+        } catch (e) {
+          // Nothing was sealed: do not keep an answer for a seat that was never taken.
+          if (claim) dropSealed(session.account, job.check_id);
+          throw e;
+        }
       } else {
-        await authorize(session, { action: "decide", check_id: job.check_id, yes, evidence_hash: toHex(evidence) }, setBusy);
+        if (claim) await authorize(session, { action: "claim_decide", check_id: job.check_id, secret: claim.link, yes, evidence_hash: toHex(evidence), ...where }, setBusy);
+        else await authorize(session, { action: "decide", check_id: job.check_id, yes, evidence_hash: toHex(evidence), ...where }, setBusy);
         setBusy("Storing your photo…");
         // The answer is on chain; now the photo it committed to can be stored.
         await api.evidence({ check_id: job.check_id, checker: session.account, data: base64(photo) }).catch(() => undefined);
@@ -338,6 +528,27 @@ function AnswerForm({ job, session, sealed, onChange }: { job: Job; session: Ses
         <span className="caption">Write it on paper and have it in the photo. It is also stamped on the photo.</span>
       </div>
       <Camera code={job.code} onPhoto={setPhoto} />
+      <div className="stack-8" data-testid="where">
+        <span className="label">Where you are {geo ? "(this check requires it)" : "(optional)"}</span>
+        <div>
+          <button type="button" className="btn btn-secondary btn-compact" onClick={locate} disabled={locating} data-testid="share-location">
+            {locating ? <Busy label="Finding you…" /> : reading ? "Read my location again" : "Share my location"}
+          </button>
+        </div>
+        {reading && verdict && (
+          <p className={`status ${verdict === "near" ? "status-ok" : "status-error"}`} data-testid="location-verdict" data-verdict={verdict}>
+            {verdict === "near" ? <CheckIcon size={14} /> : <BlockIcon size={14} />}
+            {describeReading(geo, reading, verdict)}
+          </p>
+        )}
+        {whereError && <Notice kind="warn">{whereError}</Notice>}
+        {geo && !placeOk && (
+          <Notice kind="warn">
+            The contract will not open an answer from {reading ? "there" : "nowhere"}: a check that asks for a place needs a reading close to it, good to {200} m or better, and an answer opened without one counts as hidden, which costs the same as a wrong answer. {reading ? "Move closer and read your location again." : "Share your location first."}
+          </Notice>
+        )}
+        <span className="caption" style={{ display: "block" }}>Your location is sealed with your answer and shown, once you open it, next to your photo. Anyone with a rooted phone or a browser add-on can fake a location, so it is evidence, not proof.</span>
+      </div>
       <fieldset className="choice">
         <legend className="label">{job.question?.question ?? "Your answer"}</legend>
         <div className="grid-2">
@@ -345,10 +556,10 @@ function AnswerForm({ job, session, sealed, onChange }: { job: Job; session: Ses
           <button type="button" className={`btn ${yes === false ? "btn-primary" : "btn-secondary"}`} aria-pressed={yes === false} onClick={() => setYes(false)} data-testid="answer-no">No</button>
         </div>
       </fieldset>
-      <button className="btn btn-primary btn-block" disabled={busy !== null || !photo || yes === null} aria-busy={busy !== null} onClick={send} data-testid="send-answer">
-        {busy ? <Busy label={busy} /> : sealed ? "Seal my answer" : "Send my answer"}
+      <button className="btn btn-primary btn-block" disabled={busy !== null || !photo || yes === null || !placeOk} aria-busy={busy !== null} onClick={send} data-testid="send-answer">
+        {busy ? <Busy label={busy} /> : sealed ? (claim ? "Take the seat and seal my answer" : "Seal my answer") : claim ? "Take the seat and send my answer" : "Send my answer"}
       </button>
-      {sealed && <p className="caption">Only a hash goes on chain now. Your answer and photo stay on this device until both checkers have sealed, then this page opens yours. Keep the page open.</p>}
+      {sealed && <p className="caption">Only a hash goes on chain now. Your answer, photo and location stay on this device until both checkers have sealed, then this page opens yours. Keep the page open.</p>}
       <p className="caption">Do not photograph people's faces. Only the place and the code.</p>
       {error && <Notice kind="error">{error}</Notice>}
     </div>
@@ -369,7 +580,8 @@ function Reveal({ job, session, onChange }: { job: Job; session: Session; onChan
     }
     setState("opening");
     try {
-      await api.reveal(job.check_id, { checker: session.account, yes: kept.yes, salt: kept.salt, evidence_hash: kept.evidenceHash, data: base64(kept.photo) });
+      const r = kept.reading ?? NO_READING;
+      await api.reveal(job.check_id, { checker: session.account, yes: kept.yes, salt: kept.salt, evidence_hash: kept.evidenceHash, data: base64(kept.photo), lat_e6: r.latE6, lon_e6: r.lonE6, accuracy_m: r.accuracyM });
       dropSealed(session.account, job.check_id);
       onChange();
     } catch (e) {
