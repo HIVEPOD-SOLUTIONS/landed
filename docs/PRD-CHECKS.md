@@ -95,7 +95,7 @@ The pot at the end is: fee, less Landed's cut, plus every penalty taken on this 
 - **Assignments are public** on chain. Sealed answers stop copying, not two checkers finding each other. Stakes and hidden tests make collusion costly, not impossible.
 - **Photos can be faked.** The contract stores only the photo's hash. People compare photos: the third checker, the requester and the examiner.
 - **One person could run many checker accounts.** Real money needs an identity check first. A zone has 24 seats for checkers on duty, and accounts with too small a deposit to be picked can sit in them.
-- **A matched answer cannot be appealed** by the requester in this version.
+- **An appeal is one chance, by the person who asked.** It needs three checkers who answered nothing before, and the first checkers keep what they were already paid.
 
 ## 6. Demo
 
@@ -118,4 +118,6 @@ The pot at the end is: fee, less Landed's cut, plus every penalty taken on this 
 
 **Not carried over from payouts:** providers, the simulated bank, attestors, quotes, deposit addresses, T-bill collateral, Paystack, CCTP, the Circle-USDC instance and the Smart Account Kit wallet. They remain at the tag `payouts-v4`.
 
-**Not built:** identity checks for checkers; appeals; a private draw; x402 payments for agents; GPS proof; mainnet.
+**Added after this document was first written (25 December 2026):** a private draw, location proof, appeals, an ID desk for checkers, x402 payments for agents and phone-test tooling. Their rules are in [DECISIONS.md](../DECISIONS.md); this document's rules table above predates them.
+
+**Not built:** a real identity provider; verifiable randomness; a real-phone result; mainnet.

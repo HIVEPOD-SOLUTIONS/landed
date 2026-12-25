@@ -105,3 +105,9 @@ payout product. The check product uses the same files with the service list chan
 what was run on this build.
 
 Not yet run: the GitHub Actions workflows themselves (they need the secrets above) and a real VM with a public domain.
+
+## x402 and the gateway on the VM
+
+The x402 route (`POST /v1/agent/checks`) builds its resource and status links from the request's forwarded headers, which Caddy sets, so nothing has to be configured. To force a public address, set `PUBLIC_URL` (for example `https://landed.example.com`) in `.env.vm`.
+
+The gateway account and its float of test tokens live in the state volume like every other key, and are created by the same first-start setup. A `docker compose down -v` throws them away with the rest of the state; a plain `down` keeps them. The gateway fronts one fee per paid request from that float, so keep an eye on it on a long-running server (`GET /v1/info` shows the account, and `npm run smoke -- x402` exercises it).

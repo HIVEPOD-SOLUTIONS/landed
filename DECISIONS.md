@@ -44,6 +44,29 @@ The owner was not asked first because no amount moved; it is listed here so the 
 
 **Reinstating a checker no longer wipes its failed tests.** The owner lifting a suspension used to set the failed-test count to zero, which also raised the reliability score back up. Now a separate count (`strikes`) runs towards the next suspension and is the only thing cleared.
 
+## Five more things, added the same day (25 December 2026)
+
+The first build listed five things as "not built": x402 payments for agents, identity checks, appeals, a private draw and location proof. The owner asked for all of them, plus a way to test on a real phone. Three of them move money, so the owner was asked first:
+
+| Question | Owner's answer |
+|---|---|
+| Who may appeal a finished check, and what do they put up? | **Only the requester, a bond of 3 x the fee.** |
+| If a panel overturns an answer, where does the original checkers' penalty go? | **To those who were right.** Each checker on the wrong side loses 50% of its stake (the usual wrong-answer rate); anyone penalised the first time for an answer the panel now backs is repaid first; the panel gets the rest. The fee already paid is not clawed back and the requester's first fee is not refunded. |
+| How strictly should the photo's location count? | **A requester can require it** (not "evidence only"): on a check that asks for a place, a checker whose reading is missing, too vague or too far cannot open its answer and is charged like one who sealed and never opened it (50% of the stake). |
+
+How each was built, and the choices made on the way (none changes an amount the owner did not choose):
+
+- **Appeals.** The window is the existing hold period, while the winners' stakes are still reserved, so nothing already paid has to be taken back. The demo's hold period went from 45 to 90 seconds so a person has time to read and decide (a time, not an amount). The panel is an ordinary check with three sealed answers (`panel = 3`, `appeal_of` set), so it reuses every rule and test of a check; it bars everyone who answered the check it reviews, and it draws publicly or privately as the first check did. Its fee is the bond. If the panel disagrees with the first answer, the bond is returned in full with no protocol cut, and the panel is paid by the checkers on the wrong side. An overturn is the same arithmetic as a hidden test that proved checkers wrong, at the usual 50% rate instead of 100%, so the repayment of an honest checker is the same code path in spirit. While an appeal is open, `release_stakes` and `reveal_test` are refused. `get_result` gained `settled`: true only when no appeal can change the answer any more; the example escrow waits for it.
+- **The beneficiary.** `create_check` takes an optional beneficiary: who is repaid on a refund, gets a bond back and may appeal. It exists for x402 (below): a gateway signs for an agent, and the agent must be the one repaid. Neither the requester nor the beneficiary can be picked as a checker on that check.
+- **The private draw.** The contract picks nobody. A checker registers the end of a hash chain and reveals one link per claim; a ticket is a hash of the check, its seed, the phase and the link; the first two valid winning claims take the seats and seal in the same call. It uses only SHA-256 on purpose. A verifiable-random-function draw would need elliptic-curve code on chain (BLS12-381 or similar) and a much larger test surface four days before the deadline; this gets the property that matters (nobody, the requester included, can know who will answer before they have answered) without it. It does not make the seed unpredictable to a validator: the seed still comes from Soroban's built-in randomness, so the testnet-only caveat on randomness stands. A hash-chain link can be used only once, in order, so a checker cannot try several secrets to win.
+- **Location.** The place and radius are part of the check; a reading is part of the sealed answer, so it cannot be swapped afterwards. The contract measures the distance in integer maths (a flat-earth approximation that is good to a few metres over the few kilometres that matter) and accepts a reading within `radius + accuracy` metres, with an accuracy no worse than 200 m. The phone runs the same arithmetic before sealing, so an honest checker is told to move closer instead of losing stake. A check that does not ask accepts any reading and records it. GPS can be faked; the README says so wherever it appears.
+- **Identity.** The contract trusts one ed25519 key (the ID desk) to sign that an identity (a salted hash, never an ID number) belongs to an account until a date. One identity holds one account. The desk can withdraw an identity with a signature anyone can relay: the holder is suspended and taken off duty, and the owner cannot lift that. Once a desk is set it can be replaced but not removed. The desk in this demo is **simulated**: it accepts any number once. That is labelled in the app and the docs.
+- **x402.** The stock x402 version 2 `exact` scheme on Stellar, and the official packages, with an in-process facilitator signed by the sponsor account. A custom scheme would have meant no stock client could pay. The agent pays a plain token transfer to a gateway account; the gateway fronts the fee, creates the check with the agent as beneficiary, and only then settles the agent's payment. So one fee is at risk (a payer who empties their account in the seconds between the check and the settlement) and the agent never pays for a check that was not created. The stock facilitator's fee ceiling (50,000 stroops) is too low for this token (a transfer simulates at about 125,000), so it is set to 400,000.
+- **Phones.** Tooling, not a result. `./landed phone` opens an https tunnel with a tool that is already installed, and `#/phone-check` tests the passkey, camera and location on the phone and says what each did. Nobody has used a real phone yet, and nothing here says so.
+- **A real in-place upgrade.** After the scenarios ran, the contract's version went from 2 to 3 on the live testnet deployment: a panel's own answer now counts as settled at once. The data layout did not change, so `npm run setup` upgraded it through its 60-second timelock with the checks and deposits in place ([docs/UPGRADING.md](docs/UPGRADING.md)).
+- **Less load on the network.** The public testnet RPC slowed to several seconds a call while this was built. The API no longer asks the chain about finished checks when a simulated checker polls (it knows from its own index), a checker that cannot reach the API carries on with the jobs it already holds, and upkeep is rarer.
+- **`./landed start` rebuilds the web app** when its code is newer than its build. Before, it built only when no build existed, so a start after a code change served the old page.
+
 ## Contract design
 
 - **Sealed answers.** Two answers given in the open would let the second checker copy the first. A seal is `SHA-256("landed.seal.v1" | check | checker | answer | salt | photo hash)`. It names the checker, so a seal copied off the chain cannot be opened by the copier.
@@ -90,12 +113,11 @@ Providers, the simulated bank, attestors, quotes, deposit addresses, T-bill coll
 
 ## Not built
 
-- Identity checks for checkers, so one person cannot hold many seats.
-- An appeal by the requester against a matched answer.
-- A private draw (assignments are public on chain).
-- Verifiable randomness (the draw uses Soroban's built-in randomness, fine for testnet only).
-- x402 payments so an agent can buy a check with one web request.
-- GPS or other location proof.
+- A real identity provider behind the ID desk (the demo's desk is simulated).
+- Verifiable randomness (the draw, and the private draw's seed, use Soroban's built-in randomness, fine for testnet only).
+- An appeal by a checker who lost, a second appeal, or a refund of the requester's first fee when an answer is overturned.
+- x402 from a passkey (smart) account, and x402 against a third party's facilitator or the hosted ones.
+- A real-phone result: passkeys, the camera and the location were tested with Chrome's stand-ins only.
 - More than one examiner, or a way to challenge the examiner.
 - User research: the interviews in `docs/INTERVIEWS.md`.
 - An audit, a legal review, mainnet.

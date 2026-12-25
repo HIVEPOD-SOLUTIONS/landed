@@ -18,9 +18,9 @@ contracts/landed/           the check contract (Rust) and all its tests
 contracts/passkey-account/  WebAuthn (P-256) smart account: one passkey, one account
 contracts/multisig-account/ M-of-N account that can own the contract
 contracts/milestone-escrow/ EXAMPLE consumer: pays a seller when Landed says yes (reads get_result)
-packages/shared/            types, hashes, chain client, the demo's made-up world, node helpers
+packages/shared/            types, hashes, draw chain and tickets, the location rule, the ID desk, chain client, the demo's made-up world, node helpers
 services/api/               question drafts, unsigned transactions, sponsored fees, photos, event index, SSE
-services/checker/           a SIMULATED checker; one process each for A to D
+services/checker/           a SIMULATED checker; one process each for A to G
 services/keeper/            calls advance / release_stakes
 services/examiner/          asks hidden tests through the public API and opens them
 apps/web/                   React web app
@@ -57,7 +57,12 @@ npm run upgrade          # upgrade the deployed contract IN PLACE (timelocked); 
 - **Upgrades must keep the stored data layout.** Adding a function is safe. Changing a stored struct (`Check`, `Slot`, `Checker`, `Rules`, `Totals`, `DataKey`) breaks reading old data. `dataLayout` (`packages/shared/src/node.ts`) fingerprints the data types in a build: `npm run upgrade` refuses a build whose fingerprint differs from the deployed code, and `npm run setup` deploys a new contract instead (keeping the accounts and the token). The fingerprint does not see `DataKey`, so a change there is yours to catch. Bump `VERSION` in `contracts/landed/src/lib.rs` when you upgrade a deployed contract to new behaviour.
 - **The zone list is the on-duty list.** `Zone(n)` holds exactly the checkers with `available == true` in that zone; `check_invariants` asserts it. Anything that changes `available` must go through `zone_add` / `zone_remove`. A penalty (`penalise`) and a suspension take a checker off duty.
 - **A simulated checker that the contract took off duty comes back by itself** (`upkeep` in `services/checker/src/agent.ts`), unless the demo sent it away with `/control/duty`. If a scenario needs a simulated checker to stay away, use `/demo/duty` with `hold`.
-- **Rust and TypeScript must hash identically.** `seal_of` and `test_seal_of` in the contract, `sealHash` and `testSealHash` in `packages/shared/src/encoding.ts`. The same five vectors are asserted in `contracts/landed/src/test.rs` and `packages/shared/test/golden.test.ts`. Change both or neither.
+- **Rust and TypeScript must hash identically.** `seal_of`, `test_seal_of`, `chain_step` and `ticket_of` in the contract, `sealHash`, `testSealHash`, `chainStep` and `ticketOf` in `packages/shared`. The same vectors are asserted in `contracts/landed/src/test.rs` and `packages/shared/test/golden.test.ts`. Change both or neither. The distance rule (`within` in the contract, `readingOk` in `geo.ts`) must agree too.
+- **The x402 gateway is a service account** (`state.gateway`): send from it nowhere else, and never use the issuer as the gateway (a transfer from or to the issuer is a mint or a burn, which the stock facilitator refuses). Settlements are sent from the sponsor account, so they go through the API's `oneAtATime` like every other sponsor call.
+- **The web app is built only when its code is newer than its build.** If a page looks old, `npm run build:web`. `./landed start` does it for you now.
+- **The public testnet RPC gets slow.** Every extra chain call a polling program makes is multiplied by seven checkers. Ask the chain only about what is still live; use the API's own events index for the rest (`jobsFor` in `services/api/src/app.ts`).
+- **Hash chains are for one use.** A simulated checker's draw chain is derived from its key and a generation number; a replacement is always the next generation, never an old one (the old links are public). A person's chain root lives in their browser's storage only.
+- **The question's hash covers the place.** Change `QuestionRecord` and every check's `question_hash` changes; the geofence in the record must equal the one sent to the contract (both go through `toE6`).
 - Money is a `bigint` in code and an integer **string** in JSON. Never a float.
 - The contract's invariants are checked after every call in `check_invariants` (test.rs). Keep that test green.
 - A simulated checker writes its answer and salt to SQLite **before** sealing. Do not reorder that: without them it can never open its answer.

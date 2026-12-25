@@ -10,7 +10,7 @@ Everything here is true of the code in this repository. Items marked **OWNER** a
 
 ## Short description (about 280 characters)
 
-Price feeds tell a contract what gold costs. Landed tells it whether the cement arrived. A Soroban contract picks two staked checkers at random; they visit, seal their answers, then reveal. A match is the answer. A liar pays the two who were right. Hidden tests catch collusion.
+Price feeds tell a contract what gold costs. Landed tells it whether the cement arrived. A Soroban contract picks two staked checkers (privately, if asked); they visit, seal answers and a location, then reveal. A match is the answer. Liars pay, hidden tests and appeals catch collusion, and agents buy checks with x402.
 
 ## Full description
 
@@ -27,12 +27,20 @@ You ask one yes/no question about one place and lock a small fee.
 5. A checker who stays away is charged, taken off duty and replaced. If nobody is left, the requester gets the fee back plus every penalty.
 6. Some checks are **hidden tests** with a known answer that look like any other check. Two checkers who agree on a wrong answer are paid, then lose their whole stake when the examiner opens the test. An honest checker who was outvoted is repaid.
 
+And, on top of that:
+
+- **A private draw** picks nobody in advance: checkers with a winning ticket (from a hash chain only they hold) take a seat after they have been, so nobody can know who will answer.
+- **Location proof**: a check can require the photo to be taken within a radius. The reading is sealed with the answer; a missing or faraway one cannot be opened and costs the same as hiding the answer.
+- **Appeals**: the requester can dispute a final answer for a bond of three times the fee. A panel of three fresh checkers decides; an overturned answer is replaced and the wrong side pays the panel.
+- **One person, one account**: the contract trusts an ID desk's signature to bind an identity to one account (the demo's desk is simulated and checks nothing), and the desk can withdraw an identity for good.
+- **x402 for agents**: an agent buys a check with one web request, paying with the stock x402 client. The gateway fronts the fee and names the agent as beneficiary, so a refund goes straight to it.
+
 The result is on chain: another contract calls `is_yes(check_id)`; an app calls `GET /v1/results/:id`.
 
 > **Make a checker lie. Watch the truth land anyway.**
 
 ### Who it is for
-Escrow apps that release money against real-world progress, lenders who need to know a business exists, aid groups monitoring projects where their staff cannot go, and AI agents that can pay but cannot see. On the other side: people with a phone who can be paid to go and look.
+Escrow apps that release money against real-world progress, lenders who need to know a business exists, aid groups monitoring projects where their staff cannot go, and AI agents that can pay but cannot see (they buy a check with one x402 request). On the other side: people with a phone who can be paid to go and look.
 
 ### What is different
 On Stellar, **Proof or Pay** (also a Full Orbit entry) uses a similar toolbox: a random bonded jury, sealed votes and a code in a photo. Its jury judges a claimant's photo from wherever the jurors are, about a personal promise. In Landed nobody's claim is being judged: the two checkers each go to the place and produce their own evidence, independently, and the result is a general answer other contracts read. Landed also adds hidden known-answer tests. On Solana, **TrueSpot** uses one photographer, an AI pre-check and the asker's own approval. (Read from both READMEs on 25 December 2026; their code was not reviewed.)
@@ -55,19 +63,30 @@ Run `./landed`, then open http://localhost:4000.
 | 2:35 | *This was a hidden test* appears | "But this check was a hidden test. Nothing marked it until now. Both just lost their whole stake." |
 | 2:50 | Close | "Make a checker lie. The truth lands anyway." |
 
-Optional, on a phone over HTTPS: **Be a checker**, **Ask a practice question**, take a live photo, seal, and get paid.
+Extra scenes (about 90 seconds more, or a second video):
+
+| Do | Say |
+|---|---|
+| **Ask** with *Hide who the checkers are* and *Require the photo to be taken at the place*; show *Nobody is picked yet* | "Nobody is picked when I ask. Each checker works out for itself whether it holds a winning ticket, goes, then takes a seat and seals in one step. Nobody, me included, can know who will answer." |
+| Show the readings: *Near the place, about 43 m away* | "Each answer carries where the phone said it was, sealed with it. A faraway reading cannot even be opened." |
+| Pick **Both lie the same way**, then press **Appeal for 6.00 tUSDC** within the countdown | "Two liars agreed, so they were paid. I appeal. Three fresh checkers decide." |
+| Show *A panel overturned this answer* | "The answer is replaced. The liars lost half their stake, the panel was paid from it, and my bond came back." |
+| Terminal: `npm run agent -- --question "Is the roof on?" --place "Plot 14, Lekki" --zone 1 --place-id plot-14` | "An AI agent just bought a check with one request, paid with x402. Landed's gateway fronted the fee and named the agent as the beneficiary." |
+
+Optional, on a phone over HTTPS (`./landed phone`): **Be a checker** (type any ID number: the simulated ID desk checks nothing), **Ask a practice question** or **Ask one as a private draw**, take a live photo, share the location, seal, and get paid. Open `#/phone-check` first to see what that phone's passkey, camera and location do.
 
 ## What is real and what is simulated
 
 | Real | Simulated |
 |---|---|
-| The Soroban contract and every rule in it; all token transfers on Stellar testnet | **The four checkers in the demo zone**: programs, not people, labelled "simulated" everywhere |
+| The Soroban contract and every rule in it; all token transfers on Stellar testnet | **The seven checkers in the demo zone**: programs, not people, labelled "simulated" everywhere |
 | The random draw of two checkers; stakes reserved from their deposits | **The places and their truth**: made up |
 | Sealed answers (commit and reveal), checked on chain | **The pictures** those checkers attach: drawings marked "Simulated photo" |
 | Penalties, payments, refunds and the insurance pool, with exact accounting | **The token**: a self-issued `tUSDC`, not Circle's USDC |
-| Hidden tests whose seal commits to the answer in advance | **What the examiner knows**: the demo's made-up truth |
+| Hidden tests whose seal commits to the answer in advance; the private draw; appeals; the location rule | **What the examiner knows**: the demo's made-up truth |
+| An x402 payment from a testnet account, settled by Landed's own facilitator | **The agent**: a throwaway testnet account paying with the test token |
 | Passkey smart accounts (P-256 checked on chain) and sponsored fees | **Timing**: minutes, not hours |
-| A person being a checker: register, deposit, live photo, seal, automatic reveal | **Identity checks**: none |
+| A person being a checker: register, deposit, live photo, location, seal, automatic reveal | **The ID desk**: it checks nothing, and signs any number once |
 | A keeper anyone can run; timelocked in-place upgrades; OpenZeppelin Ownable and Pausable | **Upkeep of the simulated checkers**: they come back on duty and top up by themselves, and the demo's owner key lifts their suspensions |
 
 ## Proof you can check
@@ -110,7 +129,7 @@ The checkers are simulated programs in every scenario except `people`. Times inc
 | Criterion | Where to look |
 |---|---|
 | **Working product** | One command starts everything. Every scenario in `docs/EVIDENCE.md` ran on testnet, and `./landed ui-tour` drives the real web app in Chrome (`docs/UI-TOUR.md` is its record). `docs/CLEAN-CLONE.md` records a run from a fresh clone. |
-| **Innovation** | A human-observation oracle: random staked checkers, sealed answers, a third checker on disagreement, and hidden known-answer tests whose seal cannot be told from a real check. The result is one view call for any contract. |
+| **Innovation** | A human-observation oracle: random staked checkers, sealed answers, a third checker on disagreement, hidden known-answer tests whose seal cannot be told from a real check, a private draw by hash-chain tickets, location proof, appeals, and x402 so agents can buy answers. The result is one view call for any contract, and it says when it can no longer change (`settled`). |
 | **Market fit** | **OWNER:** add what you learn from the interviews in `docs/INTERVIEWS.md`. Without them the market-fit claim is untested. |
 | **Code quality** | Small modules, contract tests with randomised exact-accounting invariants, hashes checked to match between Rust and TypeScript, and honest docs (`docs/TRUST.md`, `DECISIONS.md`). |
 
@@ -119,9 +138,11 @@ The checkers are simulated programs in every scenario except `people`. Times inc
 - Testnet, simulated checkers and a test token only.
 - The examiner is one trusted key. The owner is one key in the demo and can upgrade the contract after a public timelock (60 seconds in the demo).
 - The random draw uses Soroban's built-in randomness, which is fine for testnet only.
-- Assignments are public, so two checkers could find each other. Photos can be faked. One person could run many accounts, and a zone's 24 seats could be squatted. Stakes and hidden tests make lying costly, not impossible.
-- A requester cannot appeal a matched answer.
-- Passkeys and the camera were tested with Chrome's software stand-ins, not a physical sensor or a phone camera.
+- In a public draw the assignments are public, so two checkers could find each other (a private draw hides them until they have answered). Photos and locations can be faked. A zone's 24 seats could be squatted. Stakes, hidden tests and appeals make lying costly, not impossible.
+- The ID desk is simulated: nothing is checked. The contract's identity rules are real; who the desk is, is not.
+- An appeal is one chance, by the requester, for a bond, and needs three checkers who answered nothing before.
+- x402: the gateway fronts one fee, only simple (G) accounts pay, and no third party's facilitator was used.
+- Passkeys, the camera and the location were tested with Chrome's software stand-ins, not a physical sensor or a phone. `./landed phone` and `#/phone-check` are there so the owner can test a real phone in minutes; no result is claimed.
 - The fee, stake and penalty sizes are assumptions. No user research has been done yet.
 - An independent audit and legal review are required before any real money.
 

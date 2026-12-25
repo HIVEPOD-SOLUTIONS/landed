@@ -21,11 +21,19 @@ Some checks are **hidden tests** with a known answer. They look like any other c
 
 **Price feeds tell a contract what gold costs. Landed tells it whether the cement arrived.**
 
+### Beyond the basics
+
+- **A private draw.** Ask for the checkers not to be picked in advance. Nobody is chosen when you ask: each checker works out, from a hash chain only it holds, whether it has a winning ticket, goes to the place, then takes a seat and seals its answer in one transaction. Nobody, the person who asked included, can know who will answer, so nobody can be paid or pressed to say what they want.
+- **Location proof.** Ask for the photo to be taken within a radius of the place. The phone's location reading is sealed with the answer. A checker whose reading is missing, too vague or too far cannot open its answer, and is charged like one who hid it. A phone's location can be faked, so this raises the cost of lying; it is evidence, not proof.
+- **Appeals.** If you think a final answer is wrong, appeal while the winners' stakes are still held, with a bond of 3 times the fee. A panel of three checkers who answered nothing before decides. If it overturns the answer, the answer is replaced, those who were wrong lose half their stake to the panel, and your bond comes back.
+- **One person, one account.** The contract trusts one key (an ID desk) to say which identity belongs to which checker account, and refuses a second account for the same identity. The desk in this demo is **simulated: it checks nothing**. The desk can withdraw an identity for good.
+- **Agents pay with x402.** An AI agent buys a check with one web request, using the stock x402 client on Stellar. Landed's gateway fronts the fee and names the agent as beneficiary, so a refund goes straight back to the agent on chain ([docs/X402.md](docs/X402.md)).
+
 ### Who it is for
 
 | Who | Needs | Uses Landed through |
 |---|---|---|
-| **Requester**: a person, an escrow app, a lender, an aid group, an AI agent | A yes/no about a physical place that does not rest on one person's word | The web app or the API |
+| **Requester**: a person, an escrow app, a lender, an aid group, an AI agent | A yes/no about a physical place that does not rest on one person's word | The web app, the API, or one x402 request |
 | **Checker**: someone near the place with a phone | Paid work, joined with a fingerprint | The checker page |
 | **Another contract**: escrow, loan, grant | A result it can read on chain | `is_yes(check_id)` |
 
@@ -39,14 +47,16 @@ Needs Node 22.12 or newer and internet access. No Rust toolchain, no wallet, no 
 
 `./landed` finds Node 22 by itself (including under nvm), installs dependencies on the first run, and works from a fresh terminal with no setup. Plain `npm install && npm run demo` also works if Node 22 is already your default.
 
-It checks prerequisites, creates throwaway testnet accounts and funds them with test XLM (friendbot), deploys the contract (or reuses the saved one), creates the self-issued test token `tUSDC`, registers four simulated checkers with deposits, builds the web app, starts every service and prints a URL: **http://localhost:4000**. The first run takes six to seven minutes, most of it creating and funding the testnet accounts (measured from a fresh clone: [docs/CLEAN-CLONE.md](docs/CLEAN-CLONE.md)). Later runs take under a minute.
+It checks prerequisites, creates throwaway testnet accounts and funds them with test XLM (friendbot), deploys the contract (or reuses the saved one), creates the self-issued test token `tUSDC`, sets up a simulated ID desk, registers seven simulated checkers (each with an ID desk statement, a draw chain and a deposit), builds the web app when it is missing or older than its code, starts every service and prints a URL: **http://localhost:4000**. The first run takes several minutes, most of it creating and funding the testnet accounts ([docs/CLEAN-CLONE.md](docs/CLEAN-CLONE.md) has a measured run). Later runs take under a minute.
 
-If the contract code changed since the saved deployment, the start upgrades the contract in place through its timelock. If the new code stores its records differently, an in-place upgrade would break every existing check, so the start deploys a new contract instead and keeps the accounts and the token ([docs/UPGRADING.md](docs/UPGRADING.md)).
+If the contract code changed since the saved deployment, the start upgrades the contract in place through its timelock (the live testnet contract was upgraded this way, from version 2 to 3: [docs/UPGRADING.md](docs/UPGRADING.md)). If the new code stores its records differently, an in-place upgrade would break every existing check, so the start deploys a new contract instead and keeps the accounts and the token.
 
 | | |
 |---|---|
 | `./landed start` | Run it in the background (then `status`, `logs`, `stop`) |
-| `./landed smoke [scenario]` | Run one scenario against the running demo and print explorer links |
+| `./landed smoke [scenario]` | Run one scenario against the running demo and print explorer links (`normal`, `liar`, `identity`, `private`, `location`, `appeal`, `x402`, and more) |
+| `./landed phone` | An https address for a **real phone**, to the running demo ([docs/PHONE-TEST.md](docs/PHONE-TEST.md)) |
+| `npm run agent -- --question "…" --place "…" --zone 1` | Buy a check as an AI agent, paying with x402 ([docs/X402.md](docs/X402.md)) |
 | `./landed ui-tour` | Drive the real web app in Chrome |
 | `./landed test` / `./landed contract-test` | TypeScript tests / contract tests |
 
@@ -58,15 +68,20 @@ If the contract code changed since the saved deployment, the start upgrades the 
 4. The answer lands: **Yes**. The liar's card says *lost 5.00 tUSDC*. The other two say *paid 3.40 tUSDC*. Every step links to its transaction.
 5. Back on **Ask**, press **Two checkers lie together** under **Run a hidden test**. They match, so they are paid. Seconds later the page says *This was a hidden test* and both lose their stake.
 
+6. Back on **Ask**, tick **Hide who the checkers are until they answer** and **Require the photo to be taken at the place**, and ask again. The page says nobody is picked yet. Checkers take their seats one by one as they hold winning tickets, and each reading is shown as *near the place*.
+7. Pick **Both lie the same way**. Two checkers agree on a wrong answer and are paid. Before the clock runs out press **Appeal for 6.00 tUSDC** (sign with your passkey). A panel of three fresh checkers answers, the first answer is replaced, the two liars lose 5.00 tUSDC each and your bond comes back.
+
 Other things to pick: **One stays away** (charged, taken off duty and replaced), **One hides its answer** (same cost as lying), **A liar wins the vote** as a hidden test (the honest checker is repaid). On a live check, the **Demo controls** let you change one simulated checker's mind while it "travels".
 
 ### Be a checker from your phone
 
-Open **Be a checker**, register, press **Get test tokens** and **Deposit**. Then press **Ask a practice question**: the demo asks a made-up question in your zone with the simulated checkers off duty except one, so you are sure to be picked. Open the camera, take the photo, answer, and press **Seal my answer**. When the other checker has sealed, the page opens your answer by itself and you are paid.
+Open **Be a checker**, type any ID number you make up (the simulated ID desk checks nothing, and accepts a number once), register, press **Get test tokens** and **Deposit**. Then press **Ask a practice question**: the demo asks a made-up question in your zone with the simulated checkers off duty except one, so you are sure to be picked. Open the camera, take the photo, answer, and press **Seal my answer**. When the other checker has sealed, the page opens your answer by itself and you are paid.
 
 If you are picked and do not answer in time, you are charged and the contract takes you off duty, so you are not picked again while you are away. Press **Go on duty** when you can answer again. If you know you will be away, press **Go off duty** first: that costs nothing.
 
-A phone needs the page over HTTPS for passkeys and the camera, so use a deployed copy (below), not `localhost`.
+Press **Ask one as a private draw** instead to be picked by ticket: nobody is picked, you and the simulated checker both hold a winning ticket, you go, take a photo, press **Share my location**, and **Take the seat and seal my answer** (one passkey signature).
+
+A phone needs the page over HTTPS for passkeys, the camera and the location, so use a deployed copy (below) or `./landed phone`, not a plain `http://` address. Open `#/phone-check` first: it tests the passkey, the camera and the location on that phone and shows what each did. **No real phone has been tried yet** ([docs/PHONE-TEST.md](docs/PHONE-TEST.md)).
 
 ### Put it online
 
@@ -99,6 +114,26 @@ Every checker penalised here is also **taken off duty**: someone who did not ans
 
 If a replacement is needed and nobody eligible is left, or the check has used its five slots, the requester is refunded with every penalty taken.
 
+### The private draw
+
+With `private_draw` the contract picks nobody. It records how many checkers could hold a ticket (the pool) and a seed nobody could know before. A checker registers the END of a hash chain (x_N, where x_(i+1) = H(x_i) and only the checker knows x_0). To claim a seat it reveals the link just below the end, which anyone can check hashes to the end; that link becomes the new end, so it works once and the next one cannot be guessed. A ticket is a hash of the check, its seed, the phase and the link. It wins at or below a threshold that gives about three winners among the pool, doubling each round if too few claim (`CLAIM_ROUNDS` = 4: in the last everyone on duty may). The first two valid claims take the seats and seal in the same call, so nothing about who holds a ticket is public until they have already answered. A third seat (the extra answer in the open) is claimed the same way. The hash-chain construction is deliberately simple: no new cryptography beyond SHA-256.
+
+### Location
+
+A check can carry a place (latitude and longitude in millionths of a degree, and a radius). A reading is a position and its accuracy in metres. The reading is part of the sealed answer. When a checker opens its answer the contract refuses a reading that is missing, less accurate than 200 m, or further than `radius + accuracy` from the place (flat-earth integer arithmetic, no floating point on chain). The checker is then charged like one who sealed and never opened. A check that does not ask accepts any reading, including none, and records it.
+
+### Appeals
+
+The person who asked (the beneficiary) can appeal a final answer once, while the winners' stakes are still held (the hold period). The bond is the fee times `appeal_bond_multiple` (3). The panel is a normal check of three sealed answers from checkers who did not answer the first one (drawn publicly or privately, as the first check was); the majority wins. If the panel agrees, the bond pays it like a fee. If it does not, the answer is **replaced**: each checker on the wrong side loses 50% of its stake, a checker who had been penalised for an answer the panel now backs is repaid first, the panel is paid the rest, and the bond comes back with no cut. Stakes cannot be released and a hidden test cannot be opened while an appeal is open. If the panel cannot answer, the first answer stands and the bond is repaid. `get_result` has a `settled` flag that is true only when no appeal can change the answer any more; a contract that moves money should wait for it.
+
+### Identity
+
+When the owner has set an ID desk key, `register_checker` needs the desk's signed statement that one identity (a salted hash) belongs to this account until a date. One identity can hold one account. A checker without a valid statement is not picked. The desk can withdraw an identity: the account holding it is suspended and taken off duty at once, and neither the identity nor a new account can come back with it. The owner cannot lift that.
+
+### The beneficiary
+
+`create_check` can name a beneficiary: who is repaid on a refund, gets a bond back and may appeal. It is the requester unless another is named. A gateway that fronts the fee for an agent names the agent, so a refund goes straight to the agent on chain and the gateway never holds it. Neither the requester nor the beneficiary can ever be picked as a checker on that check.
+
 ### The money rules
 
 | Rule | Demo value |
@@ -111,8 +146,12 @@ If a replacement is needed and nobody eligible is left, or the check has used it
 | Did not show up | Loses 10% of the stake (1), paid to the two who were right |
 | Failed hidden test | Loses 100% of the stake (10), to the insurance pool |
 | No answer reached | Requester gets the fee back plus all penalties |
+| Photo not taken at the place, on a check that required it | Treated as a sealed answer never opened: loses 50% of the stake (5) |
+| Appeal | Only the person who asked, once, while stakes are held. Bond 3 x the fee (6). Each of the three panel checkers stakes 5 x the bond (30) |
+| Appeal, the panel agrees | The bond pays the panel like a fee (Landed keeps 10%) |
+| Appeal, the panel overturns | Each checker on the wrong side loses 50% of its stake (5), anyone penalised for being right is repaid first, the panel gets the rest, the bond is returned with no cut. The fee already paid out is not clawed back and the requester's first fee is not refunded |
 
-A rule change applies to new checks only: each check keeps a copy of the rules it started with. The numbers are untested assumptions. Chosen by the owner on 25 December 2026 ([DECISIONS.md](DECISIONS.md)).
+A rule change applies to new checks only: each check keeps a copy of the rules it started with. The numbers are untested assumptions. The first set was chosen by the owner on 25 December 2026, and the appeal and location rows were chosen by the owner later the same day ([DECISIONS.md](DECISIONS.md)). The demo's hold period is 90 seconds, which is also how long the requester has to appeal.
 
 ### Hidden tests
 
@@ -131,8 +170,13 @@ POST /v1/checks                 ask: who, where, the question, the fee, consent
 POST /v1/actions/tx             an unsigned transaction for a classic account to sign
 POST /v1/sponsored/prepare      the same for a passkey account (the sponsor pays the fee)
 GET  /v1/checks/:id             the live state, the checkers, the photos, the timeline
-GET  /v1/results/:id            the short answer: {"status":"final","answer":"yes","proof":{"tx":"…"}}
+GET  /v1/results/:id            the short answer: {"status":"final","answer":"yes","settled":true,"proof":{"tx":"…"}}
+POST /v1/agent/checks           buy a check with x402: 402 with the price, then pay and send it again
+GET  /v1/identity               is there an ID desk, and what it checks
+POST /v1/identity/attest        the (simulated) ID desk signs an ID number for an account
 ```
+
+`POST /v1/checks` also takes `private: true` and `location: {lat, lon, radius_m}`. Actions through `/v1/actions/tx` and `/v1/sponsored/prepare` include `open_appeal`, `claim_seal`, `claim_decide`, `verify_identity` and `set_chain`.
 
 Another contract reads the answer directly:
 
@@ -144,7 +188,9 @@ match landed.is_yes(&check_id) {
 }
 ```
 
-`contracts/milestone-escrow` is a working example: a buyer locks a payment for a seller against one check, and anyone can call `settle` once Landed has an answer. Yes pays the seller; no, or a check that ended with no answer, refunds the buyer. Its tests run it against the real check contract, and the `escrow` scenario runs it on testnet. It is an example, not a product.
+`is_yes` is true as soon as the answer is final. An appeal can still replace it until `get_result(check_id).settled` is true, so move money on `settled`.
+
+`contracts/milestone-escrow` is a working example: a buyer locks a payment for a seller against one check, and anyone can call `settle` once Landed has an answer. Yes pays the seller; no, or a check that ended with no answer, refunds the buyer. It waits for `settled`, so an appeal cannot pay the wrong party. Its tests run it against the real check contract, and the `escrow` scenario runs it on testnet. It is an example, not a product.
 
 ## Testnet proof
 
@@ -183,19 +229,20 @@ The checkers are simulated programs in every scenario except `people`. Times inc
 
 | | |
 |---|---|
-| **The four checkers in the demo zone** | Programs (`services/checker`), not people. They read a made-up truth and attach a drawing marked "Simulated photo". The app labels them "simulated" everywhere. |
-| **The places** | Made up. Nobody visits anywhere. |
+| **The seven checkers in the demo zone** | Programs (`services/checker`), not people. They read a made-up truth and attach a drawing marked "Simulated photo". They report a location near the made-up place. The app labels them "simulated" everywhere. |
+| **The places** | Made up (real streets, made-up buildings). Nobody visits anywhere. |
 | **The token** | A self-issued `tUSDC` with a Stellar Asset Contract. Not Circle's USDC. |
-| **Timing** | Two minutes to answer, 45 seconds to open, not hours. |
+| **Timing** | Two minutes to answer, 45 seconds to open, 90 to appeal, not hours. |
 | **What the examiner knows** | The demo's made-up truth. A real examiner would have to know the answer some other way. |
-| **Identity checks** | None. Anyone can register as a checker on testnet. |
-| **Upkeep of the simulated checkers** | A person comes back on duty and tops up a deposit when they choose to. The simulated checkers do both by themselves, and the demo's owner key lifts their suspensions without looking, so a demo that runs for days does not run out of checkers. |
+| **The ID desk** | **Simulated: it checks nothing.** It accepts any ID number once and signs a salted hash of it. A real network would put a real identity provider behind the same signature. What the contract enforces (one identity, one account; a statement that runs out; withdrawal for good) does not depend on that. |
+| **The agent in the x402 scenario** | A throwaway testnet account paying with the test token. |
+| **Upkeep of the simulated checkers** | A person comes back on duty and tops up a deposit when they choose to. The simulated checkers do both by themselves, renew their ID desk statements and draw chains, and the demo's owner key lifts their suspensions without looking, so a demo that runs for days does not run out of checkers. |
 
-**Real:** the Soroban contract and all its logic, the random draw, every transaction, deposits, stakes, penalties and payments, sealed answers checked on chain, passkey signatures checked on chain (P-256), sponsored fees, and a person being a checker from a phone with a live photo.
+**Real:** the Soroban contract and all its logic, the random draw and the private draw, the location rule, appeals, the identity rule, every transaction, deposits, stakes, penalties and payments, sealed answers checked on chain, passkey signatures checked on chain (P-256), sponsored fees, x402 payments settled on testnet with the stock client, and a person being a checker from a phone browser with a live photo and a location (tested with Chrome's stand-ins, not yet a real phone).
 
 ## What you have to trust
 
-Read [docs/TRUST.md](docs/TRUST.md). In short: the examiner is one trusted key; the random draw uses Soroban's built-in randomness, which is fine for testnet only; assignments are public, so two checkers could collude; photos can be faked; one person could run many accounts; a matched answer cannot be appealed. Stakes and hidden tests make lying costly, not impossible.
+Read [docs/TRUST.md](docs/TRUST.md). In short: the examiner is one trusted key; the ID desk is one trusted key (a simulated one here); the random draw and the private draw's seed use Soroban's built-in randomness, which is fine for testnet only; in a public draw the assignments are public, so two checkers could collude (a private draw hides them until they have answered); photos and locations can be faked; an appeal is one chance, by one person, for a bond. Stakes, hidden tests and appeals make lying costly, not impossible.
 
 ## Tests
 
@@ -208,8 +255,8 @@ Read [docs/TRUST.md](docs/TRUST.md). In short: the examiner is one trusted key; 
 npm run evidence         # the whole scenario set on testnet; rewrites docs/EVIDENCE.md and the summary above
 ```
 
-- **Contract (Rust):** 70 tests: 50 for the check contract, 5 for the example escrow (run against the real check contract), 7 for the multisig account, 8 for the passkey account. Every state and every time-based transition; the exact boundary of each deadline (works at the deadline, fails one second later); a reveal that does not match its seal; a seal copied from another checker; the draw never picking the requester, an off-duty, suspended or under-funded checker, or the same checker twice; a checker who misses a check going off duty and freeing its seat; hidden tests, including the honest checker being repaid; a payment that cannot be delivered waiting to be claimed; pause blocking only new business; and **randomised sequences** that mix every call, with checkers who lie, stay away and hide, and check exact token accounting, and that each zone lists exactly its checkers on duty, after each step.
-- **Golden hashes:** the sealed-answer hash and the hidden-test seal are computed in Rust and in TypeScript, and the same five vectors are asserted by both.
+- **Contract (Rust):** the check contract's tests cover every state and every time-based transition; the exact boundary of each deadline; a reveal that does not match its seal; the draw never picking the requester, the beneficiary, someone off duty, suspended, without a valid ID desk statement or under-funded; hidden tests; the ID desk (open registration, one identity per account, expiry, renewal, withdrawal); the private draw (nobody picked at creation, tickets, the hash chain used once and in order, widening, refund, the extra answer in the open, a fresh round after hidden answers); locations (near, far, vague, missing, nonsense, the sealed reading, the distance at the scale that matters); appeals (upheld, overturned, repaying the checker penalised for being right, who may appeal and when, stakes held while open, no panel possible, a private panel); the beneficiary; and **randomised sequences** that mix every call, including private draws, locations, appeals and hidden tests, with exact token accounting checked after each step. The example escrow, the multisig account and the passkey account have their own tests.
+- **Golden hashes:** the sealed-answer hash (with and without a location), the hidden-test seal, the draw chain's step and a ticket are computed in Rust and in TypeScript, and the same vectors are asserted by both.
 - **TypeScript:** tests for the hashes, the simulated checker (it keeps its sealed answer across a restart, only trusts a question that matches the hash on chain, staggers its answers, and comes back on duty by itself), the data-layout fingerprint that decides between an in-place upgrade and a new contract, the keeper (two keepers are safe), the examiner (a test is asked through the public API with nothing that marks it), the API's timeline words, demo plans, the rule for which transactions it will relay, and passkey sign-in.
 
 ## Repository layout
@@ -219,13 +266,13 @@ contracts/landed/           the check contract (Rust) and its tests
 contracts/passkey-account/  WebAuthn (P-256) smart account: one passkey, one account
 contracts/multisig-account/ M-of-N account that can own the contract
 contracts/milestone-escrow/ EXAMPLE: an escrow that pays a seller when Landed says yes
-packages/shared/            types, hashes, chain client, the demo's made-up world, node helpers
-services/api/               question drafts, unsigned transactions, sponsored fees, photos, event index
-services/checker/           a SIMULATED checker (run four times: A to D)
+packages/shared/            types, hashes, the draw chain and tickets, the location rule, the ID desk, chain client, the demo's made-up world, node helpers
+services/api/               question drafts, unsigned transactions, sponsored fees, photos, event index, the simulated ID desk, the x402 gateway
+services/checker/           a SIMULATED checker (run seven times: A to G)
 services/keeper/            time-based calls: advance, release_stakes
 services/examiner/          asks hidden tests and opens them
 apps/web/                   React web app: landing, ask, live check, be a checker, network
-scripts/                    setup, demo, stack, scenarios, evidence, ui-tour
+scripts/                    setup, demo, stack, scenarios, evidence, ui-tour, agent (x402), phone (https tunnel)
 deploy/                     compose files and Caddy for a VM (the Dockerfile is at the root)
 artifacts/landed.wasm       the built contract
 docs/PRD-CHECKS.md  docs/TRUST.md  DECISIONS.md  AGENTS.md  LICENSE
@@ -238,10 +285,13 @@ To rebuild the contract you need Rust, the `wasm32v1-none` target and [stellar-c
 - **Testnet, simulated checkers and a test token only.** One examiner, one owner key. No rate limiting on the API.
 - **Zones are small.** The draw reads and writes the record of every checker on duty in the zone, so a zone has 24 seats for checkers on duty. (A transaction must declare what it will write, and the random pick in a simulation is not the pick made when it runs.) A checker who goes off duty, or is taken off duty for missing a check, frees its seat. An account whose deposit is too small to be picked can still sit in one: nothing stops that yet.
 - **Transactions that race can fail and have to be sent again.** A Soroban transaction declares in advance what it will read and write, from a simulation against the ledger as it is at that moment. Every transaction Landed builds declares a margin over what its simulation used, which absorbs an entry that grew in the meantime (another checker going on duty in the same zone, for example). A margin cannot absorb a change in *which* entries are touched: a second answer that now settles the check and pays, or a draw in a zone where a checker went on duty a moment earlier. Those fail on chain and are sent again: the simulated checkers and the keeper on their next round, the sponsor once. The simulated checkers also stagger their answers to make it rare. A person who pays their own fee has to press the button again.
-- **A requester cannot appeal a matched answer.** Only a hidden test shows two matching checkers were wrong.
-- **No identity check.** One person could register many accounts.
-- **No x402 payments, no GPS proof, no private draw, no mainnet.** Not built.
-- **Passkeys and the camera were tested with software stand-ins** (Chrome's virtual authenticator and fake camera device), not yet with a physical fingerprint sensor or a phone camera.
+- **An appeal is one chance, for the person who asked.** It needs three checkers who answered nothing before, so a zone with fewer than five on duty cannot be appealed. The fee already paid to the first checkers is not clawed back, and the requester's first fee is not refunded on an overturn. Only a requester with 6 spare tokens can appeal.
+- **The ID desk is simulated.** Nothing is checked. The contract's rules about identity are real; who the desk is, is not.
+- **A private draw is fair only if the seed is.** The seed comes from Soroban's built-in randomness (testnet-grade). Claims are first come first served among the winning tickets, so a checker can travel and lose the race; and once a checker has claimed, who it is is public. It hides who will answer from the requester and from other checkers until they have answered, not afterwards.
+- **A location can be faked.** A phone's location is a number a browser add-on or a rooted phone can change, and indoors it drifts. A check that requires one makes lying costlier; it proves nothing, and a checker can lose stake to a bad reading (the app tells it before it seals).
+- **x402: one fee is at risk and only simple accounts pay.** The gateway fronts the fee before the agent's payment settles, so a payer who empties their account in the seconds between the two costs the gateway one fee. Only G accounts can pay. The token is a test token. Not tried with a third party's facilitator ([docs/X402.md](docs/X402.md)).
+- **Passkeys, the camera and the location were tested with software stand-ins** (Chrome's virtual authenticator, fake camera device and emulated position), not with a physical phone. `./landed phone` and `#/phone-check` are there so that can be done in minutes; the results table in [docs/PHONE-TEST.md](docs/PHONE-TEST.md) is empty until someone does it.
+- **No mainnet.** Not built.
 - **The passkey account is not audited**, has one key and no recovery.
 - **Ownership and pausing use an unreleased OpenZeppelin Stellar Contracts commit**, because no release supports `soroban-sdk` 30 yet.
 - **No user research yet.** The interviews in `docs/INTERVIEWS.md` are not done. The fee, stake and penalty sizes are assumptions.
@@ -259,7 +309,7 @@ Read from each project's README on 25 December 2026. Their code was not reviewed
 
 ## History
 
-Until 24 December 2026 this repository held a different product under the same name: a payout network where a backup provider takes over when the first one fails. It was converted to the check network on 25 December at the owner's request. The payout product, with its contract (version 4) and its testnet evidence, is kept at the git tag **`payouts-v4`**.
+Until 24 December 2026 this repository held a different product under the same name: a payout network where a backup provider takes over when the first one fails. It was converted to the check network on 25 December at the owner's request. The payout product, with its contract (version 4) and its testnet evidence, is kept at the git tag **`payouts-v4`**. Later the same day the check network gained the private draw, location proof, appeals, the ID desk, x402 for agents and phone tooling, and `main` was moved to the check product.
 
 ## License
 

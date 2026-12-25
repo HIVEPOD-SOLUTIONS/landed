@@ -27,11 +27,11 @@ You do not have to trust anyone for these. They are in `contracts/landed/src/lib
 
 **The random draw.** The contract uses Soroban's built-in randomness. That is fine on testnet and not for real money: a validator could influence which checkers are picked.
 
-**That two checkers do not collude.** Assignments are public on chain. Sealed answers stop one checker copying the other; they do not stop two checkers finding each other and agreeing on a lie. Stakes and hidden tests make that costly, not impossible. A private draw would help and is not built.
+**That two checkers do not collude.** In a public draw the assignments are public on chain the moment the check is made. Sealed answers stop one checker copying the other; they do not stop two checkers finding each other and agreeing on a lie. Stakes and hidden tests make that costly, not impossible. A **private draw** hides who will answer from everyone, the requester included, until each has already sealed its answer; it does not hide them afterwards, and it takes its seed from the same built-in randomness as the public draw.
 
-**The photos.** The contract stores a photo's hash, never the photo. It cannot tell a real photo from a fake one. People compare photos: the third checker, the requester and the examiner. A live capture stamped with a one-time code raises the cost of an old or edited picture. It does not stop a determined person with a virtual camera, and it does not stop AI-edited images.
+**The photos and the locations.** The contract stores a photo's hash, never the photo. It cannot tell a real photo from a fake one. People compare photos: the third checker, the requester and the examiner. A live capture stamped with a one-time code raises the cost of an old or edited picture. It does not stop a determined person with a virtual camera, and it does not stop AI-edited images. A location reading is a number the phone reports: a browser add-on or a rooted phone can change it, and indoors it drifts. A check that requires one makes it costlier to be elsewhere; it does not prove anyone was there.
 
-**One person, one seat.** Registration is open on testnet. With real money, one person could register many accounts and hope to be picked twice for one check. That needs an identity check before a checker can register, which is not built.
+**The ID desk.** The contract does not know who anyone is. It trusts one key to say that an identity (a salted hash) belongs to an account until a date, and it enforces the rest: one identity holds one account, a statement runs out, and the desk can withdraw an identity for good. So one person cannot hold many seats **if the desk is honest about who is who**. The desk in this demo is simulated and checks nothing, so on testnet it prevents nothing but a second account with the same typed number. A real network needs a real identity provider, and a desk that is not one party's whim (several signers, a way to challenge it). The desk can also lock a person out for good, and nobody can undo that.
 
 **That the seats in a zone are not squatted.** A zone has 24 seats for checkers on duty. A checker who misses a check loses its seat, but an account with a deposit too small to be picked is never drawn, so it never misses and keeps its seat. Twenty-four such accounts would close a zone to everyone else. An identity check, or a minimum deposit to hold a seat, would stop that. Neither is built.
 
@@ -43,16 +43,21 @@ You do not have to trust anyone for these. They are in `contracts/landed/src/lib
 
 **The passkey account.** `contracts/passkey-account` is small and not audited. It has one key and no recovery: delete the passkey and the account cannot be used again. It does not check the website's origin.
 
+**Appeals.** A requester can appeal once, while the winners' stakes are held, by putting up a bond; three checkers who answered nothing before decide. The panel is as trustworthy as any check: it can be wrong, or fooled by the same fake photos. What an appeal adds is a second look, at a price, with the first checkers' stakes still in the contract. The requester pays for the first fee in full even when an answer is overturned.
+
+**The x402 gateway.** An agent pays a plain token transfer to the gateway account; the gateway fronts the fee, creates the check naming the agent as beneficiary, and only then settles the payment. The gateway holds a float of the test token and signs `create_check` itself. It cannot take the agent's money except through the transfer the agent signed for exactly the price, and a refund goes from the contract to the agent, not through the gateway. The risk it carries is one fee: a payer who empties their account in the seconds between the check and the settlement.
+
 ## What a requester cannot do in version 1
 
-- **Appeal a matched answer.** If two checkers agree, that is the result. Only a hidden test can show afterwards that they were wrong, and only if that check was a test.
-- **Choose the checkers.** The draw is random among whoever is on duty in the zone with enough free deposit.
+- **Appeal twice, or appeal for someone else.** One appeal, by the person who asked.
+- **Choose the checkers.** The draw is random among whoever is on duty in the zone with enough free deposit (and, in a private draw, whoever holds a winning ticket first).
 
 ## What is simulated in the demo
 
 | | |
 |---|---|
-| The four checkers in the demo zone | Programs, not people. They read a made-up truth for a made-up place and attach a drawing marked "Simulated photo". |
+| The seven checkers in the demo zone | Programs, not people. They read a made-up truth for a made-up place, attach a drawing marked "Simulated photo" and report a location near the place. |
+| The ID desk | Simulated: it checks nothing. |
 | The places | Made up. Nobody visits anywhere. |
 | The token | A self-issued test token, `tUSDC`. Not Circle's USDC. |
 | Timing | Two minutes to answer, not hours. |
