@@ -10,7 +10,7 @@ deploys its own contract. Nothing here holds real money. Never put a mainnet key
 
 | Container | What it is |
 |---|---|
-| `landed` | One image with the whole demo: the API (which also serves the web app), four simulated checkers, the keeper and the examiner. Started by `scripts/demo.ts`. Only the API (port 4000) is reachable, and only through Caddy. |
+| `landed` | One image with the whole demo: the API (which also serves the web app), seven simulated checkers, the keeper and the examiner. Started by `scripts/demo.ts`. Only the API (port 4000) is reachable, and only through Caddy. |
 | `caddy` | HTTPS on ports 80 and 443, with a certificate it gets and renews itself. HTTPS is required: browsers only allow passkeys and the camera on HTTPS. |
 
 State lives in the `landed-data` volume: the testnet keys, the deployed contract's address, the stored photos and the

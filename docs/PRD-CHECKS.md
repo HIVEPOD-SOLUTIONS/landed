@@ -99,7 +99,7 @@ The pot at the end is: fee, less Landed's cut, plus every penalty taken on this 
 
 ## 6. Demo
 
-`./landed` starts everything on testnet with a self-issued test token. Four **simulated checkers** (A to D) stand in for people: they read a made-up ground truth and attach a generated picture marked "Simulated photo". Demo controls make one lie, stay away, or hide its answer. A real person can also be a checker from a phone: register with a passkey, deposit test tokens, take a live photo and answer.
+`./landed` starts everything on testnet with a self-issued test token. Seven **simulated checkers** (A to G) stand in for people: they read a made-up ground truth and attach a generated picture marked "Simulated photo". Demo controls make one lie, stay away, or hide its answer. A real person can also be a checker from a phone: register with a passkey, deposit test tokens, take a live photo and answer.
 
 | Scenario | What it shows |
 |---|---|
