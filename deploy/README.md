@@ -1,17 +1,31 @@
-# Deploying Landed on one VM
+# Deploying Landed with Docker
 
 The same setup as Glassbox (`~/glassbox/deploy`): Docker Compose on a single VM, Caddy for HTTPS, and a GitHub Actions
-workflow that builds the image, pushes it to Docker Hub and rolls it out over SSH. Landed gets its own VM.
+workflow that builds the image, pushes it to Docker Hub and rolls it out over SSH. Landed gets its own VM. Glassbox has a
+second route, an AWS-native pipeline (`deploy/aws` there); Landed does not have that one.
 
 **Testnet demo only.** On first start the container creates throwaway testnet accounts, funds them with friendbot and
-deploys its own contract. Nothing here holds real money. Never put a mainnet key in `.env.vm`.
+deploys its own contract. Nothing here holds real money. Never put a key in `.env.vm`, and above all never a mainnet one
+(`check-env.sh` refuses a file that has one).
+
+## Three ways to run the same image
+
+| Where | How | Reach it at |
+|---|---|---|
+| Your own machine | `docker compose up --build`, from the repository's root ([`docker-compose.yml`](../docker-compose.yml)) | http://localhost:4000 (passkeys and the camera work on localhost; a phone needs https) |
+| A VM, built on the VM | `docker compose -f docker-compose.vm.yml --env-file .env.vm up -d --build`, from this folder | `https://<DOMAIN>`, through Caddy |
+| A VM, built by GitHub | the `deploy` workflow: Docker Hub, then `docker-compose.cd.yml` over SSH | `https://<DOMAIN>`, through Caddy |
 
 ## What runs
 
 | Container | What it is |
 |---|---|
-| `landed` | One image with the whole demo: the API (which also serves the web app), seven simulated checkers, the keeper and the examiner. Started by `scripts/demo.ts`. Only the API (port 4000) is reachable, and only through Caddy. |
-| `caddy` | HTTPS on ports 80 and 443, with a certificate it gets and renews itself. HTTPS is required: browsers only allow passkeys and the camera on HTTPS. |
+| `landed` | One image with the whole demo: the API (which also serves the web app), seven simulated checkers, the keeper and the examiner. Started by `scripts/demo.ts`. It runs as the image's unprivileged `node` user, may not gain privileges, and only the API (port 4000) is reachable, and only through Caddy. |
+| `caddy` | HTTPS on ports 80 and 443, with a certificate it gets and renews itself. HTTPS is required: browsers only allow passkeys, the camera and the location on HTTPS. |
+
+Both keep 50 MB of log at most (five files of 10 MB); Docker would otherwise keep every line until the disk is full.
+
+## The state
 
 State lives in the `landed-data` volume: the testnet keys, the deployed contract's address, the stored photos and the
 SQLite files. **Keep that volume.** If it is removed, the next start deploys a brand-new contract (the old one stays on
@@ -24,16 +38,29 @@ instead and keeps the accounts and the token. People who registered as checkers 
 those files into a `payouts-state-…` folder inside the volume and deploys the check contract fresh. Nothing is deleted, and
 the payout contract is never upgraded to this one.
 
+**If this volume was filled by an image built before 25 December 2026**, that image ran as root and the files belong to root.
+The new image runs as `node` and stops with a permission error. Hand the volume over once (the volume's name is the compose
+project's name and `landed-data`: `landed-vm_landed-data` on the VM, `landed_landed-data` for the root file):
+
+```bash
+docker compose -f docker-compose.cd.yml --env-file .env.vm stop landed
+docker run --rm -v landed-vm_landed-data:/data --user root --entrypoint chown <user>/landed:latest -R node:node /data
+docker compose -f docker-compose.cd.yml --env-file .env.vm up -d
+```
+
 ## 1. The VM, once
 
-1. Linux, 2 vCPU / 2 GB or more, Docker with the compose plugin, ports 80 and 443 open to the internet, outbound HTTPS
-   to the Stellar testnet (`soroban-testnet.stellar.org`, `friendbot.stellar.org`).
+1. Linux, 2 vCPU / 2 GB or more (the `landed` container used about 1 GB of memory after running checks, Caddy about 12 MB), Docker with the compose
+   plugin, ports 80 and 443 open to the internet, outbound HTTPS to the Stellar testnet (`soroban-testnet.stellar.org`,
+   `friendbot.stellar.org`). The image the workflow builds is for `amd64`, which is what GitHub's runners and most VMs are;
+   on an ARM VM build there with `docker-compose.vm.yml`.
 2. DNS: point a domain at the VM, or use `<vm-ip>.sslip.io` (no DNS needed).
 3. On the VM:
    ```bash
    mkdir -p ~/landed
    ```
-   Put a filled-in `.env.vm` at `~/landed/.env.vm`, built from `deploy/vm.env.example`. The only required value is `DOMAIN`.
+   Put a filled-in `.env.vm` at `~/landed/.env.vm`, built from `deploy/vm.env.example`. The only required value is `DOMAIN`: the
+   host name alone, with no `https://`, no port and no slash.
 
 ## 2. GitHub, once
 
@@ -48,31 +75,41 @@ so the same Docker Hub account works.
 | Secret | `SSH_USERNAME` | the VM login user (in the `docker` group) |
 | Secret | `SSH_PRIVATE_KEY` | private key (whole file) whose public half is in that user's `~/.ssh/authorized_keys` |
 
+The first push to Docker Hub creates the `<user>/landed` repository, public unless you make it private. The image holds no
+secret: the code is public and the keys are made on the VM.
+
 ## 3. Deploy
 
-Push to `main`. The `ci` workflow runs the TypeScript checks and tests, the contract tests and an image build. When it passes,
-`deploy` builds the image, pushes `<user>/landed:<commit sha>` and `latest`, copies `docker-compose.cd.yml` and `Caddyfile` to
-`~/landed` on the VM, pulls, restarts and waits for `https://<DOMAIN>/health`. You can also run `deploy` by hand from the Actions tab.
+Push to `main`. The `ci` workflow runs the TypeScript checks and tests, the contract tests, an image build and a check of these
+deploy files (the compose files, the Caddyfile, `check-env.sh`). When it passes, `deploy` builds the image, pushes
+`<user>/landed:<commit sha>` and `latest`, copies `docker-compose.cd.yml`, `Caddyfile` and `check-env.sh` to `~/landed` on the VM, and
+there: checks `.env.vm`, checks the compose file, pulls, restarts and waits for `https://<DOMAIN>/health`. You can also run
+`deploy` by hand from the Actions tab.
 
-The **first** start takes about 6 minutes (friendbot and the contract deploy). Later starts take under a minute.
+The **first** start takes about 6 minutes (friendbot and the contract deploy). Later starts take about a minute.
 
 Without CI, build on the VM from a checkout instead:
 
 ```bash
 cd landed/deploy
 cp vm.env.example .env.vm   # set DOMAIN
+sh check-env.sh .env.vm
 docker compose -f docker-compose.vm.yml --env-file .env.vm up -d --build
 ```
+
+`check-env.sh` is the same check the workflow runs. It names what Caddy or the container would choke on (a `DOMAIN` with a scheme or
+a port, Windows line endings, a number that is not one, a setting the image makes for itself) and refuses a file that has anything
+that looks like a Stellar secret key in it. It never prints a value from the file.
 
 ## Check it
 
 ```bash
-curl https://<DOMAIN>/health      # {"ok":true,"demoMode":true}
-curl https://<DOMAIN>/demo/info   # the contract id and token
+curl https://<DOMAIN>/health      # {"ok":true,"demoMode":true,"product":"checks"}
+curl https://<DOMAIN>/v1/info     # the contract id, the token, the zones and what is switched on
 ```
 
 Then open `https://<DOMAIN>`, create an account with a passkey (or use the demo-key link), ask a question and pick **One lies**.
-On a phone, open **Be a checker** and try a practice check with the camera.
+On a phone, open `#/phone-check` first, then **Be a checker** and try a practice check with the camera.
 
 Logs and a shell on the VM:
 
@@ -80,14 +117,31 @@ Logs and a shell on the VM:
 cd ~/landed
 docker compose -f docker-compose.cd.yml --env-file .env.vm logs -f landed
 docker compose -f docker-compose.cd.yml --env-file .env.vm exec landed sh
+docker compose -f docker-compose.cd.yml --env-file .env.vm ps     # "healthy" once the first start is done
 ```
 
 Roll back: re-run `deploy` with an older commit, or on the VM
 `TAG=<old sha> IMAGE_PREFIX=<user> docker compose -f docker-compose.cd.yml --env-file .env.vm up -d`.
 
+## Back up and restore the state
+
+The volume holds the demo's throwaway testnet keys, so treat a backup like any secret even though nothing in it is worth money.
+Losing it costs only a new contract, so this is optional for a demo, but it keeps the same contract and the same accounts across a move to another VM.
+
+```bash
+# back up (the demo can keep running)
+docker run --rm -v landed-vm_landed-data:/data:ro -v "$PWD":/backup busybox tar czf /backup/landed-data-$(date +%F).tgz -C /data .
+
+# restore (stop landed first, and use the file's real name)
+docker compose -f docker-compose.cd.yml --env-file .env.vm stop landed
+docker run --rm -v landed-vm_landed-data:/data busybox sh -c 'rm -rf /data/*'
+docker run --rm -v landed-vm_landed-data:/data -v "$PWD":/backup busybox sh -c 'tar xzf /backup/landed-data-2026-12-25.tgz -C /data && chown -R 1000:1000 /data'
+docker compose -f docker-compose.cd.yml --env-file .env.vm up -d
+```
+
 ## Things to know
 
-- **A deploy interrupts checks in flight.** Restarting stops the simulated checkers and the keeper for under a minute. A
+- **A deploy interrupts checks in flight.** Restarting stops the simulated checkers and the keeper for about a minute. A
   simulated checker keeps its sealed answer in the volume and opens it after the restart. One that misses a deadline during
   the gap is charged and replaced by the contract as usual. Deploy when no one is mid-demo.
 - **The demo endpoints are public.** With `DEMO_MODE=true` (needed by the web demo) anyone who opens the site can get test
@@ -97,17 +151,31 @@ Roll back: re-run `deploy` with an older commit, or on the VM
   passkeys (the accounts stay on chain, but only the old domain's passkeys can sign for them).
 - **Photos are stored in the volume** (in the API's SQLite file) and served to anyone who has a check's link. Checkers are
   told not to photograph faces.
+- **Do not set what the image sets.** `LANDED_STATE_DIR`, `API_PORT` and the like are fixed by the image: changing one moves
+  the state out of its volume or away from where Caddy looks. `check-env.sh` refuses them.
 
 ## What was tested
 
-The image and both compose files were first built and run locally behind Caddy over HTTPS on 24 December 2026, with the
-payout product. The check product uses the same files with the service list changed; see the README's testnet proof for
-what was run on this build.
+On 25 December 2026, on Linux with Docker 29 and Compose 5, from a clean build of the image: 39 checks, all passed. They ran the root
+`docker-compose.yml` and `docker-compose.cd.yml` side by side, the second behind Caddy at `https://localhost` with Caddy's own
+local certificate (a laptop has no public domain). In that run:
 
-Not yet run: the GitHub Actions workflows themselves (they need the secrets above) and a real VM with a public domain.
+- The image builds, runs as `node` (uid 1000) and owns `/data`; both containers reported `healthy`; the log had no permission
+  errors and the web app was not rebuilt at start. The first start took 6 to 7 minutes from `up` to an answered `/health` (two stacks were starting at once, both
+  asking friendbot); a restart or a `down` and `up` took 57 to 58 seconds and kept the same contract, the same checks and all seven checkers.
+- Through Caddy: the web app over https with gzip, plain http redirected to https, `/health`, `/v1/info`, and the x402 route
+  answering `402` with links that begin `https://localhost:18443/`, built from Caddy's forwarded host and protocol.
+- A live check's page streamed through Caddy as it happened (the first event after 0.4 seconds, 14 events over 75 seconds), so
+  `flush_interval -1` does its job. A `liar` and a `normal` smoke scenario passed inside the containers.
+- A volume owned by root is refused with a permission error, and the `chown` above fixes it.
+- Memory after running checks: about 1.0 GB for `landed`, 12 MB for Caddy.
+
+Not run: the GitHub Actions workflows themselves (they need the secrets above), a push to Docker Hub, a real VM with a public
+domain (so no certificate from Let's Encrypt, which needs one), and an ARM machine. `.github/workflows/ci.yml` and `deploy.yml` were only
+parsed. The step that checks the deploy files in `ci` runs the same commands that were run here.
 
 ## x402 and the gateway on the VM
 
-The x402 route (`POST /v1/agent/checks`) builds its resource and status links from the request's forwarded headers, which Caddy sets, so nothing has to be configured. To force a public address, set `PUBLIC_URL` (for example `https://landed.example.com`) in `.env.vm`.
+The x402 route (`POST /v1/agent/checks`) builds its resource and status links from the request's forwarded headers, which Caddy sets, so nothing has to be configured (the test above checked this). To force a public address, set `PUBLIC_URL` (for example `https://landed.example.com`) in `.env.vm`.
 
 The gateway account and its float of test tokens live in the state volume like every other key, and are created by the same first-start setup. A `docker compose down -v` throws them away with the rest of the state; a plain `down` keeps them. The gateway fronts one fee per paid request from that float, so keep an eye on it on a long-running server (`GET /v1/info` shows the account, and `npm run smoke -- x402` exercises it).

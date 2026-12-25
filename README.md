@@ -57,6 +57,7 @@ If the contract code changed since the saved deployment, the start upgrades the 
 | `./landed smoke [scenario]` | Run one scenario against the running demo and print explorer links (`normal`, `liar`, `identity`, `private`, `location`, `appeal`, `x402`, and more) |
 | `./landed phone` | An https address for a **real phone**, to the running demo ([docs/PHONE-TEST.md](docs/PHONE-TEST.md)) |
 | `npm run agent -- --question "…" --place "…" --zone 1` | Buy a check as an AI agent, paying with x402 ([docs/X402.md](docs/X402.md)) |
+| `docker compose up --build` | Run it in Docker, the same image a VM deployment uses: http://localhost:4000 ([deploy/README.md](deploy/README.md)) |
 | `./landed ui-tour` | Drive the real web app in Chrome |
 | `./landed test` / `./landed contract-test` | TypeScript tests / contract tests |
 
@@ -85,7 +86,7 @@ A phone needs the page over HTTPS for passkeys, the camera and the location, so 
 
 ### Put it online
 
-To run it on a server with HTTPS, see [deploy/README.md](deploy/README.md): one Docker image plus Caddy on a VM, deployed by GitHub Actions.
+To run it on a server with HTTPS, see [deploy/README.md](deploy/README.md): one Docker image plus Caddy on a VM, deployed by GitHub Actions. `sh deploy/check-env.sh` checks the server's `.env.vm` before a deploy, and the same files were run end to end in Docker on 25 December 2026 (what ran and what did not is listed there).
 
 ### Screenshots and submission pack
 

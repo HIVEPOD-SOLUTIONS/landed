@@ -42,6 +42,8 @@ npm run build:contract   # stellar contract build (needs stellar-cli 30+); refre
 npm run evidence         # runs every testnet scenario, writes docs/EVIDENCE.md and the summaries in README.md and docs/SUBMISSION.md
 npm run evidence -- --only liar,upgrade   # runs those and adds them to the record (same contract and code only)
 npm run upgrade          # upgrade the deployed contract IN PLACE (timelocked); build first
+docker compose up --build   # the image a VM runs, on http://localhost:4000 (first start about 6 minutes; deploy/README.md)
+sh deploy/check-env.sh .env.vm   # check a server's env file before a deploy; its tests run with vitest
 ```
 
 `cargo build` alone will not build the contract: `soroban-sdk` 30 requires stellar-cli.
@@ -65,6 +67,8 @@ npm run upgrade          # upgrade the deployed contract IN PLACE (timelocked); 
 - **Piping a long run through `tail` hides its exit status.** `npm run evidence | tail` exits 0 whatever the scenarios did; read the line "N of M scenarios passed", or redirect to a file and read `$?`.
 - **Never let a simulated checker's upkeep run while the demo is sending it away.** A practice check sends six checkers off duty and then creates a check. If one is put back on duty between that check's simulation and its execution, the draw reads a record the transaction did not declare and `create_check` traps ("key outside of the footprint"). `/control/duty` in `services/checker/src/agent.ts` therefore sets `wantOn = false` first and sets it back, together with `returnAfter`, only when the call is done. A test (`duty control`) holds the count back to prove it.
 - **A flow that stops halfway can leave a person on duty.** Their passkey is gone with the browser, so nobody can take them off duty; they are picked, never answer, and a later run times out. `npm run ui-tour` warns at the start if anyone who is not simulated is on duty. The demo can withdraw such a test identity (`POST /internal/identity/revoke`, internal token), or the contract takes them off after one missed check.
+- **The container runs as `node`, not root.** The `Dockerfile` hands `/data` to `node` before `VOLUME`, so a new volume is right. A volume an older image filled belongs to root and the app stops with a permission error until `chown -R node:node /data` is run on it (`deploy/README.md`). Anything the app writes at run time must be under `/data`; `/app` is read-only in effect.
+- **`deploy/check-env.sh` knows which settings Landed reads.** If the code starts reading another environment variable that a person may set, add it to the known list in the script and its tests (`deploy/test/check-env.test.ts`), or the deploy check will warn about it. Settings the image fixes (`LANDED_STATE_DIR`, `API_PORT` and the like) are refused there on purpose.
 - **Hash chains are for one use.** A simulated checker's draw chain is derived from its key and a generation number; a replacement is always the next generation, never an old one (the old links are public). A person's chain root lives in their browser's storage only.
 - **The question's hash covers the place.** Change `QuestionRecord` and every check's `question_hash` changes; the geofence in the record must equal the one sent to the contract (both go through `toE6`).
 - Money is a `bigint` in code and an integer **string** in JSON. Never a float.

@@ -1,0 +1,29 @@
+# Landed in Docker on your own machine: the same image the VM deployment runs (deploy/), without Caddy.
+# TESTNET ONLY: on first start it creates throwaway accounts, funds them with friendbot and deploys its own contract.
+#
+#   docker compose up --build      # then open http://localhost:4000 (the first start takes about 6 minutes)
+#   docker compose down            # stops it and keeps the state: the next start reuses the same contract
+#   docker compose down -v         # throws the state away: the next start deploys a new contract
+#
+# localhost counts as a secure place, so passkeys and the camera work on http://localhost:4000.
+# A phone needs https: use ./landed phone (see docs/PHONE-TEST.md), or deploy it (deploy/README.md).
+# The port is published on 127.0.0.1 only: the demo endpoints are open to anyone who can reach them.
+name: landed
+
+services:
+  landed:
+    build: { context: ., dockerfile: Dockerfile }
+    init: true
+    restart: unless-stopped
+    ports: ["127.0.0.1:4000:4000"]
+    environment:
+      CHECKER_TRAVEL_S: ${CHECKER_TRAVEL_S:-10}   # seconds a simulated checker "travels" before it answers
+      EXAMINER_EVERY_S: ${EXAMINER_EVERY_S:-0}    # ask a hidden test every N seconds (0: only on request)
+    # Throwaway testnet keys, the deployed contract's address, the stored photos and the SQLite files.
+    volumes: [landed-data:/data]
+    stop_grace_period: 30s
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
+volumes:
+  landed-data:

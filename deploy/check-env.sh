@@ -1,0 +1,92 @@
+#!/bin/sh
+# Checks a Landed .env.vm before a deploy: the mistakes that make Caddy or the container crash-loop, and
+# the one that must never happen here (a key in the file).
+#
+#   sh deploy/check-env.sh [file]        the file defaults to .env.vm in the current folder
+#
+# One line per finding: FAIL (fix it), WARN (look at it) or OK. It never prints a value from the file.
+# Exit status: 0 nothing to fix (warnings are allowed), 1 something to fix, 2 the file cannot be read.
+# The deploy workflow runs it on the VM before it touches anything; run it yourself after editing the file.
+# Written for plain sh, because the VM may have nothing else.
+
+export LC_ALL=C
+file="${1:-.env.vm}"
+
+if [ ! -r "$file" ]; then
+  echo "FAIL  $file cannot be read (copy deploy/vm.env.example there and fill it in)"
+  exit 2
+fi
+
+bad=0
+fail() { echo "FAIL  $1"; bad=1; }
+warn() { echo "WARN  $1"; }
+
+has() { grep -Eq "^[[:space:]]*$1=" "$file"; }
+# The value of KEY from the last line that sets it, which is what the container would see.
+value() { grep -E "^[[:space:]]*$1=" "$file" | tail -n 1 | sed 's/^[^=]*=//'; }
+
+# Windows line endings put a carriage return on the end of every value, and Caddy then refuses the host name.
+if grep -q "$(printf '\r')" "$file"; then
+  fail "the file has Windows line endings: run  sed -i 's/\\r\$//' $file"
+fi
+
+# Anything that is not blank, a comment or KEY=VALUE.
+odd="$(grep -nEv '^[[:space:]]*(#.*)?$|^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=' "$file" | cut -d: -f1 | tr '\n' ' ' | sed 's/ $//')"
+[ -z "$odd" ] || fail "line(s) $odd are not KEY=VALUE"
+
+# --- DOMAIN: Caddy serves this host name and gets its certificate for it.
+domain="$(value DOMAIN)"
+if [ -z "$domain" ]; then
+  fail "DOMAIN is missing or empty, and Caddy cannot start without it: use a domain that points at this VM, or <vm-ip>.sslip.io"
+else
+  case "$domain" in
+    *://*) fail "DOMAIN has a scheme: write only the host name, for example landed.example.com" ;;
+    */*) fail "DOMAIN has a slash: write only the host name" ;;
+    *:*) fail "DOMAIN has a port: write only the host name (Caddy uses 80 and 443)" ;;
+    *[!A-Za-z0-9.-]*) fail "DOMAIN has a character a host name cannot have (a space, a quote or a symbol)" ;;
+    .* | *. | *..* | -*) fail "DOMAIN is not a valid host name" ;;
+    localhost | *.localhost) warn "DOMAIN is localhost: Caddy will use a certificate your browser does not trust, and nobody else can reach it" ;;
+    *[!0-9.]*) ;;
+    *) warn "DOMAIN is an IP address, and no public certificate is issued for one: use <ip>.sslip.io instead" ;;
+  esac
+fi
+
+# --- Whole numbers.
+for k in CHECKER_TRAVEL_S EXAMINER_EVERY_S CHECKER_DEPOSIT UPGRADE_DELAY_S; do
+  if has "$k"; then
+    case "$(value "$k")" in
+      '' | *[!0-9]*) fail "$k must be a whole number (an empty value is not 'unset': Landed would read it as 0)" ;;
+    esac
+  fi
+done
+
+# --- PUBLIC_URL: where the outside world reaches this server, if the forwarded headers are not enough.
+if has PUBLIC_URL; then
+  case "$(value PUBLIC_URL)" in
+    https://*/*) fail "PUBLIC_URL must look like https://landed.example.com: no path and no trailing slash" ;;
+    https://?*) ;;
+    *) fail "PUBLIC_URL must start with https://" ;;
+  esac
+fi
+
+# --- Set by the image. Changing them moves the state out of its volume, or away from where Caddy looks.
+for k in LANDED_STATE_DIR LANDED_WASM API_HOST API_PORT API_URL API_DB EXAMINER_PORT EXAMINER_URL EXAMINER_DB CHECKER_PORT CHECKER_ID CHECKER_DB KEEPER KEEPER_START_LEDGER DEMO_MODE NODE_ENV; do
+  has "$k" && fail "$k is set by the image and must not be set here: remove it"
+done
+
+# --- Anything else Landed does not read.
+sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$file" | sort -u | while read -r k; do
+  case "$k" in
+    DOMAIN | PUBLIC_URL | CHECKER_TRAVEL_S | EXAMINER_EVERY_S | CHECKER_DEPOSIT | UPGRADE_DELAY_S) ;;
+    LANDED_STATE_DIR | LANDED_WASM | API_HOST | API_PORT | API_URL | API_DB | EXAMINER_PORT | EXAMINER_URL | EXAMINER_DB) ;;
+    CHECKER_PORT | CHECKER_ID | CHECKER_DB | KEEPER | KEEPER_START_LEDGER | DEMO_MODE | NODE_ENV) ;;
+    *) warn "$k is not a setting Landed reads" ;;
+  esac
+done
+
+# --- A key. Landed makes its own throwaway testnet keys in the state volume and needs none from here.
+keyline="$(grep -nE '(^|[^A-Z2-7])S[A-Z2-7]{55}([^A-Z2-7]|$)' "$file" | cut -d: -f1 | tr '\n' ' ' | sed 's/ $//')"
+[ -z "$keyline" ] || fail "line(s) $keyline look like a Stellar secret key. Never put a key in this file, and above all never a mainnet one"
+
+[ "$bad" -eq 0 ] && echo "OK    $file looks right"
+exit "$bad"

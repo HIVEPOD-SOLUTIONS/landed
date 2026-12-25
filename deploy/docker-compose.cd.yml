@@ -2,6 +2,11 @@
 # instead of building. Run by the workflow with IMAGE_PREFIX and TAG set and --env-file .env.vm.
 name: landed-vm
 
+# Docker keeps every line a container prints until the disk is full; the simulated checkers print a lot.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
 services:
   landed:
     image: ${IMAGE_PREFIX}/landed:${TAG:-latest}
@@ -11,6 +16,11 @@ services:
     # Throwaway testnet keys, the deployed contract's address and the SQLite files. Keep this volume:
     # removing it makes the next start deploy a brand-new contract.
     volumes: [landed-data:/data]
+    # The image runs as an unprivileged user and may not gain privileges.
+    security_opt: ["no-new-privileges:true"]
+    # The demo stops its checkers and the keeper cleanly on SIGTERM; give it time.
+    stop_grace_period: 30s
+    logging: *logging
 
   caddy:
     image: caddy:2
@@ -21,6 +31,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
     depends_on: [landed]
+    logging: *logging
 
 volumes:
   landed-data:

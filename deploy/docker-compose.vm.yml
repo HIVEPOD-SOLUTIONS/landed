@@ -2,6 +2,10 @@
 # (run from the repository's deploy/ folder). Same services as docker-compose.cd.yml, which pulls prebuilt images instead.
 name: landed-vm
 
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
 services:
   landed:
     build:
@@ -11,6 +15,9 @@ services:
     restart: unless-stopped
     init: true
     volumes: [landed-data:/data]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+    logging: *logging
 
   caddy:
     image: caddy:2
@@ -21,6 +28,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
     depends_on: [landed]
+    logging: *logging
 
 volumes:
   landed-data:

@@ -23,6 +23,12 @@ ENV NODE_ENV=production \
     LANDED_STATE_DIR=/data \
     API_HOST=0.0.0.0 \
     NODE_NO_WARNINGS=1
+
+# Run as the image's own unprivileged user. /data is created and handed over before VOLUME, so a new
+# volume starts out owned by that user. (A volume an older, root-run image already filled keeps its
+# owner: deploy/README.md says how to hand it over.)
+RUN mkdir -p /data && chown node:node /data
+USER node
 VOLUME /data
 EXPOSE 4000
 
