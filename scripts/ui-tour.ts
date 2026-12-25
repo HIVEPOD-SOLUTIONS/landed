@@ -51,7 +51,11 @@ async function waitText(page: Page, re: RegExp, timeoutS: number, what: string):
   const end = Date.now() + timeoutS * 1000;
   for (;;) {
     if (re.test(await text(page))) return;
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what} (${re})`);
+    if (Date.now() > end) {
+      // An error banner explains most timeouts, so say what the page was complaining about.
+      const alerts = await page.$$eval("[role=alert]", (els) => els.map((e) => (e as HTMLElement).innerText.trim()).filter(Boolean)).catch(() => [] as string[]);
+      throw new Error(`timed out waiting for ${what} (${re})${alerts.length ? `; the page showed: ${alerts.join(" | ").slice(0, 300)}` : ""}`);
+    }
     await new Promise((r) => setTimeout(r, 1000));
   }
 }
@@ -197,6 +201,8 @@ async function phoneFlow(): Promise<void> {
     await reviewAndAsk(page);
     await waitText(page, /The answer is (yes|no)\./, 200, "the result");
     check("an honest check settles with the made-up truth (phone UI)", (await answer(page)) === "Yes");
+    // The headline comes from the chain and the payments from the API's index of events, which can trail by a moment.
+    await waitText(page, /was paid 0\.90 tUSDC[\s\S]*was paid 0\.90 tUSDC/, 60, "both payments on the timeline").catch(() => undefined);
     check("both checkers were paid at once", ((await text(page)).match(/was paid 0\.90 tUSDC/g) ?? []).length === 2);
     check("no horizontal scroll at 375 px on the live check page", !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
     await shot(page, "12-answer-phone");
@@ -466,6 +472,10 @@ async function phoneCheckFlow(): Promise<void> {
 async function main() {
   const health = await fetch(`${url}/health`).then((r) => r.json() as Promise<{ ok: boolean; product?: string }>).catch(() => null);
   if (!health?.ok) throw new Error(`No demo at ${url}. Start it first with ./landed`);
+  // A person left on duty by an earlier run that stopped halfway can be picked instead of this run's person, and never answers.
+  const roster = await fetch(`${url}/v1/checkers`).then((r) => r.json() as Promise<{ checkers: { simulated: boolean; available: boolean; address: string }[] }>).catch(() => null);
+  const stray = roster?.checkers.filter((c) => !c.simulated && c.available) ?? [];
+  if (stray.length) log(`WARNING: ${stray.length} account(s) that are not simulated are on duty (${stray.map((c) => c.address.slice(0, 8)).join(", ")}). They can be picked and never answer, which makes a flow time out.`);
   const flows: [string, () => Promise<void>][] = [["ask", askFlow], ["phone", phoneFlow], ["checker", checkerFlow], ["missed", missedFlow], ["hiddentest", hiddenTestFlow], ["appeal", appealFlow], ["private", privateFlow], ["claim", claimFlow], ["phonecheck", phoneCheckFlow]];
   const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : undefined;
   for (const [name, flow] of flows) {

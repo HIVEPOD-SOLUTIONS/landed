@@ -33,6 +33,8 @@ function world(start: CheckView = check({})) {
     failDuty: 0,
     toppedUp: [] as bigint[],
     created: 3,
+    /** While set, the API is slow to say how many checks have been created. */
+    countGate: null as Promise<void> | null,
     sealed: [] as Buffer[],
     revealed: [] as { yes: boolean; salt: Buffer; evidence: Buffer; reading: Reading }[],
     decided: [] as { yes: boolean; evidence: Buffer }[],
@@ -111,7 +113,10 @@ function world(start: CheckView = check({})) {
       },
       depositTarget: 100n * ONE,
       depositFloor: 50n * ONE,
-      createdCount: async () => w.created,
+      createdCount: async () => {
+        await w.countGate;
+        return w.created;
+      },
       now: () => w.clock,
       log: (m) => w.logs.push(m),
     });
@@ -288,6 +293,41 @@ describe("duty control", () => {
     expect(t.w.duty).toEqual([false, true]);
     await t.agent.tick();
     expect(t.w.duty).toEqual([false, true]);
+  });
+
+  it("is not put back on duty by its own upkeep while it is still being sent away", async () => {
+    // A practice check sends six checkers away and then creates a check. If one is back on duty between the
+    // check's simulation and its execution, the draw reads a record the transaction did not declare and fails.
+    const t = world();
+    t.w.check = null;
+    let release!: () => void;
+    t.w.countGate = new Promise<void>((r) => (release = r)); // the API is slow to say how many checks there are
+    const sending = post(t.agent, { on: false, until_next_check: true });
+    await new Promise((r) => setTimeout(r, 20)); // it is off duty now and waiting for the count
+    expect(t.w.duty).toEqual([false]);
+    t.w.clock += 60_000; // far more than the ten seconds between its looks at its own record
+    await t.agent.tick();
+    expect(t.w.duty).toEqual([false]); // upkeep must not have undone it
+    release();
+    expect((await sending).status).toBe(200);
+    t.w.clock += 60_000;
+    await t.agent.tick();
+    expect(t.w.duty).toEqual([false]); // still away: no new check has started
+    t.w.created += 1;
+    await t.agent.tick();
+    expect(t.w.duty).toEqual([false, true]);
+  });
+
+  it("still wants to be on duty when sending it away fails", async () => {
+    const t = world();
+    t.w.check = null;
+    t.w.failDuty = 1;
+    expect((await post(t.agent, { on: false, until_next_check: true })).status).toBe(502);
+    expect(t.w.available).toBe(true);
+    t.w.available = false; // the contract took it off duty some other way
+    t.w.clock += 20_000;
+    await t.agent.tick();
+    expect(t.w.available).toBe(true); // upkeep still looks after it
   });
 
   it("does not send a transaction when it is already in that state", async () => {

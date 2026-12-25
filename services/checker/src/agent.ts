@@ -447,11 +447,22 @@ export function createChecker(deps: CheckerDeps) {
         lastUpkeep = clock();
         await upkeep();
       } else {
-        if ((await deps.profile())?.available) await deps.setAvailable(false);
-        sentAway = true;
-        // Sent away until told otherwise, unless it is to come back when the next check starts.
-        wantOn = Boolean(b.until_next_check);
-        returnAfter = b.until_next_check ? { count: await deps.createdCount(), at: clock() } : null;
+        // Until this call is done nothing may put it back on duty: upkeep sees a checker that is off duty and
+        // wants to be on duty, and does exactly that. It once did, between a practice check's simulation and its
+        // execution, and the draw then read a checker's record the transaction had not declared.
+        const wanted = wantOn;
+        wantOn = false;
+        try {
+          if ((await deps.profile())?.available) await deps.setAvailable(false);
+          const count = b.until_next_check ? await deps.createdCount() : 0;
+          sentAway = true;
+          // Sent away until told otherwise, unless it is to come back when the next check starts.
+          wantOn = Boolean(b.until_next_check);
+          returnAfter = b.until_next_check ? { count, at: clock() } : null;
+        } catch (e) {
+          wantOn = wanted;
+          throw e;
+        }
       }
       log(on ? "on duty" : `off duty${returnAfter ? " until the next check starts" : ""}`);
       return c.json({ ok: true, on, until_next_check: returnAfter !== null });
