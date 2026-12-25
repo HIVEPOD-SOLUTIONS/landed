@@ -1,4 +1,7 @@
-// npm run setup [-- --fresh]
+// npm run setup [-- --fresh] [-- --new-contract]
+//
+//   --fresh         new accounts, a new token and a new contract
+//   --new-contract  a new contract, keeping the accounts and the token
 //
 // Prepares everything the demo needs on Stellar TESTNET, and is safe to re-run:
 //   1. checks prerequisites (Node 22.12+, the contract WASM, testnet reachable)
@@ -28,6 +31,9 @@ import {
   deployContract,
   deployedDataLayout,
   ensureAssetContract,
+  handBackFromMultisig,
+  multisigFor,
+  u32,
   friendbot,
   newKeyPair,
   readWasm,
@@ -63,7 +69,7 @@ export async function checkPrerequisites(): Promise<void> {
   log(`testnet healthy at ledger ${h.latestLedger}`);
 }
 
-export async function setup(opts: { fresh?: boolean } = {}): Promise<LandedState> {
+export async function setup(opts: { fresh?: boolean; newContract?: boolean } = {}): Promise<LandedState> {
   await checkPrerequisites();
   const server = rpcServer();
 
@@ -99,16 +105,36 @@ export async function setup(opts: { fresh?: boolean } = {}): Promise<LandedState
     existing = { ...existing, layout: currentLayout };
     saveState(existing);
   }
+  if (existing && opts.newContract) {
+    log(`a new contract was asked for (the old one, ${existing.contractId}, stays on chain as it is)`);
+    await leaveOldContract(existing);
+    keep = existing;
+    existing = null;
+  }
   if (existing) {
     const chain = new LandedChain(existing.network.rpc, existing.network.passphrase, existing.contractId);
     chain.setViewSource(existing.keeper.public);
+    let usable = false;
     try {
-      await chain.getRules();
-      log(`reusing contract ${existing.contractId}`);
-      await topUp(existing, chain);
-      return existing;
+      await retry(() => chain.getRules());
+      usable = true;
     } catch (e) {
       log(`saved contract is not usable (${(e as Error).message.slice(0, 80)}). Deploying a new one.`);
+    }
+    if (usable) {
+      if (await ownerIsOurs(existing, chain)) {
+        if (await chain.view<boolean>("paused")) {
+          await chain.invoke(existing.admin.secret, "unpause", addr(existing.admin.public));
+          log("the contract was left paused by an interrupted run: unpaused");
+        }
+        log(`reusing contract ${existing.contractId}`);
+        await topUp(existing, chain);
+        return existing;
+      }
+      // Nobody here can pause it, lift a suspension or upgrade it any more. The demo needs a contract it can look after.
+      log(`deploying a NEW contract instead (the old one, ${existing.contractId}, stays on chain as it is)`);
+      await leaveOldContract(existing);
+      keep = existing;
     }
   }
 
@@ -219,6 +245,32 @@ async function retry<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
 }
 
 /**
+ * The demo has to hold the key of whoever owns its contract: the owner lifts suspensions, pauses
+ * and upgrades. A run that moves ownership (the `ownership` and `multisig` scenarios) and is
+ * interrupted can leave it somewhere else. Bring it back if the key is saved here. If it is not,
+ * say so: nothing more can be done for that contract.
+ */
+async function ownerIsOurs(s: LandedState, chain: LandedChain): Promise<boolean> {
+  const owner = await retry(() => chain.view<string | null>("get_owner"));
+  if (owner === s.admin.public) return true;
+  const multisig = owner ? multisigFor(owner) : null;
+  if (multisig) {
+    log(`the contract is owned by the saved multisig account ${multisig.contractId} (an interrupted run): handing it back to the admin key`);
+    await handBackFromMultisig(chain, multisig, s.admin, s.admin);
+    return true;
+  }
+  const held = [s.keeper, s.keeper2, s.requester, s.examiner, ...s.testers].find((k) => k.public === owner);
+  if (held) {
+    log("the contract is owned by another of this deployment's accounts (an interrupted run): handing it back to the admin key");
+    await chain.invoke(held.secret, "transfer_ownership", addr(s.admin.public), u32((await chain.latestLedger()) + 500));
+    await chain.invoke(s.admin.secret, "accept_ownership");
+    return true;
+  }
+  log(`the contract's owner is ${owner}, and no key for that account is saved here: nobody can pause this contract, lift a suspension or upgrade it`);
+  return false;
+}
+
+/**
  * Before this deployment moves to a new contract: the simulated checkers take the free part of
  * their deposits out of the old one, and the services' databases (which describe the old
  * contract's checks) are set aside. Nothing on the old contract is changed by anyone but them.
@@ -278,7 +330,7 @@ export async function topUp(s: LandedState, chain: LandedChain): Promise<void> {
 
 // Run directly: `npm run setup`
 if (import.meta.url === `file://${process.argv[1]}`) {
-  setup({ fresh: args.has("--fresh") })
+  setup({ fresh: args.has("--fresh"), newContract: args.has("--new-contract") })
     .then((s) => console.log(`\nContract: ${s.contractId}\nToken:    ${s.tokenId}`))
     .catch((e) => {
       console.error(`\n[setup] failed: ${e instanceof Error ? e.message : e}`);

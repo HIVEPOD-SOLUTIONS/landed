@@ -149,7 +149,34 @@ match landed.is_yes(&check_id) {
 ## Testnet proof
 
 <!-- EVIDENCE:START -->
-Not yet recorded for this build. Run `npm run evidence`.
+Recorded on 2026-12-25 by `npm run evidence`, on Stellar **testnet**: **17 of 17 scenarios passed**. The full record, with every transaction and the balances before and after, is in [docs/EVIDENCE.md](docs/EVIDENCE.md).
+
+- Landed check contract: [`CC4M5IL57M2STNV357773VMV5YZY3BJXDPZDKY6FI7EHYH47O7KR6OY6`](https://stellar.expert/explorer/testnet/contract/CC4M5IL57M2STNV357773VMV5YZY3BJXDPZDKY6FI7EHYH47O7KR6OY6)
+- Contract code (WASM hash): `7499b4a59033597552c836362d5ada26f4c2df2a03ba66eb069b96a343ecb3ea`, the SHA-256 of `artifacts/landed.wasm`
+- Deploy transaction: [`7ea58010a224…`](https://stellar.expert/explorer/testnet/tx/7ea58010a22478eff189d73bcb16ad618d87cca476199a6ddd92c6ad3dcf52a7)
+- Token: `tUSDC`, a self-issued test token, contract [`CDHIAWSZ4Y2KRUEL37YUZDZZ6HFH6LKHOIZLGX544H34F3OMFE6EZM3W`](https://stellar.expert/explorer/testnet/contract/CDHIAWSZ4Y2KRUEL37YUZDZZ6HFH6LKHOIZLGX544H34F3OMFE6EZM3W)
+
+| Scenario | What it shows | Result | Took | A transaction to open |
+|---|---|---|---:|---|
+| `normal` | Two sealed answers match. Both checkers are paid at once. | passed | 48s | [`8ca40363742f…`](https://stellar.expert/explorer/testnet/tx/8ca40363742fb5016f79109613e6d45eef48944f040b53bfb234aa425e169150) |
+| `liar` | One checker lies. A third decides, and the liar pays the two who were right. | passed | 67s | [`4d89cccd593a…`](https://stellar.expert/explorer/testnet/tx/4d89cccd593a8916313a2cfa5de090e8a8f98d9e458cea622a923b1dfc02b858) |
+| `noshow` | One checker stays away: charged, taken off duty and replaced. It comes back on duty by itself. | passed | 178s | [`9634e7a42f64…`](https://stellar.expert/explorer/testnet/tx/9634e7a42f64d1d26c2dfb4cc35ffe6803236717ba43f7179cac45cd1474ddc8) |
+| `hide` | One checker seals an answer and never opens it: charged like a wrong answer. | passed | 112s | [`413448091364…`](https://stellar.expert/explorer/testnet/tx/413448091364265f98620b7435a9f3b9503af8567e1f9a0abd9483e0aae6ab0f) |
+| `refund` | Nobody is left to answer: the requester gets the fee back plus the penalty. | passed | 161s | [`a70d90272f5c…`](https://stellar.expert/explorer/testnet/tx/a70d90272f5c7de50001c4064e6e9b930c3c6b13ad6021cc54ab788d7d6881cc) |
+| `hiddentest` | Two checkers agree on a wrong answer and are paid. The hidden test is opened and both lose their stake. | passed | 52s | [`192c120e4e22…`](https://stellar.expert/explorer/testnet/tx/192c120e4e222052ed695fe8c83920b1d4e8a27e6605d198f327ddd9185421fb) |
+| `repaid` | A liar wins the vote in a hidden test. The honest checker is repaid when it is opened. | passed | 72s | [`66a205b90d6c…`](https://stellar.expert/explorer/testnet/tx/66a205b90d6c9c931b443f00ff4e6f4ace5082e6b3bfc22b7aa8938e76d1c263) |
+| `people` | No simulated checker: three passkey accounts, fees paid by the sponsor, each photo bound to its sealed answer. | passed | 77s | [`c7410c7b398a…`](https://stellar.expert/explorer/testnet/tx/c7410c7b398a740f162d71eea2054b807293a28639b78171a56d7258e6c369a7) |
+| `escrow` | Another contract reads the answer and pays a seller (`contracts/milestone-escrow`). | passed | 73s | [`7b9574f7fa5e…`](https://stellar.expert/explorer/testnet/tx/7b9574f7fa5e6032ba4a0bd12918d0af4ef13d2ee941da3dbc6251d553477954) |
+| `ownership` | Pause stops only new checks. Ownership moves in two steps and cannot be renounced. | passed | 106s | [`4e6581cc2b14…`](https://stellar.expert/explorer/testnet/tx/4e6581cc2b14e5154db52d9e49861863a8f45996beb6cf8f25faf4b1b212bed2) |
+| `multisig` | A 2-of-3 multisig account owns the contract, pauses and unpauses it, and hands it back. | passed | 56s | [`72cd3757b58e…`](https://stellar.expert/explorer/testnet/tx/72cd3757b58e5236fa808a4c0b1d1cb24feae1a07198012484e3dc7a6ea15e30) |
+| `upgrade` | The upgrade timelock: announced in public, refused before the delay, cancelled, announced again and run after the delay. The code announced is the code already running, so nothing changes. | passed | 239s | [`bc821605c6cd…`](https://stellar.expert/explorer/testnet/tx/bc821605c6cd4b15f55af56995add212a8a67a830f7460c354eb8ed3554b3099) |
+| `liar-repeat-1` | The `liar` scenario again. | passed | 75s | [`f2bf4564750f…`](https://stellar.expert/explorer/testnet/tx/f2bf4564750ff35eef3b9f8bf5dbe5321b57823a038dbb019f53e764cf0d0368) |
+| `liar-repeat-2` | The `liar` scenario again. | passed | 121s | [`d366661de10f…`](https://stellar.expert/explorer/testnet/tx/d366661de10f2b0d9911bd75aa543bde4f013287350baafd4925c1a2d7a99295) |
+| `liar-repeat-3` | The `liar` scenario again. | passed | 71s | [`7be4765fd279…`](https://stellar.expert/explorer/testnet/tx/7be4765fd279c58222a109a69f49d06d830fcf972eff78549fc18ba6d9402c16) |
+| `liar-repeat-4` | The `liar` scenario again. | passed | 79s | [`dc88ad0d26a8…`](https://stellar.expert/explorer/testnet/tx/dc88ad0d26a89850ee015058eca9ed55c40850ae4df4c63375b22622ac339832) |
+| `liar-repeat-5` | The `liar` scenario again. | passed | 104s | [`bce20c741955…`](https://stellar.expert/explorer/testnet/tx/bce20c741955b2668b187ae76a7ea295f77ce3dc7868bd056cec9556061ab5d7) |
+
+The checkers are simulated programs in every scenario except `people`. Times include the demo's waiting windows (two minutes to seal).
 <!-- EVIDENCE:END -->
 
 ## What is simulated
@@ -178,7 +205,7 @@ Read [docs/TRUST.md](docs/TRUST.md). In short: the examiner is one trusted key; 
 ./landed typecheck
 ./landed smoke liar      # needs a running demo
 ./landed ui-tour         # needs a running demo and Chrome
-npm run evidence         # the whole scenario set on testnet; overwrites docs/EVIDENCE.md
+npm run evidence         # the whole scenario set on testnet; rewrites docs/EVIDENCE.md and the summary above
 ```
 
 - **Contract (Rust):** 70 tests: 50 for the check contract, 5 for the example escrow (run against the real check contract), 7 for the multisig account, 8 for the passkey account. Every state and every time-based transition; the exact boundary of each deadline (works at the deadline, fails one second later); a reveal that does not match its seal; a seal copied from another checker; the draw never picking the requester, an off-duty, suspended or under-funded checker, or the same checker twice; a checker who misses a check going off duty and freeing its seat; hidden tests, including the honest checker being repaid; a payment that cannot be delivered waiting to be claimed; pause blocking only new business; and **randomised sequences** that mix every call, with checkers who lie, stay away and hide, and check exact token accounting, and that each zone lists exactly its checkers on duty, after each step.

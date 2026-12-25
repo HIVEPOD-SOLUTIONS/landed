@@ -7,6 +7,8 @@ dist/
 .landed/
 contracts/landed/test_snapshots/
 contracts/milestone-escrow/test_snapshots/
+# Written again by every test run, and different each time (the tests make a new key).
+contracts/passkey-account/test_snapshots/
 *.tsbuildinfo
 .landed-*/
 

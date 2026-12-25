@@ -1,6 +1,6 @@
 # Landed: product spec for checks
 
-**Status:** in build on the `checks` branch (25 December 2026). This replaces the payout product, which is kept at the git tag `payouts-v4`.
+**Status:** built on the `checks` branch (25 December 2026). The testnet record is `docs/EVIDENCE.md`; what was decided along the way is in `DECISIONS.md`. This replaces the payout product, which is kept at the git tag `payouts-v4`.
 
 ## 1. What it is
 
@@ -113,6 +113,8 @@ The pot at the end is: fee, less Landed's cut, plus every penalty taken on this 
 ## 7. Scope
 
 **Built in this conversion:** the contract and its tests; an example escrow contract that pays on Landed's answer; shared client with golden hash vectors; API; simulated checkers; keeper; examiner; web app (ask, live check, checker phone page, network page, landing page); passkey sign-in with sponsored fees (kept); timelocked upgrade, ownership and pause (kept); testnet evidence; deployment (kept).
+
+**Added during the build, beyond this spec:** the contract takes a checker who misses a check off duty (section 2), and lifting a suspension keeps the record of failed tests. Neither changes an amount. Both are in `DECISIONS.md` for the owner to overrule.
 
 **Not carried over from payouts:** providers, the simulated bank, attestors, quotes, deposit addresses, T-bill collateral, Paystack, CCTP, the Circle-USDC instance and the Smart Account Kit wallet. They remain at the tag `payouts-v4`.
 

@@ -53,7 +53,7 @@ case "$cmd" in
     setsid npm run demo >>"$LOGFILE" 2>&1 < /dev/null &
     echo $! > "$PIDFILE"
     echo "Starting Landed in the background (the first run takes about four minutes)..."
-    for _ in $(seq 1 360); do
+    for _ in $(seq 1 600); do
       if curl -fs "$URL/health" >/dev/null 2>&1; then
         echo "Landed is live: $URL"
         echo "  ./landed status | ./landed logs | ./landed stop"
@@ -64,7 +64,7 @@ case "$cmd" in
       alive || { echo "It stopped early. Last lines:"; tail -20 "$LOGFILE"; exit 1; }
       sleep 1
     done
-    echo "Still starting after 6 minutes. See: ./landed logs"; exit 1 ;;
+    echo "Still starting after 10 minutes. See: ./landed logs"; exit 1 ;;
   stop)
     if alive; then kill -INT -- "-$(cat "$PIDFILE")" 2>/dev/null || kill -INT "$(cat "$PIDFILE")"; sleep 2; fi
     pkill -f "[s]cripts/demo.ts" 2>/dev/null || true; pkill -f "[s]ervices/[a-z-]*/src/main.ts" 2>/dev/null || true

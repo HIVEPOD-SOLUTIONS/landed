@@ -1,6 +1,6 @@
 import { Account, BASE_FEE, Contract, Keypair, Networks, SorobanDataBuilder, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
-import { HEADROOM, SubmitError, prepareWithHeadroom, submitAndConfirm } from "../src/submit.js";
+import { HEADROOM, SubmitError, errorText, getAccountSteady, prepareWithHeadroom, submitAndConfirm } from "../src/submit.js";
 
 const SUCCESS = { status: "SUCCESS", ledger: 7 };
 const NOT_FOUND = { status: "NOT_FOUND" };
@@ -93,5 +93,34 @@ describe("prepareWithHeadroom", () => {
   it("passes a failed simulation on with the contract's error in the message", async () => {
     const failing = { simulateTransaction: async () => ({ _parsed: true, id: "1", latestLedger: 10, events: [], error: "HostError: Error(Contract, #25)" }) } as never;
     await expect(prepareWithHeadroom(failing, call())).rejects.toThrow(/Error\(Contract, #25\)/);
+  });
+});
+
+describe("getAccountSteady", () => {
+  const quick = { sleep: async () => undefined };
+  // What the RPC client rejects with: a plain object, not an Error.
+  const notFound = { code: 404, message: "Account not found: GABC" };
+
+  it("asks again when the RPC says an account does not exist, and returns it once a node knows it", async () => {
+    let calls = 0;
+    const server = { getAccount: async () => (++calls < 3 ? Promise.reject(notFound) : ({ id: "GABC" } as never)) };
+    expect(await getAccountSteady(server as never, "GABC", quick)).toEqual({ id: "GABC" });
+    expect(calls).toBe(3);
+  });
+
+  it("gives up after three tries with an Error that carries the RPC's words", async () => {
+    let calls = 0;
+    const server = { getAccount: async () => (calls++, Promise.reject(notFound)) };
+    await expect(getAccountSteady(server as never, "GABC", quick)).rejects.toThrow("Account not found: GABC");
+    expect(calls).toBe(3);
+  });
+});
+
+describe("errorText", () => {
+  it("reads the message out of whatever was thrown", () => {
+    expect(errorText(new Error("boom"))).toBe("boom");
+    expect(errorText({ code: 404, message: "Account not found: GABC" })).toBe("Account not found: GABC");
+    expect(errorText("plain")).toBe("plain");
+    expect(errorText({ amount: 5n })).toBe('{"amount":"5"}');
   });
 });

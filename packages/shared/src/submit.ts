@@ -21,6 +21,38 @@ export interface SubmitOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/** The words of whatever was thrown. The RPC client rejects with plain objects ({ code, message }), not Errors. */
+export function errorText(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (e && typeof e === "object" && typeof (e as { message?: unknown }).message === "string") return (e as { message: string }).message;
+  if (typeof e === "string") return e;
+  try {
+    return JSON.stringify(e, (_k, v) => (typeof v === "bigint" ? v.toString() : v)) ?? String(e);
+  } catch {
+    return String(e);
+  }
+}
+
+/**
+ * Read an account that is known to exist, asking again if the RPC says it does not.
+ *
+ * Seen on testnet: for a few minutes one RPC node answered "Account not found" for accounts that
+ * had been in use all day, and three scenarios stopped. Asking again a moment later reaches a node
+ * that knows the account. An account that really does not exist costs about three seconds extra.
+ */
+export async function getAccountSteady(server: Pick<rpc.Server, "getAccount">, publicKey: string, opts: { tries?: number; sleep?: (ms: number) => Promise<void> } = {}) {
+  const tries = opts.tries ?? 3;
+  const pause = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let i = 1; ; i++) {
+    try {
+      return await server.getAccount(publicKey);
+    } catch (e) {
+      if (i >= tries) throw new Error(errorText(e));
+      await pause(1000 * i);
+    }
+  }
+}
+
 /** How much more than its simulation used a transaction declares. */
 export const HEADROOM = {
   /** Bytes written: room for about twenty more addresses in a zone's list, or one more slot on a check. */

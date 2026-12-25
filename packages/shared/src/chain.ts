@@ -14,7 +14,7 @@ import {
   BASE_FEE,
 } from "@stellar/stellar-sdk";
 import { addr, bool, bytes, i128, structScVal, u32, u64, unhex, hex } from "./encoding.js";
-import { SubmitError, prepareWithHeadroom, submitAndConfirm } from "./submit.js";
+import { SubmitError, errorText, getAccountSteady, prepareWithHeadroom, submitAndConfirm } from "./submit.js";
 import type { Answer, CheckView, CheckerView, Rules, SlotState, SlotView, Status, Tier, Totals } from "./types.js";
 
 export interface TxResult {
@@ -190,7 +190,12 @@ export class LandedChain {
     if (!this.viewSource) throw new Error("call setViewSource(publicKey) with any funded testnet account");
     // A simulation does not care about the sequence number, so the account is fetched once a minute, not once a read.
     if (!this.viewAccount || Date.now() - this.viewAccount.at > 60_000) {
-      this.viewAccount = { at: Date.now(), account: await this.server.getAccount(this.viewSource) };
+      try {
+        this.viewAccount = { at: Date.now(), account: await getAccountSteady(this.server, this.viewSource) };
+      } catch (e) {
+        // A copy we already hold is as good as a fresh one for a simulation. Only fail with none at all.
+        if (!this.viewAccount) throw e;
+      }
     }
     return this.viewAccount.account;
   }
@@ -248,7 +253,7 @@ export class LandedChain {
 
   /** Same, for any contract (for example the token). */
   async buildUnsignedFor(contractId: string, sourcePublic: string, method: string, ...args: xdr.ScVal[]): Promise<string> {
-    const account = await this.server.getAccount(sourcePublic);
+    const account = await getAccountSteady(this.server, sourcePublic);
     const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: this.passphrase })
       .addOperation(new Contract(contractId).call(method, ...args))
       .setTimeout(120)
@@ -260,7 +265,12 @@ export class LandedChain {
   /** Sign and send one contract call. Waits for the ledger to confirm it. */
   async invoke(signerSecret: string, method: string, ...args: xdr.ScVal[]): Promise<TxResult> {
     const kp = Keypair.fromSecret(signerSecret);
-    const account = await this.server.getAccount(kp.publicKey());
+    let account;
+    try {
+      account = await getAccountSteady(this.server, kp.publicKey());
+    } catch (e) {
+      throw new ChainError(method, errorText(e));
+    }
     const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: this.passphrase })
       .addOperation(this.contract().call(method, ...args))
       .setTimeout(120)
@@ -269,7 +279,7 @@ export class LandedChain {
     try {
       prepared = await prepareWithHeadroom(this.server, tx);
     } catch (e) {
-      throw new ChainError(method, e instanceof Error ? e.message : String(e));
+      throw new ChainError(method, errorText(e));
     }
     prepared.sign(kp);
     return this.sendAndWait(prepared.toXDR(), method);

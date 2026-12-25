@@ -21,7 +21,7 @@ import {
   type Transaction,
 } from "@stellar/stellar-sdk";
 import { addr, bytes, u64 } from "./encoding.js";
-import { submitAndConfirm } from "./submit.js";
+import { getAccountSteady, submitAndConfirm } from "./submit.js";
 import { FRIENDBOT, NETWORK_PASSPHRASE, TESTNET_RPC } from "./constants.js";
 import { LandedChain, rulesScVal } from "./chain.js";
 import type { Rules } from "./types.js";
@@ -132,7 +132,7 @@ export function setAsidePayoutState(log: (m: string) => void = () => undefined):
  */
 export function setAsideContractFiles(oldContractId: string, log: (m: string) => void = () => undefined): string | null {
   if (!existsSync(STATE_DIR)) return null;
-  const names = readdirSync(STATE_DIR).filter((n) => /\.sqlite(-wal|-shm|-journal)?$/.test(n) || n === "multisig.json");
+  const names = readdirSync(STATE_DIR).filter((n) => /\.sqlite(-wal|-shm|-journal)?$/.test(n) || /^multisig(-.+)?\.json$/.test(n));
   if (names.length === 0) return null;
   const aside = join(STATE_DIR, `retired-${oldContractId.slice(0, 8)}-${Date.now()}`);
   mkdirSync(aside, { recursive: true });
@@ -217,7 +217,7 @@ export async function submitClassic(
   extraSigners: string[] = [],
 ): Promise<{ hash: string; ledger: number }> {
   const kp = Keypair.fromSecret(secret);
-  const account = await server.getAccount(kp.publicKey());
+  const account = await getAccountSteady(server, kp.publicKey());
   const b = new TransactionBuilder(account, { fee: String(Number(BASE_FEE) * ops.length * 10), networkPassphrase: NETWORK_PASSPHRASE });
   for (const op of ops) b.addOperation(op);
   const tx = b.setTimeout(120).build();
@@ -233,7 +233,7 @@ export async function submitSoroban(
   what: string,
 ): Promise<{ hash: string; ledger: number; returnValue?: xdr.ScVal }> {
   const kp = Keypair.fromSecret(secret);
-  const account = await server.getAccount(kp.publicKey());
+  const account = await getAccountSteady(server, kp.publicKey());
   const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
     .addOperation(op)
     .setTimeout(120)

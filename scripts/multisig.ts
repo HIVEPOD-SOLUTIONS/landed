@@ -6,7 +6,9 @@
 //   adopt     deploy a multisig account, save its keys (STATE_DIR/multisig.json) and move ownership to it
 //   handback  give the ownership back to the saved admin key, signed by M of the saved keys
 // The keys in multisig.json are TESTNET secrets in the git-ignored state directory. Never commit them.
-import { LandedChain, adoptMultisig, handBackFromMultisig, loadMultisig, loadState } from "@landed/shared";
+// The admin account pays the fees: no running service sends transactions from it, so nothing
+// races it for its sequence numbers.
+import { LandedChain, adoptMultisig, handBackFromMultisig, loadMultisig, loadState, multisigFor } from "@landed/shared";
 
 const args = process.argv.slice(2);
 const flag = (n: string) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : undefined);
@@ -15,12 +17,13 @@ const chain = new LandedChain(s.network.rpc, s.network.passphrase, s.contractId)
 chain.setViewSource(s.keeper.public);
 const log = (m: string) => console.log(`[multisig] ${m}`);
 const owner = await chain.view<string | null>("get_owner");
-const file = loadMultisig();
+// The keys of whichever saved multisig account owns the contract now, else the latest saved ones.
+const file = (owner ? multisigFor(owner) : null) ?? loadMultisig();
 
 switch (args[0]) {
   case "adopt": {
     if (owner !== s.admin.public) throw new Error(`the saved admin ${s.admin.public} is not the owner (${owner}); hand ownership back first`);
-    const r = await adoptMultisig(chain, s.admin, s.keeper, { signers: Number(flag("signers") ?? 3), threshold: Number(flag("threshold") ?? 2), log });
+    const r = await adoptMultisig(chain, s.admin, s.admin, { signers: Number(flag("signers") ?? 3), threshold: Number(flag("threshold") ?? 2), log });
     for (const t of r.txs) log(`${t.kind}\n    https://stellar.expert/explorer/testnet/tx/${t.hash}`);
     log(`done. The contract is now owned by ${r.file.contractId}. To undo: npm run multisig -- handback`);
     break;
@@ -28,7 +31,7 @@ switch (args[0]) {
   case "handback": {
     if (!file) throw new Error("no saved multisig keys (STATE_DIR/multisig.json)");
     if (owner !== file.contractId) throw new Error(`the saved multisig ${file.contractId} is not the owner (${owner})`);
-    for (const t of await handBackFromMultisig(chain, file, s.admin, s.keeper)) log(`${t.kind}\n    https://stellar.expert/explorer/testnet/tx/${t.hash}`);
+    for (const t of await handBackFromMultisig(chain, file, s.admin, s.admin)) log(`${t.kind}\n    https://stellar.expert/explorer/testnet/tx/${t.hash}`);
     log(`done. The owner is ${s.admin.public} again.`);
     break;
   }

@@ -50,6 +50,8 @@ import {
   passkeyAccountAddress,
   passkeySalt,
   questionHash,
+  errorText,
+  getAccountSteady,
   prepareWithHeadroom,
   submitClassic,
   submitSoroban,
@@ -495,7 +497,7 @@ export function createApi(deps: ApiDeps) {
 
   const chainFail = (c: Context, e: unknown) => {
     // A failed simulation arrives as a plain Error; wrap it so its contract error code is still read.
-    const ce = e instanceof ChainError ? e : new ChainError("call", e instanceof Error ? e.message : String(e));
+    const ce = e instanceof ChainError ? e : new ChainError("call", errorText(e));
     return c.json({ error: "chain_error", message: friendlyChainError(ce), code: ce.contractCode ?? null }, 409);
   };
 
@@ -788,13 +790,13 @@ export function createApi(deps: ApiDeps) {
   async function sponsorSend(fn: xdr.HostFunction, auth: xdr.SorobanAuthorizationEntry[]) {
     const once = () =>
       oneAtATime(async () => {
-        const account = await chain.server.getAccount(sponsor.public);
+        const account = await getAccountSteady(chain.server, sponsor.public);
         const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase }).addOperation(Operation.invokeHostFunction({ func: fn, auth })).setTimeout(120).build();
         let ready;
         try {
           ready = await prepareWithHeadroom(chain.server, tx);
         } catch (e) {
-          throw new ChainError("sponsored call", e instanceof Error ? e.message : String(e));
+          throw new ChainError("sponsored call", errorText(e));
         }
         ready.sign(Keypair.fromSecret(sponsor.secret));
         return chain.submitSigned(ready.toXDR());
@@ -814,7 +816,7 @@ export function createApi(deps: ApiDeps) {
     if (!b || !isAccount(b.caller)) return c.json({ error: "bad_request", message: "caller is required" }, 400);
     const call = callFor(b);
     if ("error" in call) return c.json({ error: "bad_request", message: call.error }, call.status);
-    const account = await chain.server.getAccount(sponsor.public);
+    const account = await getAccountSteady(chain.server, sponsor.public);
     const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase })
       .addOperation(new Contract(s.contractId).call(call.fn, ...call.args))
       .setTimeout(300)

@@ -1,6 +1,6 @@
 # Browser tour
 
-Generated 2026-12-25T11:12:58.465Z by `npm run ui-tour`: headless Chrome driving the real web app at `http://localhost:4000`, against the testnet contract `CDQPHAKANJW2NSENZIUYSE4TSMOQ6G7ZSOJWWV2TTC7AFATOQ6LEFYLV`.
+Generated 2026-12-25T12:53:39.622Z by `npm run ui-tour`: headless Chrome driving the real web app at `http://localhost:4000`, against the testnet contract `CC4M5IL57M2STNV357773VMV5YZY3BJXDPZDKY6FI7EHYH47O7KR6OY6`.
 
 Passkeys came from Chrome's software authenticator and the camera from Chrome's fake camera device. So this shows the app's own passkey and camera code working with the contract. It does not show a particular phone's fingerprint sensor or camera working.
 
@@ -10,7 +10,7 @@ Passkeys came from Chrome's software authenticator and the camera from Chrome's 
 |---|---|---|
 | passed | browser exposes WebAuthn |  |
 | passed | signed out, the app shows no sidebar |  |
-| passed | requester created an account with a passkey (a C… smart account only the passkey controls) | CDKRPVK7PP… |
+| passed | requester created an account with a passkey (a C… smart account only the passkey controls) | CAZP52IONV… |
 | passed | fee locked with the requester's passkey signature (network fee sponsored) |  |
 | passed | the answer on chain is the made-up truth (Yes), even though one checker lied |  |
 | passed | the liar was charged and the two who were right were paid more |  |
@@ -19,10 +19,10 @@ Passkeys came from Chrome's software authenticator and the camera from Chrome's 
 | passed | an honest check settles with the made-up truth (phone UI) |  |
 | passed | both checkers were paid at once |  |
 | passed | no horizontal scroll at 375 px on the live check page |  |
-| passed | signing in again with the passkey opens the same account | CCUJ76NYVY… |
-| passed | registered as a checker with the passkey (fee sponsored) | CCLCWRCCLP… |
+| passed | signing in again with the passkey opens the same account | CALOY6BRNX… |
+| passed | registered as a checker with the passkey (fee sponsored) | CD3WMMMTKG… |
 | passed | deposited 20 test tokens into the contract with the passkey |  |
-| passed | the person was picked and sees a one-time code for this check | AJPFYZ |
+| passed | the person was picked and sees a one-time code for this check | RCZW9M |
 | passed | a live photo was taken through the camera and stamped with the code (Chrome's fake camera device) |  |
 | passed | the answer was sealed on chain with the passkey; the answer and photo stayed on the device |  |
 | passed | the page opened the sealed answer by itself, the answers matched and the person was paid |  |

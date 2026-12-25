@@ -68,6 +68,8 @@ export interface Snapshot {
 
 export interface ScenarioResult {
   name: string;
+  /** When this scenario started (ISO time). */
+  ranAt?: string;
   checkId: string;
   finalStatus: string;
   ok: boolean;
@@ -187,8 +189,8 @@ export class Driver {
   reset = () => this.http("POST", "/demo/reset");
 }
 
-export type Scenario = "normal" | "liar" | "noshow" | "hide" | "refund" | "hiddentest" | "repaid" | "people" | "escrow" | "ownership" | "multisig";
-export const ALL_SCENARIOS: Scenario[] = ["normal", "liar", "noshow", "hide", "refund", "hiddentest", "repaid", "people", "escrow", "ownership", "multisig"];
+export type Scenario = "normal" | "liar" | "noshow" | "hide" | "refund" | "hiddentest" | "repaid" | "people" | "escrow" | "ownership" | "multisig" | "upgrade";
+export const ALL_SCENARIOS: Scenario[] = ["normal", "liar", "noshow", "hide", "refund", "hiddentest", "repaid", "people", "escrow", "ownership", "multisig", "upgrade"];
 
 /** A real, tiny PNG (1x1). A person's phone would send a camera photo here. */
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
@@ -235,7 +237,10 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
     try {
       await run();
     } catch (e) {
-      notes.push(`OK: ${label}: refused (${(e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 110)})`);
+      // A call refused in simulation carries the contract's error. One refused on chain is a failed transaction.
+      const why = (e instanceof Error ? e.message : String(e)).split("\n")[0]!;
+      const failedTx = /transaction ([0-9a-f]{64}) FAILED/.exec(why);
+      notes.push(`OK: ${label}: refused (${failedTx ? `it failed on chain, transaction ${failedTx[1]}` : why.slice(0, 110)})`);
       return;
     }
     notes.push(`FAILED: "${label}" should have been refused, but it went through`);
@@ -465,8 +470,11 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
       const place = demoPlace("plot-14")!;
       const buyer = d.s.requester;
       const seller = d.s.testers[1]!;
+      // A third account, neither buyer nor seller, deploys the escrow and settles it. Not a keeper's
+      // account: a running keeper sends its own transactions and the two would race for sequence numbers.
+      const third = d.s.testers[0]!;
       const price = 25n * ONE;
-      const escrowId = await deployWasm(rpcServer(), d.s.keeper, "milestone_escrow", []);
+      const escrowId = await deployWasm(rpcServer(), third, "milestone_escrow", []);
       notes.push(`example escrow contract ${escrowId}`);
       extra.push({ kind: "example escrow contract deployed", hash: escrowId, url: `https://stellar.expert/explorer/testnet/contract/${escrowId}` });
       const escrow = new LandedChain(d.s.network.rpc, d.s.network.passphrase, escrowId);
@@ -476,26 +484,27 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
       id = draft.check_id as string;
       const sellerBefore = await d.chain.tokenBalance(d.s.tokenId, seller.public);
       tx(`escrow.open: the buyer locks ${u(price)} for the seller against this check`, (await escrow.invoke(buyer.secret, "open", addr(buyer.public), addr(seller.public), addr(d.s.tokenId), i128(price), addr(d.s.contractId), bytes(Buffer.from(id, "hex")))).hash);
-      await expectFail("settling the escrow before the question has even been asked", () => escrow.invoke(d.s.keeper.secret, "settle", bytes(Buffer.from(id, "hex"))));
+      await expectFail("settling the escrow before the question has even been asked", () => escrow.invoke(third.secret, "settle", bytes(Buffer.from(id, "hex"))));
       const built = await d.http("POST", "/v1/actions/tx", { action: "create_check", check_id: id, caller: buyer.public });
       tx("create_check (the buyer asks Landed)", (await d.http("POST", "/v1/transactions", { xdr: d.sign(built.xdr, buyer.secret) })).hash);
-      await expectFail("settling the escrow while the checkers are still out", () => escrow.invoke(d.s.keeper.secret, "settle", bytes(Buffer.from(id, "hex"))));
+      await expectFail("settling the escrow while the checkers are still out", () => escrow.invoke(third.secret, "settle", bytes(Buffer.from(id, "hex"))));
       final = await d.waitEnd(id, 150);
       await checkResult(final, place.truth, fee - cut);
-      // Anyone can settle: here a keeper account that is neither the buyer nor the seller.
-      tx("escrow.settle: the escrow reads Landed's answer and pays the seller", (await escrow.invoke(d.s.keeper.secret, "settle", bytes(Buffer.from(id, "hex")))).hash);
+      // Anyone can settle: here the third account.
+      tx("escrow.settle: the escrow reads Landed's answer and pays the seller", (await escrow.invoke(third.secret, "settle", bytes(Buffer.from(id, "hex")))).hash);
       const got = (await d.chain.tokenBalance(d.s.tokenId, seller.public)) - sellerBefore;
       check(got === price, `the seller received ${u(price)} from the escrow, released by Landed's YES (got ${u(got)})`);
       const state = await escrow.view<{ outcome: unknown }>("get", bytes(Buffer.from(id, "hex")));
       check(String(Array.isArray(state.outcome) ? state.outcome[0] : state.outcome) === "PaidSeller", "the escrow records that it paid the seller");
-      await expectFail("settling the same escrow twice", () => escrow.invoke(d.s.keeper.secret, "settle", bytes(Buffer.from(id, "hex"))));
+      await expectFail("settling the same escrow twice", () => escrow.invoke(third.secret, "settle", bytes(Buffer.from(id, "hex"))));
       break;
     }
     case "ownership": {
       // OpenZeppelin Ownable and Pausable, on chain. Pause must stop NEW checks only, and ownership
-      // must move in two steps. The second keeper account is the stand-in new owner.
+      // must move in two steps. A tester account stands in for the new owner (not a keeper's account:
+      // a running keeper sends its own transactions and the two would race for sequence numbers).
       const admin = d.s.admin;
-      const other = d.s.keeper2;
+      const other = d.s.testers[0]!;
       const view = async <T,>(m: string): Promise<T> => d.chain.view<T>(m);
       const step = async (label: string, who: KeyPair, method: string, ...args: Parameters<LandedChain["invoke"]>[2][]) => {
         const r = await d.chain.invoke(who.secret, method, ...args);
@@ -531,8 +540,11 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
     case "multisig": {
       // Own the contract with a 2-of-3 multisig account and use it. The keys are saved before ownership
       // moves (STATE_DIR/multisig.json) so a run that dies halfway can still hand it back.
+      // The admin account pays the fees. It must not be an account a running service sends from: the
+      // keeper's account was used here before, its own transactions raced these for sequence numbers,
+      // and a transaction signed by the multisig was dropped by the network.
       const admin = d.s.admin;
-      const feePayer = d.s.keeper;
+      const feePayer = d.s.admin;
       const { file, txs: adoption } = await adoptMultisig(d.chain, admin, feePayer, { signers: 3, threshold: 2 });
       for (const t of adoption) tx(t.kind, t.hash);
       notes.push(`multisig account ${file.contractId}: 2 of 3 ed25519 keys; it now owns the contract`);
@@ -554,6 +566,51 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
       check((await d.chain.view<string | null>("get_owner")) === admin.public, "ownership is back with the admin account");
       break;
     }
+    case "upgrade": {
+      // The upgrade timelock, on the live contract. The code announced is the code ALREADY running, so
+      // nothing changes: this shows that an upgrade must be announced, cannot run before the delay, and
+      // can be cancelled. It does not show a migration.
+      const admin = d.s.admin;
+      const other = d.s.testers[0]!;
+      const running = Buffer.from(d.s.wasmHash, "hex");
+      const pending = () => d.chain.view<{ wasm_hash: Uint8Array; executable_at: bigint } | undefined>("get_pending_upgrade");
+      if (await pending()) tx("cancel_upgrade (left announced by an interrupted run)", (await d.chain.invoke(admin.secret, "cancel_upgrade")).hash);
+      const delay = Number(await d.chain.view<bigint>("get_upgrade_delay"));
+      const version = Number(await d.chain.view<number>("version"));
+      notes.push(`upgrade delay ${delay}s, contract version ${version}, code ${d.s.wasmHash}`);
+      check(!(await pending()), "no upgrade is announced to begin with");
+      await expectFail("an upgrade announced by an account that is not the owner", () => d.chain.invoke(other.secret, "propose_upgrade", bytes(running)));
+      tx("propose_upgrade (owner): the code hash and the earliest time are now public", (await d.chain.invoke(admin.secret, "propose_upgrade", bytes(running))).hash);
+      const first = await pending();
+      check(Boolean(first) && Buffer.from(first!.wasm_hash).equals(running) && Number(first!.executable_at) >= (await d.chain.chainTime()) + delay - 15, `anyone can read what is coming and when: not before ${first ? new Date(Number(first.executable_at) * 1000).toISOString() : "?"}`);
+      await expectFail("running the upgrade before the delay is over", () => d.chain.invoke(admin.secret, "execute_upgrade"));
+      await expectFail("announcing a second upgrade while one is pending", () => d.chain.invoke(admin.secret, "propose_upgrade", bytes(running)));
+      tx("cancel_upgrade (owner)", (await d.chain.invoke(admin.secret, "cancel_upgrade")).hash);
+      check(!(await pending()), "the owner can withdraw an announced upgrade");
+      await expectFail("running an upgrade that was cancelled", () => d.chain.invoke(admin.secret, "execute_upgrade"));
+
+      tx("propose_upgrade (owner), again", (await d.chain.invoke(admin.secret, "propose_upgrade", bytes(running))).hash);
+      const due = Number((await pending())!.executable_at);
+      notes.push(`waiting out the ${delay}s delay`);
+      for (;;) {
+        const left = due - (await d.chain.chainTime());
+        if (left < 0) break;
+        await sleep(Math.min(10_000, (left + 1) * 1000));
+      }
+      await expectFail("running the upgrade by an account that is not the owner", () => d.chain.invoke(other.secret, "execute_upgrade"));
+      tx("execute_upgrade (owner), after the delay", (await d.chain.invoke(admin.secret, "execute_upgrade")).hash);
+      check(!(await pending()), "nothing is pending after it ran");
+      const [rulesAfter, totals] = [await d.chain.getRules(), await d.chain.getTotals()];
+      check(Number(await d.chain.view<number>("version")) === version && rulesAfter.stakeMultiple === rules.stakeMultiple && totals.deposits > 0n, `the contract still answers, with its rules and its ${u(totals.deposits)} of deposits in place`);
+      // And it still works: one honest check, start to finish.
+      const place = demoPlace("depot-3")!;
+      const a = await d.ask({ place_id: place.id, scenario: "honest" });
+      id = a.id;
+      tx("create_check (requester), after the upgrade", a.createTx);
+      final = await d.waitEnd(id, 150);
+      await checkResult(final, place.truth, fee - cut);
+      break;
+    }
   }
 
   const txs = [...extra];
@@ -568,6 +625,7 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
   }
   return {
     name: which,
+    ranAt: new Date(t0).toISOString(),
     checkId: id,
     finalStatus: final?.status ?? "n/a",
     ok: failures.length === 0,

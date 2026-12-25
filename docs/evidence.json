@@ -1,0 +1,2100 @@
+{
+  "contractId": "CC4M5IL57M2STNV357773VMV5YZY3BJXDPZDKY6FI7EHYH47O7KR6OY6",
+  "tokenId": "CDHIAWSZ4Y2KRUEL37YUZDZZ6HFH6LKHOIZLGX544H34F3OMFE6EZM3W",
+  "wasmHash": "7499b4a59033597552c836362d5ada26f4c2df2a03ba66eb069b96a343ecb3ea",
+  "results": [
+    {
+      "name": "normal",
+      "ranAt": "2026-12-25T12:13:54.741Z",
+      "checkId": "255ebb8e2501cab9b30834c5d20d56fed6b9d29ee33208d74f26484ee3d71423",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 48,
+      "txs": [
+        {
+          "kind": "create_check (requester)",
+          "hash": "f933cbecef47f74e870370f4ce633b00903957ee4b29c0d1b83b9d7de004c7ea",
+          "url": "https://stellar.expert/explorer/testnet/tx/f933cbecef47f74e870370f4ce633b00903957ee4b29c0d1b83b9d7de004c7ea"
+        },
+        {
+          "kind": "Checker B (simulated) was picked, with its stake at risk.",
+          "hash": "f933cbecef47f74e870370f4ce633b00903957ee4b29c0d1b83b9d7de004c7ea",
+          "url": "https://stellar.expert/explorer/testnet/tx/f933cbecef47f74e870370f4ce633b00903957ee4b29c0d1b83b9d7de004c7ea"
+        },
+        {
+          "kind": "Checker A (simulated) was picked, with its stake at risk.",
+          "hash": "f933cbecef47f74e870370f4ce633b00903957ee4b29c0d1b83b9d7de004c7ea",
+          "url": "https://stellar.expert/explorer/testnet/tx/f933cbecef47f74e870370f4ce633b00903957ee4b29c0d1b83b9d7de004c7ea"
+        },
+        {
+          "kind": "Checker A (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "44f35c5d3836405ae0e546ab54ceddade7c8b4625c00db3d0ff70a662c848a95",
+          "url": "https://stellar.expert/explorer/testnet/tx/44f35c5d3836405ae0e546ab54ceddade7c8b4625c00db3d0ff70a662c848a95"
+        },
+        {
+          "kind": "Checker B (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "f609deccba289089cefaa72f9d055649d2b8758c23a647f3ba1d561fefb5fcc2",
+          "url": "https://stellar.expert/explorer/testnet/tx/f609deccba289089cefaa72f9d055649d2b8758c23a647f3ba1d561fefb5fcc2"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "f609deccba289089cefaa72f9d055649d2b8758c23a647f3ba1d561fefb5fcc2",
+          "url": "https://stellar.expert/explorer/testnet/tx/f609deccba289089cefaa72f9d055649d2b8758c23a647f3ba1d561fefb5fcc2"
+        },
+        {
+          "kind": "Checker A (simulated) answered NO.",
+          "hash": "571dc49c081b89992a6ee6136aa01fb2c8b0dcd6cbf9c031f68c97c28bf1b118",
+          "url": "https://stellar.expert/explorer/testnet/tx/571dc49c081b89992a6ee6136aa01fb2c8b0dcd6cbf9c031f68c97c28bf1b118"
+        },
+        {
+          "kind": "Checker B (simulated) answered NO.",
+          "hash": "8ca40363742fb5016f79109613e6d45eef48944f040b53bfb234aa425e169150",
+          "url": "https://stellar.expert/explorer/testnet/tx/8ca40363742fb5016f79109613e6d45eef48944f040b53bfb234aa425e169150"
+        },
+        {
+          "kind": "The answer is NO. It is saved on Stellar.",
+          "hash": "8ca40363742fb5016f79109613e6d45eef48944f040b53bfb234aa425e169150",
+          "url": "https://stellar.expert/explorer/testnet/tx/8ca40363742fb5016f79109613e6d45eef48944f040b53bfb234aa425e169150"
+        },
+        {
+          "kind": "Checker B (simulated) was paid 0.90 tUSDC.",
+          "hash": "8ca40363742fb5016f79109613e6d45eef48944f040b53bfb234aa425e169150",
+          "url": "https://stellar.expert/explorer/testnet/tx/8ca40363742fb5016f79109613e6d45eef48944f040b53bfb234aa425e169150"
+        },
+        {
+          "kind": "Checker A (simulated) was paid 0.90 tUSDC.",
+          "hash": "8ca40363742fb5016f79109613e6d45eef48944f040b53bfb234aa425e169150",
+          "url": "https://stellar.expert/explorer/testnet/tx/8ca40363742fb5016f79109613e6d45eef48944f040b53bfb234aa425e169150"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4873.00",
+          "checkerAWallet": "852.40",
+          "checkerADeposit": "100.00",
+          "checkerBWallet": "917.30",
+          "checkerBDeposit": "100.00",
+          "checkerCWallet": "862.90",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "890.40",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "0.00",
+          "insurance": "0.00",
+          "contractHolds": "400.00"
+        },
+        "after": {
+          "requester": "4871.00",
+          "checkerAWallet": "853.30",
+          "checkerADeposit": "100.00",
+          "checkerBWallet": "918.20",
+          "checkerBDeposit": "100.00",
+          "checkerCWallet": "862.90",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "890.40",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "0.20",
+          "insurance": "0.00",
+          "contractHolds": "400.20"
+        }
+      },
+      "notes": [
+        "check 255ebb8e2501cab9b30834c5d20d56fed6b9d29ee33208d74f26484ee3d71423",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is NO, the made-up truth for this place (got no)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker B (simulated), Checker A (simulated))",
+        "OK: they shared 1.80 tUSDC: 0.90 tUSDC and 0.90 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker B (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code 9XZC5Q: present)",
+        "OK: Checker A (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code FJK2XN: present)",
+        "OK: only the two picked checkers were needed"
+      ]
+    },
+    {
+      "name": "liar",
+      "ranAt": "2026-12-25T12:14:45.109Z",
+      "checkId": "504bb21e880d53f86215621a181e8a9016dc1f2469ed8898f899bcaa614abf18",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 67,
+      "txs": [
+        {
+          "kind": "create_check (requester)",
+          "hash": "5664ae14ac8b7f1fc1182dd685ce042523c0e20413f665d815b9efcf393e6c41",
+          "url": "https://stellar.expert/explorer/testnet/tx/5664ae14ac8b7f1fc1182dd685ce042523c0e20413f665d815b9efcf393e6c41"
+        },
+        {
+          "kind": "Checker B (simulated) was picked, with its stake at risk.",
+          "hash": "5664ae14ac8b7f1fc1182dd685ce042523c0e20413f665d815b9efcf393e6c41",
+          "url": "https://stellar.expert/explorer/testnet/tx/5664ae14ac8b7f1fc1182dd685ce042523c0e20413f665d815b9efcf393e6c41"
+        },
+        {
+          "kind": "Checker A (simulated) was picked, with its stake at risk.",
+          "hash": "5664ae14ac8b7f1fc1182dd685ce042523c0e20413f665d815b9efcf393e6c41",
+          "url": "https://stellar.expert/explorer/testnet/tx/5664ae14ac8b7f1fc1182dd685ce042523c0e20413f665d815b9efcf393e6c41"
+        },
+        {
+          "kind": "Checker A (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "f98021972f4d4c7c450c9a1a43239c6bec9f1722522c8a78c2fe881ec095eb35",
+          "url": "https://stellar.expert/explorer/testnet/tx/f98021972f4d4c7c450c9a1a43239c6bec9f1722522c8a78c2fe881ec095eb35"
+        },
+        {
+          "kind": "Checker B (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "1201df354d42a68659fac7480b29d27bf9ff2bfd59ad1d2d4a1640cff4ad7e4e",
+          "url": "https://stellar.expert/explorer/testnet/tx/1201df354d42a68659fac7480b29d27bf9ff2bfd59ad1d2d4a1640cff4ad7e4e"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "1201df354d42a68659fac7480b29d27bf9ff2bfd59ad1d2d4a1640cff4ad7e4e",
+          "url": "https://stellar.expert/explorer/testnet/tx/1201df354d42a68659fac7480b29d27bf9ff2bfd59ad1d2d4a1640cff4ad7e4e"
+        },
+        {
+          "kind": "Checker A (simulated) answered YES.",
+          "hash": "0a7b2ce565039f6ed794d471bb148b3f0b489f7c2aacbabb8b704c2192809939",
+          "url": "https://stellar.expert/explorer/testnet/tx/0a7b2ce565039f6ed794d471bb148b3f0b489f7c2aacbabb8b704c2192809939"
+        },
+        {
+          "kind": "Checker B (simulated) answered NO.",
+          "hash": "3a2bfffea7583c4d74d11ec0635dd47d102092a74aa8a4a4019539a85e10e497",
+          "url": "https://stellar.expert/explorer/testnet/tx/3a2bfffea7583c4d74d11ec0635dd47d102092a74aa8a4a4019539a85e10e497"
+        },
+        {
+          "kind": "Checker C (simulated) was picked to give one more answer, in the open.",
+          "hash": "3a2bfffea7583c4d74d11ec0635dd47d102092a74aa8a4a4019539a85e10e497",
+          "url": "https://stellar.expert/explorer/testnet/tx/3a2bfffea7583c4d74d11ec0635dd47d102092a74aa8a4a4019539a85e10e497"
+        },
+        {
+          "kind": "Checker C (simulated) answered YES in the open.",
+          "hash": "4d89cccd593a8916313a2cfa5de090e8a8f98d9e458cea622a923b1dfc02b858",
+          "url": "https://stellar.expert/explorer/testnet/tx/4d89cccd593a8916313a2cfa5de090e8a8f98d9e458cea622a923b1dfc02b858"
+        },
+        {
+          "kind": "Checker B (simulated)'s answer lost. It was charged 5.00 tUSDC.",
+          "hash": "4d89cccd593a8916313a2cfa5de090e8a8f98d9e458cea622a923b1dfc02b858",
+          "url": "https://stellar.expert/explorer/testnet/tx/4d89cccd593a8916313a2cfa5de090e8a8f98d9e458cea622a923b1dfc02b858"
+        },
+        {
+          "kind": "The answer is YES. It is saved on Stellar, and the two who were right shared 5.00 tUSDC lost by others.",
+          "hash": "4d89cccd593a8916313a2cfa5de090e8a8f98d9e458cea622a923b1dfc02b858",
+          "url": "https://stellar.expert/explorer/testnet/tx/4d89cccd593a8916313a2cfa5de090e8a8f98d9e458cea622a923b1dfc02b858"
+        },
+        {
+          "kind": "Checker A (simulated) was paid 3.40 tUSDC.",
+          "hash": "4d89cccd593a8916313a2cfa5de090e8a8f98d9e458cea622a923b1dfc02b858",
+          "url": "https://stellar.expert/explorer/testnet/tx/4d89cccd593a8916313a2cfa5de090e8a8f98d9e458cea622a923b1dfc02b858"
+        },
+        {
+          "kind": "Checker C (simulated) was paid 3.40 tUSDC.",
+          "hash": "4d89cccd593a8916313a2cfa5de090e8a8f98d9e458cea622a923b1dfc02b858",
+          "url": "https://stellar.expert/explorer/testnet/tx/4d89cccd593a8916313a2cfa5de090e8a8f98d9e458cea622a923b1dfc02b858"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4871.00",
+          "checkerAWallet": "853.30",
+          "checkerADeposit": "100.00",
+          "checkerBWallet": "918.20",
+          "checkerBDeposit": "100.00",
+          "checkerCWallet": "862.90",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "890.40",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "0.20",
+          "insurance": "0.00",
+          "contractHolds": "400.20"
+        },
+        "after": {
+          "requester": "4869.00",
+          "checkerAWallet": "856.70",
+          "checkerADeposit": "100.00",
+          "checkerBWallet": "918.20",
+          "checkerBDeposit": "95.00",
+          "checkerCWallet": "866.30",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "890.40",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "0.40",
+          "insurance": "0.00",
+          "contractHolds": "395.40"
+        }
+      },
+      "notes": [
+        "check 504bb21e880d53f86215621a181e8a9016dc1f2469ed8898f899bcaa614abf18",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is YES, the made-up truth for this place (got yes)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker A (simulated), Checker C (simulated))",
+        "OK: they shared 6.80 tUSDC: 3.40 tUSDC and 3.40 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker B (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code 86K9XP: present)",
+        "OK: Checker A (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code G47FT5: present)",
+        "OK: Checker C (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code 8UPGGM: present)",
+        "OK: the checker who lied (Checker B (simulated)) lost 5.00 tUSDC and was paid nothing",
+        "OK: a third checker was picked and answered in the open"
+      ]
+    },
+    {
+      "name": "noshow",
+      "ranAt": "2026-12-25T12:15:55.085Z",
+      "checkId": "f107600ccb855d7e822a4d83829d8c3e8bbfebfa100327d81317e962270ce53b",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 178,
+      "txs": [
+        {
+          "kind": "create_check (requester)",
+          "hash": "94715ea034e330a3a1bd0fee1b8a49418ffdd930802acebfc5e576f5e8e7f61d",
+          "url": "https://stellar.expert/explorer/testnet/tx/94715ea034e330a3a1bd0fee1b8a49418ffdd930802acebfc5e576f5e8e7f61d"
+        },
+        {
+          "kind": "Checker B (simulated) was picked, with its stake at risk.",
+          "hash": "94715ea034e330a3a1bd0fee1b8a49418ffdd930802acebfc5e576f5e8e7f61d",
+          "url": "https://stellar.expert/explorer/testnet/tx/94715ea034e330a3a1bd0fee1b8a49418ffdd930802acebfc5e576f5e8e7f61d"
+        },
+        {
+          "kind": "Checker A (simulated) was picked, with its stake at risk.",
+          "hash": "94715ea034e330a3a1bd0fee1b8a49418ffdd930802acebfc5e576f5e8e7f61d",
+          "url": "https://stellar.expert/explorer/testnet/tx/94715ea034e330a3a1bd0fee1b8a49418ffdd930802acebfc5e576f5e8e7f61d"
+        },
+        {
+          "kind": "Checker A (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "4b7691895eb6289cc72f70a269cf2e10062376c818eee1eccc359277bf6fbc29",
+          "url": "https://stellar.expert/explorer/testnet/tx/4b7691895eb6289cc72f70a269cf2e10062376c818eee1eccc359277bf6fbc29"
+        },
+        {
+          "kind": "Checker B (simulated) did not show up. It was charged 1.00 tUSDC, taken off duty and replaced.",
+          "hash": "c6eb045a706531e1987498cc60d9db49c5ee409b9d3958e72d200d9f2c623f48",
+          "url": "https://stellar.expert/explorer/testnet/tx/c6eb045a706531e1987498cc60d9db49c5ee409b9d3958e72d200d9f2c623f48"
+        },
+        {
+          "kind": "Checker D (simulated) was picked, with its stake at risk.",
+          "hash": "c6eb045a706531e1987498cc60d9db49c5ee409b9d3958e72d200d9f2c623f48",
+          "url": "https://stellar.expert/explorer/testnet/tx/c6eb045a706531e1987498cc60d9db49c5ee409b9d3958e72d200d9f2c623f48"
+        },
+        {
+          "kind": "Checker D (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "5835a2b741330d6b2761e15c45dc731be0fc557c05029c1bdd01cd961d952abe",
+          "url": "https://stellar.expert/explorer/testnet/tx/5835a2b741330d6b2761e15c45dc731be0fc557c05029c1bdd01cd961d952abe"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "5835a2b741330d6b2761e15c45dc731be0fc557c05029c1bdd01cd961d952abe",
+          "url": "https://stellar.expert/explorer/testnet/tx/5835a2b741330d6b2761e15c45dc731be0fc557c05029c1bdd01cd961d952abe"
+        },
+        {
+          "kind": "Checker A (simulated) answered YES.",
+          "hash": "974e6dd9f1cad771e5c869432450a819d34d8c5abe3c16f54df6119010368627",
+          "url": "https://stellar.expert/explorer/testnet/tx/974e6dd9f1cad771e5c869432450a819d34d8c5abe3c16f54df6119010368627"
+        },
+        {
+          "kind": "Checker D (simulated) answered YES.",
+          "hash": "9634e7a42f64d1d26c2dfb4cc35ffe6803236717ba43f7179cac45cd1474ddc8",
+          "url": "https://stellar.expert/explorer/testnet/tx/9634e7a42f64d1d26c2dfb4cc35ffe6803236717ba43f7179cac45cd1474ddc8"
+        },
+        {
+          "kind": "The answer is YES. It is saved on Stellar, and the two who were right shared 1.00 tUSDC lost by others.",
+          "hash": "9634e7a42f64d1d26c2dfb4cc35ffe6803236717ba43f7179cac45cd1474ddc8",
+          "url": "https://stellar.expert/explorer/testnet/tx/9634e7a42f64d1d26c2dfb4cc35ffe6803236717ba43f7179cac45cd1474ddc8"
+        },
+        {
+          "kind": "Checker A (simulated) was paid 1.40 tUSDC.",
+          "hash": "9634e7a42f64d1d26c2dfb4cc35ffe6803236717ba43f7179cac45cd1474ddc8",
+          "url": "https://stellar.expert/explorer/testnet/tx/9634e7a42f64d1d26c2dfb4cc35ffe6803236717ba43f7179cac45cd1474ddc8"
+        },
+        {
+          "kind": "Checker D (simulated) was paid 1.40 tUSDC.",
+          "hash": "9634e7a42f64d1d26c2dfb4cc35ffe6803236717ba43f7179cac45cd1474ddc8",
+          "url": "https://stellar.expert/explorer/testnet/tx/9634e7a42f64d1d26c2dfb4cc35ffe6803236717ba43f7179cac45cd1474ddc8"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4869.00",
+          "checkerAWallet": "856.70",
+          "checkerADeposit": "100.00",
+          "checkerBWallet": "918.20",
+          "checkerBDeposit": "95.00",
+          "checkerCWallet": "866.30",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "890.40",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "0.40",
+          "insurance": "0.00",
+          "contractHolds": "395.40"
+        },
+        "after": {
+          "requester": "4867.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "100.00",
+          "checkerBWallet": "918.20",
+          "checkerBDeposit": "94.00",
+          "checkerCWallet": "866.30",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "891.80",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "0.60",
+          "insurance": "0.00",
+          "contractHolds": "394.60"
+        }
+      },
+      "notes": [
+        "check f107600ccb855d7e822a4d83829d8c3e8bbfebfa100327d81317e962270ce53b",
+        "waiting out the 120s the checkers have to seal",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is YES, the made-up truth for this place (got yes)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker A (simulated), Checker D (simulated))",
+        "OK: they shared 2.80 tUSDC: 1.40 tUSDC and 1.40 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker A (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code 2EKWJ5: present)",
+        "OK: Checker D (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code BJLRNB: present)",
+        "OK: the checker who stayed away (Checker B (simulated)) was charged 1.00 tUSDC",
+        "OK: its replacement joined the sealed round, so the two answers stayed independent",
+        "OK: the contract took it off duty in the same step, so it is not drawn for the next check either",
+        "OK: Checker B (simulated) put itself back on duty afterwards"
+      ]
+    },
+    {
+      "name": "hide",
+      "ranAt": "2026-12-25T12:18:55.732Z",
+      "checkId": "ddc21b7d48e4c0bad6021a6696b2cdeb21aa84e542eb8722471e04bd4c31a081",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 112,
+      "txs": [
+        {
+          "kind": "create_check (requester)",
+          "hash": "693afa4df88a7926729ac6c77fc5d5cb983b3a0647c8d42ad3a29b958793c2e4",
+          "url": "https://stellar.expert/explorer/testnet/tx/693afa4df88a7926729ac6c77fc5d5cb983b3a0647c8d42ad3a29b958793c2e4"
+        },
+        {
+          "kind": "Checker A (simulated) was picked, with its stake at risk.",
+          "hash": "693afa4df88a7926729ac6c77fc5d5cb983b3a0647c8d42ad3a29b958793c2e4",
+          "url": "https://stellar.expert/explorer/testnet/tx/693afa4df88a7926729ac6c77fc5d5cb983b3a0647c8d42ad3a29b958793c2e4"
+        },
+        {
+          "kind": "Checker B (simulated) was picked, with its stake at risk.",
+          "hash": "693afa4df88a7926729ac6c77fc5d5cb983b3a0647c8d42ad3a29b958793c2e4",
+          "url": "https://stellar.expert/explorer/testnet/tx/693afa4df88a7926729ac6c77fc5d5cb983b3a0647c8d42ad3a29b958793c2e4"
+        },
+        {
+          "kind": "Checker A (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "bb8efcb37bda5bf80298e8e5c971933d6b9d8a868f358bd324be27045e210cd6",
+          "url": "https://stellar.expert/explorer/testnet/tx/bb8efcb37bda5bf80298e8e5c971933d6b9d8a868f358bd324be27045e210cd6"
+        },
+        {
+          "kind": "Checker B (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "a585a427631a1af7bccf8f12f0be1edf7dfb0d1e140e14c6e597e3d280e87802",
+          "url": "https://stellar.expert/explorer/testnet/tx/a585a427631a1af7bccf8f12f0be1edf7dfb0d1e140e14c6e597e3d280e87802"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "a585a427631a1af7bccf8f12f0be1edf7dfb0d1e140e14c6e597e3d280e87802",
+          "url": "https://stellar.expert/explorer/testnet/tx/a585a427631a1af7bccf8f12f0be1edf7dfb0d1e140e14c6e597e3d280e87802"
+        },
+        {
+          "kind": "Checker B (simulated) answered NO.",
+          "hash": "1d41cd4bbb21697cb6271b212bf81c3cf0a67d2ee2393315ccbf09aa23db66f3",
+          "url": "https://stellar.expert/explorer/testnet/tx/1d41cd4bbb21697cb6271b212bf81c3cf0a67d2ee2393315ccbf09aa23db66f3"
+        },
+        {
+          "kind": "Checker A (simulated) sealed an answer and never opened it. It was charged 5.00 tUSDC, the same as a wrong answer, and taken off duty.",
+          "hash": "a4e79f49e45080e53dac23fbfd7ced55c02db6a7c2524e185767c7f7e4d36571",
+          "url": "https://stellar.expert/explorer/testnet/tx/a4e79f49e45080e53dac23fbfd7ced55c02db6a7c2524e185767c7f7e4d36571"
+        },
+        {
+          "kind": "Checker C (simulated) was picked to give one more answer, in the open.",
+          "hash": "a4e79f49e45080e53dac23fbfd7ced55c02db6a7c2524e185767c7f7e4d36571",
+          "url": "https://stellar.expert/explorer/testnet/tx/a4e79f49e45080e53dac23fbfd7ced55c02db6a7c2524e185767c7f7e4d36571"
+        },
+        {
+          "kind": "Checker C (simulated) answered NO in the open.",
+          "hash": "413448091364265f98620b7435a9f3b9503af8567e1f9a0abd9483e0aae6ab0f",
+          "url": "https://stellar.expert/explorer/testnet/tx/413448091364265f98620b7435a9f3b9503af8567e1f9a0abd9483e0aae6ab0f"
+        },
+        {
+          "kind": "The answer is NO. It is saved on Stellar, and the two who were right shared 5.00 tUSDC lost by others.",
+          "hash": "413448091364265f98620b7435a9f3b9503af8567e1f9a0abd9483e0aae6ab0f",
+          "url": "https://stellar.expert/explorer/testnet/tx/413448091364265f98620b7435a9f3b9503af8567e1f9a0abd9483e0aae6ab0f"
+        },
+        {
+          "kind": "Checker B (simulated) was paid 3.40 tUSDC.",
+          "hash": "413448091364265f98620b7435a9f3b9503af8567e1f9a0abd9483e0aae6ab0f",
+          "url": "https://stellar.expert/explorer/testnet/tx/413448091364265f98620b7435a9f3b9503af8567e1f9a0abd9483e0aae6ab0f"
+        },
+        {
+          "kind": "Checker C (simulated) was paid 3.40 tUSDC.",
+          "hash": "413448091364265f98620b7435a9f3b9503af8567e1f9a0abd9483e0aae6ab0f",
+          "url": "https://stellar.expert/explorer/testnet/tx/413448091364265f98620b7435a9f3b9503af8567e1f9a0abd9483e0aae6ab0f"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4867.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "100.00",
+          "checkerBWallet": "918.20",
+          "checkerBDeposit": "94.00",
+          "checkerCWallet": "866.30",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "891.80",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "0.60",
+          "insurance": "0.00",
+          "contractHolds": "394.60"
+        },
+        "after": {
+          "requester": "4865.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "95.00",
+          "checkerBWallet": "921.60",
+          "checkerBDeposit": "94.00",
+          "checkerCWallet": "869.70",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "891.80",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "0.80",
+          "insurance": "0.00",
+          "contractHolds": "389.80"
+        }
+      },
+      "notes": [
+        "check ddc21b7d48e4c0bad6021a6696b2cdeb21aa84e542eb8722471e04bd4c31a081",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is NO, the made-up truth for this place (got no)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker B (simulated), Checker C (simulated))",
+        "OK: they shared 6.80 tUSDC: 3.40 tUSDC and 3.40 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker B (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code TS8VCG: present)",
+        "OK: Checker C (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code 7GXU5Q: present)",
+        "OK: the checker who sealed and hid its answer (Checker A (simulated)) was charged 5.00 tUSDC, the same as a wrong answer, and taken off duty",
+        "OK: the timeline says it sealed an answer and never opened it"
+      ]
+    },
+    {
+      "name": "refund",
+      "ranAt": "2026-12-25T12:20:50.779Z",
+      "checkId": "137cb7890292f88675ed3189b5a00d076dc228453384bd6ece18828f8f66e135",
+      "finalStatus": "Refunded",
+      "ok": true,
+      "seconds": 161,
+      "txs": [
+        {
+          "kind": "create_check (requester)",
+          "hash": "9717a435abaf683007b70c5940333ad04a76dae7abe67d69501efde774091724",
+          "url": "https://stellar.expert/explorer/testnet/tx/9717a435abaf683007b70c5940333ad04a76dae7abe67d69501efde774091724"
+        },
+        {
+          "kind": "Checker A (simulated) was picked, with its stake at risk.",
+          "hash": "9717a435abaf683007b70c5940333ad04a76dae7abe67d69501efde774091724",
+          "url": "https://stellar.expert/explorer/testnet/tx/9717a435abaf683007b70c5940333ad04a76dae7abe67d69501efde774091724"
+        },
+        {
+          "kind": "Checker B (simulated) was picked, with its stake at risk.",
+          "hash": "9717a435abaf683007b70c5940333ad04a76dae7abe67d69501efde774091724",
+          "url": "https://stellar.expert/explorer/testnet/tx/9717a435abaf683007b70c5940333ad04a76dae7abe67d69501efde774091724"
+        },
+        {
+          "kind": "Checker B (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "5a890a28d6ce0b8635c4713845f1d09aee8756f95e063cab3be92210f47b5c27",
+          "url": "https://stellar.expert/explorer/testnet/tx/5a890a28d6ce0b8635c4713845f1d09aee8756f95e063cab3be92210f47b5c27"
+        },
+        {
+          "kind": "Checker A (simulated) did not show up. It was charged 1.00 tUSDC, taken off duty and replaced.",
+          "hash": "a70d90272f5c7de50001c4064e6e9b930c3c6b13ad6021cc54ab788d7d6881cc",
+          "url": "https://stellar.expert/explorer/testnet/tx/a70d90272f5c7de50001c4064e6e9b930c3c6b13ad6021cc54ab788d7d6881cc"
+        },
+        {
+          "kind": "No answer was reached. The requester was repaid 3.00 tUSDC, which includes 1.00 tUSDC in penalties.",
+          "hash": "a70d90272f5c7de50001c4064e6e9b930c3c6b13ad6021cc54ab788d7d6881cc",
+          "url": "https://stellar.expert/explorer/testnet/tx/a70d90272f5c7de50001c4064e6e9b930c3c6b13ad6021cc54ab788d7d6881cc"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4865.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "95.00",
+          "checkerBWallet": "921.60",
+          "checkerBDeposit": "94.00",
+          "checkerCWallet": "869.70",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "891.80",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "0.80",
+          "insurance": "0.00",
+          "contractHolds": "389.80"
+        },
+        "after": {
+          "requester": "4866.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "94.00",
+          "checkerBWallet": "921.60",
+          "checkerBDeposit": "94.00",
+          "checkerCWallet": "869.70",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "891.80",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "0.80",
+          "insurance": "0.00",
+          "contractHolds": "388.80"
+        }
+      },
+      "notes": [
+        "check 137cb7890292f88675ed3189b5a00d076dc228453384bd6ece18828f8f66e135",
+        "two simulated checkers were sent off duty for this run, leaving two",
+        "OK: no answer was reached and the check was refunded (status Refunded)",
+        "OK: the requester got 3.00 tUSDC: the fee plus the no-show penalty (\"No answer was reached. The requester was repaid 3.00 tUSDC, which includes 1.00 tUSDC in penalties.\")",
+        "OK: the checker who stayed away (Checker A (simulated)) was taken off duty as well as charged",
+        "OK: the checker who did seal (Checker B (simulated)) lost nothing and has its stake back",
+        "OK: is_yes() gives no answer for a refunded check"
+      ]
+    },
+    {
+      "name": "hiddentest",
+      "ranAt": "2026-12-25T12:23:34.530Z",
+      "checkId": "767dc7f2b5501485d7cb74b36477dce52cbb0a1835738cea87a19c56d5bbf4f6",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 52,
+      "txs": [
+        {
+          "kind": "Check created. The 2.00 tUSDC fee is locked in the contract, which picked two checkers at random.",
+          "hash": "b9d78aad56c3d40724e346476315db8d22ae3c5e1f69077802daf7d2129aa5b9",
+          "url": "https://stellar.expert/explorer/testnet/tx/b9d78aad56c3d40724e346476315db8d22ae3c5e1f69077802daf7d2129aa5b9"
+        },
+        {
+          "kind": "Checker B (simulated) was picked, with its stake at risk.",
+          "hash": "b9d78aad56c3d40724e346476315db8d22ae3c5e1f69077802daf7d2129aa5b9",
+          "url": "https://stellar.expert/explorer/testnet/tx/b9d78aad56c3d40724e346476315db8d22ae3c5e1f69077802daf7d2129aa5b9"
+        },
+        {
+          "kind": "Checker D (simulated) was picked, with its stake at risk.",
+          "hash": "b9d78aad56c3d40724e346476315db8d22ae3c5e1f69077802daf7d2129aa5b9",
+          "url": "https://stellar.expert/explorer/testnet/tx/b9d78aad56c3d40724e346476315db8d22ae3c5e1f69077802daf7d2129aa5b9"
+        },
+        {
+          "kind": "Checker D (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "b84f37c6f2a47e4bbebe44adbd812762553dee2d842d9c2eb2626eeb41b5f33a",
+          "url": "https://stellar.expert/explorer/testnet/tx/b84f37c6f2a47e4bbebe44adbd812762553dee2d842d9c2eb2626eeb41b5f33a"
+        },
+        {
+          "kind": "Checker B (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "52817ed53cf863e87fdb6f130fe439167cfb9a42dd73ecf42a2f3a4d95a95c8b",
+          "url": "https://stellar.expert/explorer/testnet/tx/52817ed53cf863e87fdb6f130fe439167cfb9a42dd73ecf42a2f3a4d95a95c8b"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "52817ed53cf863e87fdb6f130fe439167cfb9a42dd73ecf42a2f3a4d95a95c8b",
+          "url": "https://stellar.expert/explorer/testnet/tx/52817ed53cf863e87fdb6f130fe439167cfb9a42dd73ecf42a2f3a4d95a95c8b"
+        },
+        {
+          "kind": "Checker B (simulated) answered YES.",
+          "hash": "9a6989905e637a1ffeb9d49b2d7140ef5092cf09d8e7caead66d5eb0d681dd33",
+          "url": "https://stellar.expert/explorer/testnet/tx/9a6989905e637a1ffeb9d49b2d7140ef5092cf09d8e7caead66d5eb0d681dd33"
+        },
+        {
+          "kind": "Checker D (simulated) answered YES.",
+          "hash": "7f0c16052a392659939b5f66a8f4cdfea9aa8f55e8ae07ae9dd2e5864159e16f",
+          "url": "https://stellar.expert/explorer/testnet/tx/7f0c16052a392659939b5f66a8f4cdfea9aa8f55e8ae07ae9dd2e5864159e16f"
+        },
+        {
+          "kind": "The answer is YES. It is saved on Stellar.",
+          "hash": "7f0c16052a392659939b5f66a8f4cdfea9aa8f55e8ae07ae9dd2e5864159e16f",
+          "url": "https://stellar.expert/explorer/testnet/tx/7f0c16052a392659939b5f66a8f4cdfea9aa8f55e8ae07ae9dd2e5864159e16f"
+        },
+        {
+          "kind": "Checker B (simulated) was paid 0.90 tUSDC.",
+          "hash": "7f0c16052a392659939b5f66a8f4cdfea9aa8f55e8ae07ae9dd2e5864159e16f",
+          "url": "https://stellar.expert/explorer/testnet/tx/7f0c16052a392659939b5f66a8f4cdfea9aa8f55e8ae07ae9dd2e5864159e16f"
+        },
+        {
+          "kind": "Checker D (simulated) was paid 0.90 tUSDC.",
+          "hash": "7f0c16052a392659939b5f66a8f4cdfea9aa8f55e8ae07ae9dd2e5864159e16f",
+          "url": "https://stellar.expert/explorer/testnet/tx/7f0c16052a392659939b5f66a8f4cdfea9aa8f55e8ae07ae9dd2e5864159e16f"
+        },
+        {
+          "kind": "A hidden test proved Checker B (simulated) wrong. It lost 10.00 tUSDC of its stake.",
+          "hash": "192c120e4e222052ed695fe8c83920b1d4e8a27e6605d198f327ddd9185421fb",
+          "url": "https://stellar.expert/explorer/testnet/tx/192c120e4e222052ed695fe8c83920b1d4e8a27e6605d198f327ddd9185421fb"
+        },
+        {
+          "kind": "A hidden test proved Checker D (simulated) wrong. It lost 10.00 tUSDC of its stake.",
+          "hash": "192c120e4e222052ed695fe8c83920b1d4e8a27e6605d198f327ddd9185421fb",
+          "url": "https://stellar.expert/explorer/testnet/tx/192c120e4e222052ed695fe8c83920b1d4e8a27e6605d198f327ddd9185421fb"
+        },
+        {
+          "kind": "This was a hidden test. The known answer was NO. 2 checkers failed.",
+          "hash": "192c120e4e222052ed695fe8c83920b1d4e8a27e6605d198f327ddd9185421fb",
+          "url": "https://stellar.expert/explorer/testnet/tx/192c120e4e222052ed695fe8c83920b1d4e8a27e6605d198f327ddd9185421fb"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4866.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "94.00",
+          "checkerBWallet": "921.60",
+          "checkerBDeposit": "94.00",
+          "checkerCWallet": "869.70",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "891.80",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "0.80",
+          "insurance": "0.00",
+          "contractHolds": "388.80"
+        },
+        "after": {
+          "requester": "4866.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "94.00",
+          "checkerBWallet": "922.50",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "869.70",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "892.70",
+          "checkerDDeposit": "90.00",
+          "protocolFees": "1.00",
+          "insurance": "20.00",
+          "contractHolds": "389.00"
+        }
+      },
+      "notes": [
+        "check 767dc7f2b5501485d7cb74b36477dce52cbb0a1835738cea87a19c56d5bbf4f6",
+        "OK: the liars won: the answer on chain is YES, which is wrong",
+        "OK: until the examiner opens it, nothing on chain or in the API marks this check as a test",
+        "OK: the examiner opened the seal: known answer NO, 2 checkers failed",
+        "OK: each of the two liars lost its whole stake for the job, 10.00 tUSDC (Checker B (simulated), Checker D (simulated))",
+        "OK: the insurance pool grew by 20.00 tUSDC",
+        "OK: stakes were released when the test was opened"
+      ]
+    },
+    {
+      "name": "repaid",
+      "ranAt": "2026-12-25T12:24:29.584Z",
+      "checkId": "14393efe0706a95b5a5f0c135bf4bf69816a11d09056eab453b3e651a7ee004b",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 72,
+      "txs": [
+        {
+          "kind": "Check created. The 2.00 tUSDC fee is locked in the contract, which picked two checkers at random.",
+          "hash": "55de09b781c58e8cd2ed3643f9b4eaca38d907c4880359c977bfa7367a08752c",
+          "url": "https://stellar.expert/explorer/testnet/tx/55de09b781c58e8cd2ed3643f9b4eaca38d907c4880359c977bfa7367a08752c"
+        },
+        {
+          "kind": "Checker B (simulated) was picked, with its stake at risk.",
+          "hash": "55de09b781c58e8cd2ed3643f9b4eaca38d907c4880359c977bfa7367a08752c",
+          "url": "https://stellar.expert/explorer/testnet/tx/55de09b781c58e8cd2ed3643f9b4eaca38d907c4880359c977bfa7367a08752c"
+        },
+        {
+          "kind": "Checker D (simulated) was picked, with its stake at risk.",
+          "hash": "55de09b781c58e8cd2ed3643f9b4eaca38d907c4880359c977bfa7367a08752c",
+          "url": "https://stellar.expert/explorer/testnet/tx/55de09b781c58e8cd2ed3643f9b4eaca38d907c4880359c977bfa7367a08752c"
+        },
+        {
+          "kind": "Checker B (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "2c660294236136313fa68385f51ee9bb0b732256c3443a3a66d270934ddd367e",
+          "url": "https://stellar.expert/explorer/testnet/tx/2c660294236136313fa68385f51ee9bb0b732256c3443a3a66d270934ddd367e"
+        },
+        {
+          "kind": "Checker D (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "dda180bbe2f45afd5c5a8b1a00f063c6cafbfa56ac332ce37c9d45ca761ed82f",
+          "url": "https://stellar.expert/explorer/testnet/tx/dda180bbe2f45afd5c5a8b1a00f063c6cafbfa56ac332ce37c9d45ca761ed82f"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "dda180bbe2f45afd5c5a8b1a00f063c6cafbfa56ac332ce37c9d45ca761ed82f",
+          "url": "https://stellar.expert/explorer/testnet/tx/dda180bbe2f45afd5c5a8b1a00f063c6cafbfa56ac332ce37c9d45ca761ed82f"
+        },
+        {
+          "kind": "Checker B (simulated) answered YES.",
+          "hash": "0c20d0bfeec6701bd6ffbfed924e57faae9af081275ccc71312aa5f2e8912185",
+          "url": "https://stellar.expert/explorer/testnet/tx/0c20d0bfeec6701bd6ffbfed924e57faae9af081275ccc71312aa5f2e8912185"
+        },
+        {
+          "kind": "Checker D (simulated) answered NO.",
+          "hash": "bca995c1dae46ed64882a1b817f77f4091a93c1c475dc37cfe40756a39fd370c",
+          "url": "https://stellar.expert/explorer/testnet/tx/bca995c1dae46ed64882a1b817f77f4091a93c1c475dc37cfe40756a39fd370c"
+        },
+        {
+          "kind": "Checker C (simulated) was picked to give one more answer, in the open.",
+          "hash": "bca995c1dae46ed64882a1b817f77f4091a93c1c475dc37cfe40756a39fd370c",
+          "url": "https://stellar.expert/explorer/testnet/tx/bca995c1dae46ed64882a1b817f77f4091a93c1c475dc37cfe40756a39fd370c"
+        },
+        {
+          "kind": "Checker C (simulated) answered NO in the open.",
+          "hash": "cc37e2f84b22428b2bc04d113810edf7deb6e202a057c35dfaeac29ed2ad6c6e",
+          "url": "https://stellar.expert/explorer/testnet/tx/cc37e2f84b22428b2bc04d113810edf7deb6e202a057c35dfaeac29ed2ad6c6e"
+        },
+        {
+          "kind": "Checker B (simulated)'s answer lost. It was charged 5.00 tUSDC.",
+          "hash": "cc37e2f84b22428b2bc04d113810edf7deb6e202a057c35dfaeac29ed2ad6c6e",
+          "url": "https://stellar.expert/explorer/testnet/tx/cc37e2f84b22428b2bc04d113810edf7deb6e202a057c35dfaeac29ed2ad6c6e"
+        },
+        {
+          "kind": "The answer is NO. It is saved on Stellar, and the two who were right shared 5.00 tUSDC lost by others.",
+          "hash": "cc37e2f84b22428b2bc04d113810edf7deb6e202a057c35dfaeac29ed2ad6c6e",
+          "url": "https://stellar.expert/explorer/testnet/tx/cc37e2f84b22428b2bc04d113810edf7deb6e202a057c35dfaeac29ed2ad6c6e"
+        },
+        {
+          "kind": "Checker D (simulated) was paid 3.40 tUSDC.",
+          "hash": "cc37e2f84b22428b2bc04d113810edf7deb6e202a057c35dfaeac29ed2ad6c6e",
+          "url": "https://stellar.expert/explorer/testnet/tx/cc37e2f84b22428b2bc04d113810edf7deb6e202a057c35dfaeac29ed2ad6c6e"
+        },
+        {
+          "kind": "Checker C (simulated) was paid 3.40 tUSDC.",
+          "hash": "cc37e2f84b22428b2bc04d113810edf7deb6e202a057c35dfaeac29ed2ad6c6e",
+          "url": "https://stellar.expert/explorer/testnet/tx/cc37e2f84b22428b2bc04d113810edf7deb6e202a057c35dfaeac29ed2ad6c6e"
+        },
+        {
+          "kind": "A hidden test proved Checker D (simulated) wrong. It lost 10.00 tUSDC of its stake.",
+          "hash": "66a205b90d6c9c931b443f00ff4e6f4ace5082e6b3bfc22b7aa8938e76d1c263",
+          "url": "https://stellar.expert/explorer/testnet/tx/66a205b90d6c9c931b443f00ff4e6f4ace5082e6b3bfc22b7aa8938e76d1c263"
+        },
+        {
+          "kind": "A hidden test proved Checker C (simulated) wrong. It lost 10.00 tUSDC of its stake.",
+          "hash": "66a205b90d6c9c931b443f00ff4e6f4ace5082e6b3bfc22b7aa8938e76d1c263",
+          "url": "https://stellar.expert/explorer/testnet/tx/66a205b90d6c9c931b443f00ff4e6f4ace5082e6b3bfc22b7aa8938e76d1c263"
+        },
+        {
+          "kind": "Checker B (simulated) was right all along and got back 5.00 tUSDC.",
+          "hash": "66a205b90d6c9c931b443f00ff4e6f4ace5082e6b3bfc22b7aa8938e76d1c263",
+          "url": "https://stellar.expert/explorer/testnet/tx/66a205b90d6c9c931b443f00ff4e6f4ace5082e6b3bfc22b7aa8938e76d1c263"
+        },
+        {
+          "kind": "This was a hidden test. The known answer was YES. 2 checkers failed.",
+          "hash": "66a205b90d6c9c931b443f00ff4e6f4ace5082e6b3bfc22b7aa8938e76d1c263",
+          "url": "https://stellar.expert/explorer/testnet/tx/66a205b90d6c9c931b443f00ff4e6f4ace5082e6b3bfc22b7aa8938e76d1c263"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4866.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "94.00",
+          "checkerBWallet": "922.50",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "869.70",
+          "checkerCDeposit": "100.00",
+          "checkerDWallet": "892.70",
+          "checkerDDeposit": "90.00",
+          "protocolFees": "1.00",
+          "insurance": "20.00",
+          "contractHolds": "389.00"
+        },
+        "after": {
+          "requester": "4866.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "94.00",
+          "checkerBWallet": "922.50",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "873.10",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "896.10",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "1.20",
+          "insurance": "35.00",
+          "contractHolds": "384.20"
+        }
+      },
+      "notes": [
+        "check 14393efe0706a95b5a5f0c135bf4bf69816a11d09056eab453b3e651a7ee004b",
+        "OK: the liars won: the answer on chain is NO, which is wrong",
+        "OK: until the examiner opens it, nothing on chain or in the API marks this check as a test",
+        "OK: the examiner opened the seal: known answer YES, 2 checkers failed",
+        "OK: each of the two liars lost its whole stake for the job, 10.00 tUSDC (Checker D (simulated), Checker C (simulated))",
+        "OK: the honest checker (Checker B (simulated)) lost the vote and 5.00 tUSDC, and got it back when the test was opened",
+        "OK: the timeline shows the repayment",
+        "OK: the insurance pool grew by 15.00 tUSDC: what the liars lost, less the repayment",
+        "OK: stakes were released when the test was opened"
+      ]
+    },
+    {
+      "name": "people",
+      "ranAt": "2026-12-25T12:25:44.383Z",
+      "checkId": "a90374eed3397ce5999ea91b98228c21f86844f5bc3ec55153c96a916fdf5e2f",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 77,
+      "txs": [
+        {
+          "kind": "register_checker (person 1, passkey, fee sponsored)",
+          "hash": "5875bc9f15e010367a7fc1f089d4740d24ec40fc84aed88f58d26e836135b064",
+          "url": "https://stellar.expert/explorer/testnet/tx/5875bc9f15e010367a7fc1f089d4740d24ec40fc84aed88f58d26e836135b064"
+        },
+        {
+          "kind": "deposit (person 1, passkey, fee sponsored)",
+          "hash": "49e5ec4935ccd742d51bfef87fac24174e2f9dba108ea4a12cab8558abdd7bcd",
+          "url": "https://stellar.expert/explorer/testnet/tx/49e5ec4935ccd742d51bfef87fac24174e2f9dba108ea4a12cab8558abdd7bcd"
+        },
+        {
+          "kind": "register_checker (person 2, passkey, fee sponsored)",
+          "hash": "ffaf26bb87bc423ba178a1e6414e5f50ecd9c4ad6c30de7dc0176dd82acf63e0",
+          "url": "https://stellar.expert/explorer/testnet/tx/ffaf26bb87bc423ba178a1e6414e5f50ecd9c4ad6c30de7dc0176dd82acf63e0"
+        },
+        {
+          "kind": "deposit (person 2, passkey, fee sponsored)",
+          "hash": "d655b9880173bda6a3fcb9ec13daecf509598f5fb96d53c3ec2716d22c643a20",
+          "url": "https://stellar.expert/explorer/testnet/tx/d655b9880173bda6a3fcb9ec13daecf509598f5fb96d53c3ec2716d22c643a20"
+        },
+        {
+          "kind": "create_check (requester's passkey; the sponsor paid the fee)",
+          "hash": "d00e06be9a3cf54c1ec2c494e922d5ffedf17011315d71845ab153fb11d217de",
+          "url": "https://stellar.expert/explorer/testnet/tx/d00e06be9a3cf54c1ec2c494e922d5ffedf17011315d71845ab153fb11d217de"
+        },
+        {
+          "kind": "seal_answer (person 1's passkey)",
+          "hash": "dfa1359bfb7295fa27071f1c420aaf9d497332ccc50eb06671adc100d50c270f",
+          "url": "https://stellar.expert/explorer/testnet/tx/dfa1359bfb7295fa27071f1c420aaf9d497332ccc50eb06671adc100d50c270f"
+        },
+        {
+          "kind": "seal_answer (person 2's passkey)",
+          "hash": "a569c595af29588c37989d7b9ef490a897b9a34bfdd4346ff9c19803f79aef2c",
+          "url": "https://stellar.expert/explorer/testnet/tx/a569c595af29588c37989d7b9ef490a897b9a34bfdd4346ff9c19803f79aef2c"
+        },
+        {
+          "kind": "reveal_answer (person 1; needs no signature, sent by the sponsor)",
+          "hash": "a4ba1891aa60144989d0f359d23434c2cb47650adf2c7d7ac437e4bc5ca6a779",
+          "url": "https://stellar.expert/explorer/testnet/tx/a4ba1891aa60144989d0f359d23434c2cb47650adf2c7d7ac437e4bc5ca6a779"
+        },
+        {
+          "kind": "reveal_answer (person 2; needs no signature, sent by the sponsor)",
+          "hash": "c7410c7b398a740f162d71eea2054b807293a28639b78171a56d7258e6c369a7",
+          "url": "https://stellar.expert/explorer/testnet/tx/c7410c7b398a740f162d71eea2054b807293a28639b78171a56d7258e6c369a7"
+        },
+        {
+          "kind": "Checker CD3S…GI2C was picked, with its stake at risk.",
+          "hash": "d00e06be9a3cf54c1ec2c494e922d5ffedf17011315d71845ab153fb11d217de",
+          "url": "https://stellar.expert/explorer/testnet/tx/d00e06be9a3cf54c1ec2c494e922d5ffedf17011315d71845ab153fb11d217de"
+        },
+        {
+          "kind": "Checker CAQL…P2ZP was picked, with its stake at risk.",
+          "hash": "d00e06be9a3cf54c1ec2c494e922d5ffedf17011315d71845ab153fb11d217de",
+          "url": "https://stellar.expert/explorer/testnet/tx/d00e06be9a3cf54c1ec2c494e922d5ffedf17011315d71845ab153fb11d217de"
+        },
+        {
+          "kind": "Checker CD3S…GI2C sent a sealed answer. Nobody can read it yet.",
+          "hash": "dfa1359bfb7295fa27071f1c420aaf9d497332ccc50eb06671adc100d50c270f",
+          "url": "https://stellar.expert/explorer/testnet/tx/dfa1359bfb7295fa27071f1c420aaf9d497332ccc50eb06671adc100d50c270f"
+        },
+        {
+          "kind": "Checker CAQL…P2ZP sent a sealed answer. Nobody can read it yet.",
+          "hash": "a569c595af29588c37989d7b9ef490a897b9a34bfdd4346ff9c19803f79aef2c",
+          "url": "https://stellar.expert/explorer/testnet/tx/a569c595af29588c37989d7b9ef490a897b9a34bfdd4346ff9c19803f79aef2c"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "a569c595af29588c37989d7b9ef490a897b9a34bfdd4346ff9c19803f79aef2c",
+          "url": "https://stellar.expert/explorer/testnet/tx/a569c595af29588c37989d7b9ef490a897b9a34bfdd4346ff9c19803f79aef2c"
+        },
+        {
+          "kind": "Checker CD3S…GI2C answered YES.",
+          "hash": "a4ba1891aa60144989d0f359d23434c2cb47650adf2c7d7ac437e4bc5ca6a779",
+          "url": "https://stellar.expert/explorer/testnet/tx/a4ba1891aa60144989d0f359d23434c2cb47650adf2c7d7ac437e4bc5ca6a779"
+        },
+        {
+          "kind": "Checker CAQL…P2ZP answered YES.",
+          "hash": "c7410c7b398a740f162d71eea2054b807293a28639b78171a56d7258e6c369a7",
+          "url": "https://stellar.expert/explorer/testnet/tx/c7410c7b398a740f162d71eea2054b807293a28639b78171a56d7258e6c369a7"
+        },
+        {
+          "kind": "The answer is YES. It is saved on Stellar.",
+          "hash": "c7410c7b398a740f162d71eea2054b807293a28639b78171a56d7258e6c369a7",
+          "url": "https://stellar.expert/explorer/testnet/tx/c7410c7b398a740f162d71eea2054b807293a28639b78171a56d7258e6c369a7"
+        },
+        {
+          "kind": "Checker CD3S…GI2C was paid 0.90 tUSDC.",
+          "hash": "c7410c7b398a740f162d71eea2054b807293a28639b78171a56d7258e6c369a7",
+          "url": "https://stellar.expert/explorer/testnet/tx/c7410c7b398a740f162d71eea2054b807293a28639b78171a56d7258e6c369a7"
+        },
+        {
+          "kind": "Checker CAQL…P2ZP was paid 0.90 tUSDC.",
+          "hash": "c7410c7b398a740f162d71eea2054b807293a28639b78171a56d7258e6c369a7",
+          "url": "https://stellar.expert/explorer/testnet/tx/c7410c7b398a740f162d71eea2054b807293a28639b78171a56d7258e6c369a7"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4866.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "94.00",
+          "checkerBWallet": "922.50",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "873.10",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "896.10",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "1.20",
+          "insurance": "35.00",
+          "contractHolds": "384.20"
+        },
+        "after": {
+          "requester": "4866.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "94.00",
+          "checkerBWallet": "922.50",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "873.10",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "896.10",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "1.40",
+          "insurance": "35.00",
+          "contractHolds": "484.40"
+        }
+      },
+      "notes": [
+        "check a90374eed3397ce5999ea91b98228c21f86844f5bc3ec55153c96a916fdf5e2f",
+        "passkey accounts: CD3SCCL4IUDYL6CLZAXKDU3UNLJWFPNMCQE7QUPHR7A5I2QOCZGRGI2C, CAQLB5WLMCHAA56MKSENT6EXTT76DHZFM4PSJULUX67QFFJATIP4P2ZP (checkers) and CCB6WPW6JN5QYEOQ52U4IH72I2SN55KFVTEMTPZ2253Y34EWNEOPZJYB (requester)",
+        "OK: signing in with the passkey opens the account that passkey controls",
+        "OK: signing in to person 1's account with person 2's passkey: refused (POST /v1/passkeys/login -> 401 This passkey does not control that account.)",
+        "OK: the sponsor paid the network fee, so the passkey account needs no XLM",
+        "OK: person 1 sees the job with its one-time code (6E6U9M)",
+        "OK: person 2 sees the job with its one-time code (MQSFFY)",
+        "OK: storing a photo that is not the one committed on chain: refused (POST /v1/evidence -> 409 That is not the photo this checker's answer committed to on chain.)",
+        "OK: person 1's photo was stored once its hash was on chain",
+        "OK: person 2's photo was stored once its hash was on chain",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is YES, what both people answered (got yes)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker CD3S…GI2C, Checker CAQL…P2ZP)",
+        "OK: they shared 1.80 tUSDC: 0.90 tUSDC and 0.90 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker CD3S…GI2C's picture is stored and its SHA-256 is the hash it revealed on chain",
+        "OK: Checker CAQL…P2ZP's picture is stored and its SHA-256 is the hash it revealed on chain",
+        "OK: each passkey account's balance rose by 0.90 tUSDC",
+        "OK: both checkers are passkey smart accounts (C…), not simulated checkers"
+      ]
+    },
+    {
+      "name": "escrow",
+      "ranAt": "2026-12-25T12:27:04.103Z",
+      "checkId": "678ace3746ba8fc70479af47549b4c32e9d157d08a482b2581c7c4c0730eb882",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 73,
+      "txs": [
+        {
+          "kind": "example escrow contract deployed",
+          "hash": "CA2SZBTHFJNAQ7PNFKLZIA52T2XGYM7LAYLPKOBB53VQG4XRA5QPAYF5",
+          "url": "https://stellar.expert/explorer/testnet/contract/CA2SZBTHFJNAQ7PNFKLZIA52T2XGYM7LAYLPKOBB53VQG4XRA5QPAYF5"
+        },
+        {
+          "kind": "escrow.open: the buyer locks 25.00 tUSDC for the seller against this check",
+          "hash": "410028ee34728eab07e866633729cf5dc32db541dbb39a03ede351e0604125e0",
+          "url": "https://stellar.expert/explorer/testnet/tx/410028ee34728eab07e866633729cf5dc32db541dbb39a03ede351e0604125e0"
+        },
+        {
+          "kind": "create_check (the buyer asks Landed)",
+          "hash": "36dc0fbe6dd9d886481e28c28a221dd2547dbc8ca17cc1be9c137e1077fb44b5",
+          "url": "https://stellar.expert/explorer/testnet/tx/36dc0fbe6dd9d886481e28c28a221dd2547dbc8ca17cc1be9c137e1077fb44b5"
+        },
+        {
+          "kind": "escrow.settle: the escrow reads Landed's answer and pays the seller",
+          "hash": "7b9574f7fa5e6032ba4a0bd12918d0af4ef13d2ee941da3dbc6251d553477954",
+          "url": "https://stellar.expert/explorer/testnet/tx/7b9574f7fa5e6032ba4a0bd12918d0af4ef13d2ee941da3dbc6251d553477954"
+        },
+        {
+          "kind": "Checker B (simulated) was picked, with its stake at risk.",
+          "hash": "36dc0fbe6dd9d886481e28c28a221dd2547dbc8ca17cc1be9c137e1077fb44b5",
+          "url": "https://stellar.expert/explorer/testnet/tx/36dc0fbe6dd9d886481e28c28a221dd2547dbc8ca17cc1be9c137e1077fb44b5"
+        },
+        {
+          "kind": "Checker C (simulated) was picked, with its stake at risk.",
+          "hash": "36dc0fbe6dd9d886481e28c28a221dd2547dbc8ca17cc1be9c137e1077fb44b5",
+          "url": "https://stellar.expert/explorer/testnet/tx/36dc0fbe6dd9d886481e28c28a221dd2547dbc8ca17cc1be9c137e1077fb44b5"
+        },
+        {
+          "kind": "Checker C (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "0e1c2b964eaf155cd3483ef4c160ac574d5f4d88634e66b4c712969640e37762",
+          "url": "https://stellar.expert/explorer/testnet/tx/0e1c2b964eaf155cd3483ef4c160ac574d5f4d88634e66b4c712969640e37762"
+        },
+        {
+          "kind": "Checker B (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "d72a6f05fd078eb49ecb9389488db023def00ee4b50f7ac0bfc6e75cb89130b2",
+          "url": "https://stellar.expert/explorer/testnet/tx/d72a6f05fd078eb49ecb9389488db023def00ee4b50f7ac0bfc6e75cb89130b2"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "d72a6f05fd078eb49ecb9389488db023def00ee4b50f7ac0bfc6e75cb89130b2",
+          "url": "https://stellar.expert/explorer/testnet/tx/d72a6f05fd078eb49ecb9389488db023def00ee4b50f7ac0bfc6e75cb89130b2"
+        },
+        {
+          "kind": "Checker B (simulated) answered YES.",
+          "hash": "c8d7a4071f47a8c9d1ec198047607a3924812fcb0f6e2c62a94e29531a657721",
+          "url": "https://stellar.expert/explorer/testnet/tx/c8d7a4071f47a8c9d1ec198047607a3924812fcb0f6e2c62a94e29531a657721"
+        },
+        {
+          "kind": "Checker C (simulated) answered YES.",
+          "hash": "e542e36ba9de71a34cc9a3e88c64995910dabdbe282478aa4d0cad1a97c775e8",
+          "url": "https://stellar.expert/explorer/testnet/tx/e542e36ba9de71a34cc9a3e88c64995910dabdbe282478aa4d0cad1a97c775e8"
+        },
+        {
+          "kind": "The answer is YES. It is saved on Stellar.",
+          "hash": "e542e36ba9de71a34cc9a3e88c64995910dabdbe282478aa4d0cad1a97c775e8",
+          "url": "https://stellar.expert/explorer/testnet/tx/e542e36ba9de71a34cc9a3e88c64995910dabdbe282478aa4d0cad1a97c775e8"
+        },
+        {
+          "kind": "Checker B (simulated) was paid 0.90 tUSDC.",
+          "hash": "e542e36ba9de71a34cc9a3e88c64995910dabdbe282478aa4d0cad1a97c775e8",
+          "url": "https://stellar.expert/explorer/testnet/tx/e542e36ba9de71a34cc9a3e88c64995910dabdbe282478aa4d0cad1a97c775e8"
+        },
+        {
+          "kind": "Checker C (simulated) was paid 0.90 tUSDC.",
+          "hash": "e542e36ba9de71a34cc9a3e88c64995910dabdbe282478aa4d0cad1a97c775e8",
+          "url": "https://stellar.expert/explorer/testnet/tx/e542e36ba9de71a34cc9a3e88c64995910dabdbe282478aa4d0cad1a97c775e8"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4866.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "94.00",
+          "checkerBWallet": "922.50",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "873.10",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "896.10",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "1.40",
+          "insurance": "35.00",
+          "contractHolds": "484.40"
+        },
+        "after": {
+          "requester": "4839.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "94.00",
+          "checkerBWallet": "923.40",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "874.00",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "896.10",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "1.60",
+          "insurance": "35.00",
+          "contractHolds": "484.60"
+        }
+      },
+      "notes": [
+        "check 678ace3746ba8fc70479af47549b4c32e9d157d08a482b2581c7c4c0730eb882",
+        "example escrow contract CA2SZBTHFJNAQ7PNFKLZIA52T2XGYM7LAYLPKOBB53VQG4XRA5QPAYF5",
+        "OK: settling the escrow before the question has even been asked: refused (settle: HostError: Error(Contract, #3))",
+        "OK: settling the escrow while the checkers are still out: refused (settle: HostError: Error(Contract, #5))",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is YES, the made-up truth for this place (got yes)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker B (simulated), Checker C (simulated))",
+        "OK: they shared 1.80 tUSDC: 0.90 tUSDC and 0.90 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker B (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code RSKZ4Z: present)",
+        "OK: Checker C (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code YNLNQX: present)",
+        "OK: the seller received 25.00 tUSDC from the escrow, released by Landed's YES (got 25.00 tUSDC)",
+        "OK: the escrow records that it paid the seller",
+        "OK: settling the same escrow twice: refused (settle: HostError: Error(Contract, #4))"
+      ]
+    },
+    {
+      "name": "ownership",
+      "ranAt": "2026-12-25T12:28:20.935Z",
+      "checkId": "9da736cd2a44ee91ecd518eb0c480f10c4bf31a6279f806901745dee4a509254",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 106,
+      "txs": [
+        {
+          "kind": "create_check (requester)",
+          "hash": "8219c7f06c492a9163dbcca425f8e0ce09c6ed8d16102188d9987280ae72bcc4",
+          "url": "https://stellar.expert/explorer/testnet/tx/8219c7f06c492a9163dbcca425f8e0ce09c6ed8d16102188d9987280ae72bcc4"
+        },
+        {
+          "kind": "pause (owner)",
+          "hash": "5acbd12b3dceb450c6c1dcfaa67f3f701506537cf51986d6e5bc30e9020912ab",
+          "url": "https://stellar.expert/explorer/testnet/tx/5acbd12b3dceb450c6c1dcfaa67f3f701506537cf51986d6e5bc30e9020912ab"
+        },
+        {
+          "kind": "unpause (owner)",
+          "hash": "680a8b199919ea584df81f5cc3db017778f1ee486da189e3f273b2a4a8466363",
+          "url": "https://stellar.expert/explorer/testnet/tx/680a8b199919ea584df81f5cc3db017778f1ee486da189e3f273b2a4a8466363"
+        },
+        {
+          "kind": "transfer_ownership (offer; nothing changes yet)",
+          "hash": "d13ce7e6366f68c30d42aadcba2d66248146801091052e35bae2fa9d79e1387e",
+          "url": "https://stellar.expert/explorer/testnet/tx/d13ce7e6366f68c30d42aadcba2d66248146801091052e35bae2fa9d79e1387e"
+        },
+        {
+          "kind": "accept_ownership (new owner)",
+          "hash": "5e312aebf20194e43ff2bb543758879e82ba07cbd14a13470fc699299dea4641",
+          "url": "https://stellar.expert/explorer/testnet/tx/5e312aebf20194e43ff2bb543758879e82ba07cbd14a13470fc699299dea4641"
+        },
+        {
+          "kind": "transfer_ownership back (new owner offers)",
+          "hash": "a0ffcd7926214827db3244d96b98b38b23322ef91b94461ca219fba7b56b4fc6",
+          "url": "https://stellar.expert/explorer/testnet/tx/a0ffcd7926214827db3244d96b98b38b23322ef91b94461ca219fba7b56b4fc6"
+        },
+        {
+          "kind": "accept_ownership (original owner)",
+          "hash": "2f02566bd4709e222e6ab00a5ea201ca2e90469885231ab6e51998536abb8185",
+          "url": "https://stellar.expert/explorer/testnet/tx/2f02566bd4709e222e6ab00a5ea201ca2e90469885231ab6e51998536abb8185"
+        },
+        {
+          "kind": "Checker A (simulated) was picked, with its stake at risk.",
+          "hash": "8219c7f06c492a9163dbcca425f8e0ce09c6ed8d16102188d9987280ae72bcc4",
+          "url": "https://stellar.expert/explorer/testnet/tx/8219c7f06c492a9163dbcca425f8e0ce09c6ed8d16102188d9987280ae72bcc4"
+        },
+        {
+          "kind": "Checker B (simulated) was picked, with its stake at risk.",
+          "hash": "8219c7f06c492a9163dbcca425f8e0ce09c6ed8d16102188d9987280ae72bcc4",
+          "url": "https://stellar.expert/explorer/testnet/tx/8219c7f06c492a9163dbcca425f8e0ce09c6ed8d16102188d9987280ae72bcc4"
+        },
+        {
+          "kind": "Checker B (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "9726013ed23d5bc695ec544e2191be1dd805546690f92982716ebbdeeea0e3a3",
+          "url": "https://stellar.expert/explorer/testnet/tx/9726013ed23d5bc695ec544e2191be1dd805546690f92982716ebbdeeea0e3a3"
+        },
+        {
+          "kind": "Checker A (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "4f8ea39ffa7f26fe1fc7cfee79e675362ff691c732c7be217771848eaab5682f",
+          "url": "https://stellar.expert/explorer/testnet/tx/4f8ea39ffa7f26fe1fc7cfee79e675362ff691c732c7be217771848eaab5682f"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "4f8ea39ffa7f26fe1fc7cfee79e675362ff691c732c7be217771848eaab5682f",
+          "url": "https://stellar.expert/explorer/testnet/tx/4f8ea39ffa7f26fe1fc7cfee79e675362ff691c732c7be217771848eaab5682f"
+        },
+        {
+          "kind": "Checker A (simulated) answered NO.",
+          "hash": "2fbc696f5e14ac3e16e7e59d985a405a0c844fca836c81b0e771483d55aba4d6",
+          "url": "https://stellar.expert/explorer/testnet/tx/2fbc696f5e14ac3e16e7e59d985a405a0c844fca836c81b0e771483d55aba4d6"
+        },
+        {
+          "kind": "Checker B (simulated) answered YES.",
+          "hash": "2bc101060f4cdf1f1454f026abcc64031ab1a2db205aee642804d64e7e5321bb",
+          "url": "https://stellar.expert/explorer/testnet/tx/2bc101060f4cdf1f1454f026abcc64031ab1a2db205aee642804d64e7e5321bb"
+        },
+        {
+          "kind": "Checker D (simulated) was picked to give one more answer, in the open.",
+          "hash": "2bc101060f4cdf1f1454f026abcc64031ab1a2db205aee642804d64e7e5321bb",
+          "url": "https://stellar.expert/explorer/testnet/tx/2bc101060f4cdf1f1454f026abcc64031ab1a2db205aee642804d64e7e5321bb"
+        },
+        {
+          "kind": "Checker D (simulated) answered YES in the open.",
+          "hash": "4e6581cc2b14e5154db52d9e49861863a8f45996beb6cf8f25faf4b1b212bed2",
+          "url": "https://stellar.expert/explorer/testnet/tx/4e6581cc2b14e5154db52d9e49861863a8f45996beb6cf8f25faf4b1b212bed2"
+        },
+        {
+          "kind": "Checker A (simulated)'s answer lost. It was charged 5.00 tUSDC.",
+          "hash": "4e6581cc2b14e5154db52d9e49861863a8f45996beb6cf8f25faf4b1b212bed2",
+          "url": "https://stellar.expert/explorer/testnet/tx/4e6581cc2b14e5154db52d9e49861863a8f45996beb6cf8f25faf4b1b212bed2"
+        },
+        {
+          "kind": "The answer is YES. It is saved on Stellar, and the two who were right shared 5.00 tUSDC lost by others.",
+          "hash": "4e6581cc2b14e5154db52d9e49861863a8f45996beb6cf8f25faf4b1b212bed2",
+          "url": "https://stellar.expert/explorer/testnet/tx/4e6581cc2b14e5154db52d9e49861863a8f45996beb6cf8f25faf4b1b212bed2"
+        },
+        {
+          "kind": "Checker B (simulated) was paid 3.40 tUSDC.",
+          "hash": "4e6581cc2b14e5154db52d9e49861863a8f45996beb6cf8f25faf4b1b212bed2",
+          "url": "https://stellar.expert/explorer/testnet/tx/4e6581cc2b14e5154db52d9e49861863a8f45996beb6cf8f25faf4b1b212bed2"
+        },
+        {
+          "kind": "Checker D (simulated) was paid 3.40 tUSDC.",
+          "hash": "4e6581cc2b14e5154db52d9e49861863a8f45996beb6cf8f25faf4b1b212bed2",
+          "url": "https://stellar.expert/explorer/testnet/tx/4e6581cc2b14e5154db52d9e49861863a8f45996beb6cf8f25faf4b1b212bed2"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4839.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "94.00",
+          "checkerBWallet": "923.40",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "874.00",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "896.10",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "1.60",
+          "insurance": "35.00",
+          "contractHolds": "484.60"
+        },
+        "after": {
+          "requester": "4837.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "89.00",
+          "checkerBWallet": "926.80",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "874.00",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "899.50",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "1.80",
+          "insurance": "35.00",
+          "contractHolds": "479.80"
+        }
+      },
+      "notes": [
+        "check 9da736cd2a44ee91ecd518eb0c480f10c4bf31a6279f806901745dee4a509254",
+        "OK: the contract's owner is the admin account",
+        "OK: paused() is true",
+        "OK: a new check while paused: refused (draft failed after 4 tries: POST /v1/actions/tx -> 409 New checks are paused right now.)",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is YES, the made-up truth for this place (got yes)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker B (simulated), Checker D (simulated))",
+        "OK: they shared 6.80 tUSDC: 3.40 tUSDC and 3.40 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker A (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code TVA52J: present)",
+        "OK: Checker B (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code TVGHHK: present)",
+        "OK: Checker D (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code 57M8C8: present)",
+        "OK: the contract was still paused when that check finished",
+        "OK: pause by a non-owner: refused (pause: HostError: Error(Contract, #48))",
+        "OK: renounce_ownership: refused (renounce_ownership: HostError: Error(Contract, #47))",
+        "OK: the owner does not change until the offer is accepted",
+        "OK: the new owner is in place after accepting",
+        "OK: pause by the OLD owner: refused (pause: HostError: Error(Contract, #48))",
+        "OK: ownership is back with the admin account",
+        "contract version 1"
+      ]
+    },
+    {
+      "name": "multisig",
+      "ranAt": "2026-12-25T12:30:10.773Z",
+      "checkId": "",
+      "finalStatus": "n/a",
+      "ok": true,
+      "seconds": 56,
+      "txs": [
+        {
+          "kind": "transfer_ownership: the admin offers ownership to the multisig account",
+          "hash": "eed8ae6907a8d59a11def8863b1f3cf84f90da6bcdc3d77e07921229530580f3",
+          "url": "https://stellar.expert/explorer/testnet/tx/eed8ae6907a8d59a11def8863b1f3cf84f90da6bcdc3d77e07921229530580f3"
+        },
+        {
+          "kind": "accept_ownership: signed by 2 of 3 keys",
+          "hash": "d1658645d4e352a406d2439e894df1abbd4b63042f5bf1957749e5d0478831d1",
+          "url": "https://stellar.expert/explorer/testnet/tx/d1658645d4e352a406d2439e894df1abbd4b63042f5bf1957749e5d0478831d1"
+        },
+        {
+          "kind": "pause: signed by keys 1 and 3",
+          "hash": "72cd3757b58e5236fa808a4c0b1d1cb24feae1a07198012484e3dc7a6ea15e30",
+          "url": "https://stellar.expert/explorer/testnet/tx/72cd3757b58e5236fa808a4c0b1d1cb24feae1a07198012484e3dc7a6ea15e30"
+        },
+        {
+          "kind": "unpause: signed by keys 2 and 3",
+          "hash": "4d67064be2e731ae27793180e7f1e620a39cf849921bda2f5d8e3cb4e47c2af1",
+          "url": "https://stellar.expert/explorer/testnet/tx/4d67064be2e731ae27793180e7f1e620a39cf849921bda2f5d8e3cb4e47c2af1"
+        },
+        {
+          "kind": "transfer_ownership back: signed by 2 of 3 keys",
+          "hash": "6a4d1fe9847e295fc899c8ac1364f9cad0aa7eb134a7ce422c31a8c7ca041f2b",
+          "url": "https://stellar.expert/explorer/testnet/tx/6a4d1fe9847e295fc899c8ac1364f9cad0aa7eb134a7ce422c31a8c7ca041f2b"
+        },
+        {
+          "kind": "accept_ownership: the admin takes it back",
+          "hash": "ed2a09281cea923db6c3ca6a4d6fa5f333fbe6507c0c59e5e235962229fd035a",
+          "url": "https://stellar.expert/explorer/testnet/tx/ed2a09281cea923db6c3ca6a4d6fa5f333fbe6507c0c59e5e235962229fd035a"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4837.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "89.00",
+          "checkerBWallet": "926.80",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "874.00",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "899.50",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "1.80",
+          "insurance": "35.00",
+          "contractHolds": "479.80"
+        },
+        "after": {
+          "requester": "4837.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "89.00",
+          "checkerBWallet": "926.80",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "874.00",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "899.50",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "1.80",
+          "insurance": "35.00",
+          "contractHolds": "479.80"
+        }
+      },
+      "notes": [
+        "multisig account CD2KSAFZYG2WFVDHI2OI3IJ7BGE3B6BLGTXQS7Z6DU5G6P7Q7H45TQSN: 2 of 3 ed25519 keys; it now owns the contract",
+        "OK: pause with ONE of the three keys: refused (pause: HostError: Error(Auth, InvalidAction))",
+        "OK: pause by the old admin key: refused (pause: HostError: Error(Contract, #48))",
+        "OK: pause signed twice by the SAME key: refused (pause: HostError: Error(Auth, InvalidAction))",
+        "OK: the multisig paused the contract",
+        "OK: and unpaused it",
+        "OK: ownership is back with the admin account"
+      ]
+    },
+    {
+      "name": "upgrade",
+      "ranAt": "2026-12-25T12:54:48.050Z",
+      "checkId": "7cf72ae460724580cf1dfcce9d39af5a1930dbd41c95547bd9aee4720890fcdb",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 239,
+      "txs": [
+        {
+          "kind": "propose_upgrade (owner): the code hash and the earliest time are now public",
+          "hash": "58c3f17447af4b771b0de13938896ee9bdb584dc1acf463975c56277b010fa1a",
+          "url": "https://stellar.expert/explorer/testnet/tx/58c3f17447af4b771b0de13938896ee9bdb584dc1acf463975c56277b010fa1a"
+        },
+        {
+          "kind": "cancel_upgrade (owner)",
+          "hash": "ff98fd6fbb6d719d999a73fa4a77ab9c79a2cf41ca8af06dd8332d0623ec15b7",
+          "url": "https://stellar.expert/explorer/testnet/tx/ff98fd6fbb6d719d999a73fa4a77ab9c79a2cf41ca8af06dd8332d0623ec15b7"
+        },
+        {
+          "kind": "propose_upgrade (owner), again",
+          "hash": "92f6afd794d26cfd7bdd9c57110eb36061ccae7ad2a4ab503c039f6bc19d1712",
+          "url": "https://stellar.expert/explorer/testnet/tx/92f6afd794d26cfd7bdd9c57110eb36061ccae7ad2a4ab503c039f6bc19d1712"
+        },
+        {
+          "kind": "execute_upgrade (owner), after the delay",
+          "hash": "bc821605c6cd4b15f55af56995add212a8a67a830f7460c354eb8ed3554b3099",
+          "url": "https://stellar.expert/explorer/testnet/tx/bc821605c6cd4b15f55af56995add212a8a67a830f7460c354eb8ed3554b3099"
+        },
+        {
+          "kind": "create_check (requester), after the upgrade",
+          "hash": "87e806b484548a5fbd12f97f2f818a0a421297a9cdc9001e31bae0c34af71d9f",
+          "url": "https://stellar.expert/explorer/testnet/tx/87e806b484548a5fbd12f97f2f818a0a421297a9cdc9001e31bae0c34af71d9f"
+        },
+        {
+          "kind": "Checker C (simulated) was picked, with its stake at risk.",
+          "hash": "87e806b484548a5fbd12f97f2f818a0a421297a9cdc9001e31bae0c34af71d9f",
+          "url": "https://stellar.expert/explorer/testnet/tx/87e806b484548a5fbd12f97f2f818a0a421297a9cdc9001e31bae0c34af71d9f"
+        },
+        {
+          "kind": "Checker D (simulated) was picked, with its stake at risk.",
+          "hash": "87e806b484548a5fbd12f97f2f818a0a421297a9cdc9001e31bae0c34af71d9f",
+          "url": "https://stellar.expert/explorer/testnet/tx/87e806b484548a5fbd12f97f2f818a0a421297a9cdc9001e31bae0c34af71d9f"
+        },
+        {
+          "kind": "Checker C (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "0739b0568e86e26b61e4ae072bae5193425274bee5f0c0d93ae39e944613b416",
+          "url": "https://stellar.expert/explorer/testnet/tx/0739b0568e86e26b61e4ae072bae5193425274bee5f0c0d93ae39e944613b416"
+        },
+        {
+          "kind": "Checker D (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "4a3badbbd29a8efa4348cc0102c66bb455033c36ce9ae6b38abbc5e94533c3a2",
+          "url": "https://stellar.expert/explorer/testnet/tx/4a3badbbd29a8efa4348cc0102c66bb455033c36ce9ae6b38abbc5e94533c3a2"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "4a3badbbd29a8efa4348cc0102c66bb455033c36ce9ae6b38abbc5e94533c3a2",
+          "url": "https://stellar.expert/explorer/testnet/tx/4a3badbbd29a8efa4348cc0102c66bb455033c36ce9ae6b38abbc5e94533c3a2"
+        },
+        {
+          "kind": "Checker D (simulated) answered NO.",
+          "hash": "d73cef67e4122b365c03b1e5da39197b0ba40d71ae26414e71b2a0babae4c913",
+          "url": "https://stellar.expert/explorer/testnet/tx/d73cef67e4122b365c03b1e5da39197b0ba40d71ae26414e71b2a0babae4c913"
+        },
+        {
+          "kind": "Checker C (simulated) answered NO.",
+          "hash": "f4f8aa014fa98b3b7e5b45633c361c4d346d0becd969d8636101e1792cb44901",
+          "url": "https://stellar.expert/explorer/testnet/tx/f4f8aa014fa98b3b7e5b45633c361c4d346d0becd969d8636101e1792cb44901"
+        },
+        {
+          "kind": "The answer is NO. It is saved on Stellar.",
+          "hash": "f4f8aa014fa98b3b7e5b45633c361c4d346d0becd969d8636101e1792cb44901",
+          "url": "https://stellar.expert/explorer/testnet/tx/f4f8aa014fa98b3b7e5b45633c361c4d346d0becd969d8636101e1792cb44901"
+        },
+        {
+          "kind": "Checker C (simulated) was paid 0.90 tUSDC.",
+          "hash": "f4f8aa014fa98b3b7e5b45633c361c4d346d0becd969d8636101e1792cb44901",
+          "url": "https://stellar.expert/explorer/testnet/tx/f4f8aa014fa98b3b7e5b45633c361c4d346d0becd969d8636101e1792cb44901"
+        },
+        {
+          "kind": "Checker D (simulated) was paid 0.90 tUSDC.",
+          "hash": "f4f8aa014fa98b3b7e5b45633c361c4d346d0becd969d8636101e1792cb44901",
+          "url": "https://stellar.expert/explorer/testnet/tx/f4f8aa014fa98b3b7e5b45633c361c4d346d0becd969d8636101e1792cb44901"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4821.00",
+          "checkerAWallet": "847.10",
+          "checkerADeposit": "85.00",
+          "checkerBWallet": "927.60",
+          "checkerBDeposit": "100.00",
+          "checkerCWallet": "870.10",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "881.50",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "4.00",
+          "insurance": "55.00",
+          "contractHolds": "573.00"
+        },
+        "after": {
+          "requester": "4819.00",
+          "checkerAWallet": "847.10",
+          "checkerADeposit": "85.00",
+          "checkerBWallet": "927.60",
+          "checkerBDeposit": "100.00",
+          "checkerCWallet": "871.00",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "882.40",
+          "checkerDDeposit": "100.00",
+          "protocolFees": "4.20",
+          "insurance": "55.00",
+          "contractHolds": "573.20"
+        }
+      },
+      "notes": [
+        "check 7cf72ae460724580cf1dfcce9d39af5a1930dbd41c95547bd9aee4720890fcdb",
+        "upgrade delay 60s, contract version 1, code 7499b4a59033597552c836362d5ada26f4c2df2a03ba66eb069b96a343ecb3ea",
+        "OK: no upgrade is announced to begin with",
+        "OK: an upgrade announced by an account that is not the owner: refused (it failed on chain, transaction 54f9ba62e94230f1f0809e6255999f01035066ba40f6badb4e68baea7ab9c928)",
+        "OK: anyone can read what is coming and when: not before 2026-12-25T12:56:04.000Z",
+        "OK: running the upgrade before the delay is over: refused (execute_upgrade: HostError: Error(Contract, #43))",
+        "OK: announcing a second upgrade while one is pending: refused (propose_upgrade: HostError: Error(Contract, #44))",
+        "OK: the owner can withdraw an announced upgrade",
+        "OK: running an upgrade that was cancelled: refused (execute_upgrade: HostError: Error(Contract, #42))",
+        "waiting out the 60s delay",
+        "OK: running the upgrade by an account that is not the owner: refused (it failed on chain, transaction 82f13c11a6110ac7a086ec17d4e49cda92f993d662d65b472edbe054a2dea712)",
+        "OK: nothing is pending after it ran",
+        "OK: the contract still answers, with its rules and its 514.00 tUSDC of deposits in place",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is NO, the made-up truth for this place (got no)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker C (simulated), Checker D (simulated))",
+        "OK: they shared 1.80 tUSDC: 0.90 tUSDC and 0.90 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker C (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code FGLTUH: present)",
+        "OK: Checker D (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code WDJ5MS: present)"
+      ]
+    },
+    {
+      "name": "liar-repeat-1",
+      "ranAt": "2026-12-25T12:33:53.024Z",
+      "checkId": "499cb8cdf568ad319b9449ca1d33212e8fd63aae4167bb2f53bf3fc34aa8c31c",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 75,
+      "txs": [
+        {
+          "kind": "create_check (requester)",
+          "hash": "d0025aa74d5efc4294f3536aeb63064dac63b00217a2c147f29e18dba5d183c7",
+          "url": "https://stellar.expert/explorer/testnet/tx/d0025aa74d5efc4294f3536aeb63064dac63b00217a2c147f29e18dba5d183c7"
+        },
+        {
+          "kind": "Checker A (simulated) was picked, with its stake at risk.",
+          "hash": "d0025aa74d5efc4294f3536aeb63064dac63b00217a2c147f29e18dba5d183c7",
+          "url": "https://stellar.expert/explorer/testnet/tx/d0025aa74d5efc4294f3536aeb63064dac63b00217a2c147f29e18dba5d183c7"
+        },
+        {
+          "kind": "Checker B (simulated) was picked, with its stake at risk.",
+          "hash": "d0025aa74d5efc4294f3536aeb63064dac63b00217a2c147f29e18dba5d183c7",
+          "url": "https://stellar.expert/explorer/testnet/tx/d0025aa74d5efc4294f3536aeb63064dac63b00217a2c147f29e18dba5d183c7"
+        },
+        {
+          "kind": "Checker A (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "7c688bbe40fa848b567001c17b79a5679297be467c06da6b7cd20fb88e30984b",
+          "url": "https://stellar.expert/explorer/testnet/tx/7c688bbe40fa848b567001c17b79a5679297be467c06da6b7cd20fb88e30984b"
+        },
+        {
+          "kind": "Checker B (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "887452c73ec7acefb4d617ca04714a650717ae9ea5d526f62e23ef79767a7a00",
+          "url": "https://stellar.expert/explorer/testnet/tx/887452c73ec7acefb4d617ca04714a650717ae9ea5d526f62e23ef79767a7a00"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "887452c73ec7acefb4d617ca04714a650717ae9ea5d526f62e23ef79767a7a00",
+          "url": "https://stellar.expert/explorer/testnet/tx/887452c73ec7acefb4d617ca04714a650717ae9ea5d526f62e23ef79767a7a00"
+        },
+        {
+          "kind": "Checker A (simulated) answered NO.",
+          "hash": "50ac0cba6afeaea57af66bbb6c05579efbce267df342c84fabf377b78a1350c8",
+          "url": "https://stellar.expert/explorer/testnet/tx/50ac0cba6afeaea57af66bbb6c05579efbce267df342c84fabf377b78a1350c8"
+        },
+        {
+          "kind": "Checker B (simulated) answered YES.",
+          "hash": "35657b149bebdf1419851250e387dbc034b535ca2ccfab4a5cbde07a6b4851fb",
+          "url": "https://stellar.expert/explorer/testnet/tx/35657b149bebdf1419851250e387dbc034b535ca2ccfab4a5cbde07a6b4851fb"
+        },
+        {
+          "kind": "Checker D (simulated) was picked to give one more answer, in the open.",
+          "hash": "35657b149bebdf1419851250e387dbc034b535ca2ccfab4a5cbde07a6b4851fb",
+          "url": "https://stellar.expert/explorer/testnet/tx/35657b149bebdf1419851250e387dbc034b535ca2ccfab4a5cbde07a6b4851fb"
+        },
+        {
+          "kind": "Checker D (simulated) answered YES in the open.",
+          "hash": "f2bf4564750ff35eef3b9f8bf5dbe5321b57823a038dbb019f53e764cf0d0368",
+          "url": "https://stellar.expert/explorer/testnet/tx/f2bf4564750ff35eef3b9f8bf5dbe5321b57823a038dbb019f53e764cf0d0368"
+        },
+        {
+          "kind": "Checker A (simulated)'s answer lost. It was charged 5.00 tUSDC.",
+          "hash": "f2bf4564750ff35eef3b9f8bf5dbe5321b57823a038dbb019f53e764cf0d0368",
+          "url": "https://stellar.expert/explorer/testnet/tx/f2bf4564750ff35eef3b9f8bf5dbe5321b57823a038dbb019f53e764cf0d0368"
+        },
+        {
+          "kind": "The answer is YES. It is saved on Stellar, and the two who were right shared 5.00 tUSDC lost by others.",
+          "hash": "f2bf4564750ff35eef3b9f8bf5dbe5321b57823a038dbb019f53e764cf0d0368",
+          "url": "https://stellar.expert/explorer/testnet/tx/f2bf4564750ff35eef3b9f8bf5dbe5321b57823a038dbb019f53e764cf0d0368"
+        },
+        {
+          "kind": "Checker B (simulated) was paid 3.40 tUSDC.",
+          "hash": "f2bf4564750ff35eef3b9f8bf5dbe5321b57823a038dbb019f53e764cf0d0368",
+          "url": "https://stellar.expert/explorer/testnet/tx/f2bf4564750ff35eef3b9f8bf5dbe5321b57823a038dbb019f53e764cf0d0368"
+        },
+        {
+          "kind": "Checker D (simulated) was paid 3.40 tUSDC.",
+          "hash": "f2bf4564750ff35eef3b9f8bf5dbe5321b57823a038dbb019f53e764cf0d0368",
+          "url": "https://stellar.expert/explorer/testnet/tx/f2bf4564750ff35eef3b9f8bf5dbe5321b57823a038dbb019f53e764cf0d0368"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4835.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "89.00",
+          "checkerBWallet": "927.70",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "874.00",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "900.40",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "2.00",
+          "insurance": "35.00",
+          "contractHolds": "480.00"
+        },
+        "after": {
+          "requester": "4833.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "84.00",
+          "checkerBWallet": "931.10",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "874.00",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "903.80",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "2.20",
+          "insurance": "35.00",
+          "contractHolds": "475.20"
+        }
+      },
+      "notes": [
+        "check 499cb8cdf568ad319b9449ca1d33212e8fd63aae4167bb2f53bf3fc34aa8c31c",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is YES, the made-up truth for this place (got yes)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker B (simulated), Checker D (simulated))",
+        "OK: they shared 6.80 tUSDC: 3.40 tUSDC and 3.40 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker A (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code 25P554: present)",
+        "OK: Checker B (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code 8AF48C: present)",
+        "OK: Checker D (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code VLKTWF: present)",
+        "OK: the checker who lied (Checker A (simulated)) lost 5.00 tUSDC and was paid nothing",
+        "OK: a third checker was picked and answered in the open"
+      ]
+    },
+    {
+      "name": "liar-repeat-2",
+      "ranAt": "2026-12-25T12:35:11.039Z",
+      "checkId": "75646ea5ffb3640a048fe5e372c05677a2d26509cc23cef0dd09631d91b5c9c1",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 121,
+      "txs": [
+        {
+          "kind": "create_check (requester)",
+          "hash": "1e372d929a2be14719cd7f8f60e8785b94e87a10eb6e6f2cf23e945ca89bc039",
+          "url": "https://stellar.expert/explorer/testnet/tx/1e372d929a2be14719cd7f8f60e8785b94e87a10eb6e6f2cf23e945ca89bc039"
+        },
+        {
+          "kind": "Checker A (simulated) was picked, with its stake at risk.",
+          "hash": "1e372d929a2be14719cd7f8f60e8785b94e87a10eb6e6f2cf23e945ca89bc039",
+          "url": "https://stellar.expert/explorer/testnet/tx/1e372d929a2be14719cd7f8f60e8785b94e87a10eb6e6f2cf23e945ca89bc039"
+        },
+        {
+          "kind": "Checker D (simulated) was picked, with its stake at risk.",
+          "hash": "1e372d929a2be14719cd7f8f60e8785b94e87a10eb6e6f2cf23e945ca89bc039",
+          "url": "https://stellar.expert/explorer/testnet/tx/1e372d929a2be14719cd7f8f60e8785b94e87a10eb6e6f2cf23e945ca89bc039"
+        },
+        {
+          "kind": "Checker D (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "b1a7ba2b1441cba939391e50c9b731711854dfb42ed16dc0128994a03843ed84",
+          "url": "https://stellar.expert/explorer/testnet/tx/b1a7ba2b1441cba939391e50c9b731711854dfb42ed16dc0128994a03843ed84"
+        },
+        {
+          "kind": "Checker A (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "27c4c523d52769d5e279662ff555c3a08b6b359ef3543f6d6f26f0ea778f445b",
+          "url": "https://stellar.expert/explorer/testnet/tx/27c4c523d52769d5e279662ff555c3a08b6b359ef3543f6d6f26f0ea778f445b"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "27c4c523d52769d5e279662ff555c3a08b6b359ef3543f6d6f26f0ea778f445b",
+          "url": "https://stellar.expert/explorer/testnet/tx/27c4c523d52769d5e279662ff555c3a08b6b359ef3543f6d6f26f0ea778f445b"
+        },
+        {
+          "kind": "Checker A (simulated) answered NO.",
+          "hash": "9de81452eb743fb7382c7ead8963a32a70ee26f3753136cc22e9f5d41d92a382",
+          "url": "https://stellar.expert/explorer/testnet/tx/9de81452eb743fb7382c7ead8963a32a70ee26f3753136cc22e9f5d41d92a382"
+        },
+        {
+          "kind": "Checker D (simulated) answered YES.",
+          "hash": "d727d8efbcc5cef49a62d0c37c0222fb16f473b731e800cb538743e15e3aaf2f",
+          "url": "https://stellar.expert/explorer/testnet/tx/d727d8efbcc5cef49a62d0c37c0222fb16f473b731e800cb538743e15e3aaf2f"
+        },
+        {
+          "kind": "Checker C (simulated) was picked to give one more answer, in the open.",
+          "hash": "d727d8efbcc5cef49a62d0c37c0222fb16f473b731e800cb538743e15e3aaf2f",
+          "url": "https://stellar.expert/explorer/testnet/tx/d727d8efbcc5cef49a62d0c37c0222fb16f473b731e800cb538743e15e3aaf2f"
+        },
+        {
+          "kind": "Checker C (simulated) answered YES in the open.",
+          "hash": "d366661de10f2b0d9911bd75aa543bde4f013287350baafd4925c1a2d7a99295",
+          "url": "https://stellar.expert/explorer/testnet/tx/d366661de10f2b0d9911bd75aa543bde4f013287350baafd4925c1a2d7a99295"
+        },
+        {
+          "kind": "Checker A (simulated)'s answer lost. It was charged 5.00 tUSDC.",
+          "hash": "d366661de10f2b0d9911bd75aa543bde4f013287350baafd4925c1a2d7a99295",
+          "url": "https://stellar.expert/explorer/testnet/tx/d366661de10f2b0d9911bd75aa543bde4f013287350baafd4925c1a2d7a99295"
+        },
+        {
+          "kind": "The answer is YES. It is saved on Stellar, and the two who were right shared 5.00 tUSDC lost by others.",
+          "hash": "d366661de10f2b0d9911bd75aa543bde4f013287350baafd4925c1a2d7a99295",
+          "url": "https://stellar.expert/explorer/testnet/tx/d366661de10f2b0d9911bd75aa543bde4f013287350baafd4925c1a2d7a99295"
+        },
+        {
+          "kind": "Checker D (simulated) was paid 3.40 tUSDC.",
+          "hash": "d366661de10f2b0d9911bd75aa543bde4f013287350baafd4925c1a2d7a99295",
+          "url": "https://stellar.expert/explorer/testnet/tx/d366661de10f2b0d9911bd75aa543bde4f013287350baafd4925c1a2d7a99295"
+        },
+        {
+          "kind": "Checker C (simulated) was paid 3.40 tUSDC.",
+          "hash": "d366661de10f2b0d9911bd75aa543bde4f013287350baafd4925c1a2d7a99295",
+          "url": "https://stellar.expert/explorer/testnet/tx/d366661de10f2b0d9911bd75aa543bde4f013287350baafd4925c1a2d7a99295"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4833.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "84.00",
+          "checkerBWallet": "931.10",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "874.00",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "903.80",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "2.20",
+          "insurance": "35.00",
+          "contractHolds": "475.20"
+        },
+        "after": {
+          "requester": "4831.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "79.00",
+          "checkerBWallet": "931.10",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "877.40",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "907.20",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "2.40",
+          "insurance": "35.00",
+          "contractHolds": "470.40"
+        }
+      },
+      "notes": [
+        "check 75646ea5ffb3640a048fe5e372c05677a2d26509cc23cef0dd09631d91b5c9c1",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is YES, the made-up truth for this place (got yes)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker D (simulated), Checker C (simulated))",
+        "OK: they shared 6.80 tUSDC: 3.40 tUSDC and 3.40 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker A (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code S7AWE7: present)",
+        "OK: Checker D (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code F25S7F: present)",
+        "OK: Checker C (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code SUWZV9: present)",
+        "OK: the checker who lied (Checker A (simulated)) lost 5.00 tUSDC and was paid nothing",
+        "OK: a third checker was picked and answered in the open"
+      ]
+    },
+    {
+      "name": "liar-repeat-3",
+      "ranAt": "2026-12-25T12:37:14.918Z",
+      "checkId": "a03524e04ff6ce3a5b41a2991696c9ec781200e7f635d21f3d468a341f2b20a0",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 71,
+      "txs": [
+        {
+          "kind": "create_check (requester)",
+          "hash": "90f241c84951ede107d4e2c8d3a39e92bc0c0fb906361f48cd4bca1b2b3916bb",
+          "url": "https://stellar.expert/explorer/testnet/tx/90f241c84951ede107d4e2c8d3a39e92bc0c0fb906361f48cd4bca1b2b3916bb"
+        },
+        {
+          "kind": "Checker C (simulated) was picked, with its stake at risk.",
+          "hash": "90f241c84951ede107d4e2c8d3a39e92bc0c0fb906361f48cd4bca1b2b3916bb",
+          "url": "https://stellar.expert/explorer/testnet/tx/90f241c84951ede107d4e2c8d3a39e92bc0c0fb906361f48cd4bca1b2b3916bb"
+        },
+        {
+          "kind": "Checker A (simulated) was picked, with its stake at risk.",
+          "hash": "90f241c84951ede107d4e2c8d3a39e92bc0c0fb906361f48cd4bca1b2b3916bb",
+          "url": "https://stellar.expert/explorer/testnet/tx/90f241c84951ede107d4e2c8d3a39e92bc0c0fb906361f48cd4bca1b2b3916bb"
+        },
+        {
+          "kind": "Checker C (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "30e12f38755631f3ce2ec5a35654aa14fbbefc27847244d4ad1a8f97d0a84e27",
+          "url": "https://stellar.expert/explorer/testnet/tx/30e12f38755631f3ce2ec5a35654aa14fbbefc27847244d4ad1a8f97d0a84e27"
+        },
+        {
+          "kind": "Checker A (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "ccfcd05280d92ff0a387154aa5f4a3aa92ed33d5ab2c087ce7000fde853dd0bd",
+          "url": "https://stellar.expert/explorer/testnet/tx/ccfcd05280d92ff0a387154aa5f4a3aa92ed33d5ab2c087ce7000fde853dd0bd"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "ccfcd05280d92ff0a387154aa5f4a3aa92ed33d5ab2c087ce7000fde853dd0bd",
+          "url": "https://stellar.expert/explorer/testnet/tx/ccfcd05280d92ff0a387154aa5f4a3aa92ed33d5ab2c087ce7000fde853dd0bd"
+        },
+        {
+          "kind": "Checker A (simulated) answered YES.",
+          "hash": "6f5b12d34206d3eb25afb30fe2db19642245dd6cbabb8056108a87b0cbd8c5ea",
+          "url": "https://stellar.expert/explorer/testnet/tx/6f5b12d34206d3eb25afb30fe2db19642245dd6cbabb8056108a87b0cbd8c5ea"
+        },
+        {
+          "kind": "Checker C (simulated) answered NO.",
+          "hash": "61106aa18220333adf739bd669c8ac5e601bf56552697be91c19353f7fcc4364",
+          "url": "https://stellar.expert/explorer/testnet/tx/61106aa18220333adf739bd669c8ac5e601bf56552697be91c19353f7fcc4364"
+        },
+        {
+          "kind": "Checker B (simulated) was picked to give one more answer, in the open.",
+          "hash": "61106aa18220333adf739bd669c8ac5e601bf56552697be91c19353f7fcc4364",
+          "url": "https://stellar.expert/explorer/testnet/tx/61106aa18220333adf739bd669c8ac5e601bf56552697be91c19353f7fcc4364"
+        },
+        {
+          "kind": "Checker B (simulated) answered YES in the open.",
+          "hash": "7be4765fd279c58222a109a69f49d06d830fcf972eff78549fc18ba6d9402c16",
+          "url": "https://stellar.expert/explorer/testnet/tx/7be4765fd279c58222a109a69f49d06d830fcf972eff78549fc18ba6d9402c16"
+        },
+        {
+          "kind": "Checker C (simulated)'s answer lost. It was charged 5.00 tUSDC.",
+          "hash": "7be4765fd279c58222a109a69f49d06d830fcf972eff78549fc18ba6d9402c16",
+          "url": "https://stellar.expert/explorer/testnet/tx/7be4765fd279c58222a109a69f49d06d830fcf972eff78549fc18ba6d9402c16"
+        },
+        {
+          "kind": "The answer is YES. It is saved on Stellar, and the two who were right shared 5.00 tUSDC lost by others.",
+          "hash": "7be4765fd279c58222a109a69f49d06d830fcf972eff78549fc18ba6d9402c16",
+          "url": "https://stellar.expert/explorer/testnet/tx/7be4765fd279c58222a109a69f49d06d830fcf972eff78549fc18ba6d9402c16"
+        },
+        {
+          "kind": "Checker A (simulated) was paid 3.40 tUSDC.",
+          "hash": "7be4765fd279c58222a109a69f49d06d830fcf972eff78549fc18ba6d9402c16",
+          "url": "https://stellar.expert/explorer/testnet/tx/7be4765fd279c58222a109a69f49d06d830fcf972eff78549fc18ba6d9402c16"
+        },
+        {
+          "kind": "Checker B (simulated) was paid 3.40 tUSDC.",
+          "hash": "7be4765fd279c58222a109a69f49d06d830fcf972eff78549fc18ba6d9402c16",
+          "url": "https://stellar.expert/explorer/testnet/tx/7be4765fd279c58222a109a69f49d06d830fcf972eff78549fc18ba6d9402c16"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4831.00",
+          "checkerAWallet": "858.10",
+          "checkerADeposit": "79.00",
+          "checkerBWallet": "931.10",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "877.40",
+          "checkerCDeposit": "90.00",
+          "checkerDWallet": "907.20",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "2.40",
+          "insurance": "35.00",
+          "contractHolds": "470.40"
+        },
+        "after": {
+          "requester": "4829.00",
+          "checkerAWallet": "861.50",
+          "checkerADeposit": "79.00",
+          "checkerBWallet": "934.50",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "877.40",
+          "checkerCDeposit": "85.00",
+          "checkerDWallet": "907.20",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "2.60",
+          "insurance": "35.00",
+          "contractHolds": "465.60"
+        }
+      },
+      "notes": [
+        "check a03524e04ff6ce3a5b41a2991696c9ec781200e7f635d21f3d468a341f2b20a0",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is YES, the made-up truth for this place (got yes)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker A (simulated), Checker B (simulated))",
+        "OK: they shared 6.80 tUSDC: 3.40 tUSDC and 3.40 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker C (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code 3QNKYV: present)",
+        "OK: Checker A (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code SUCXP4: present)",
+        "OK: Checker B (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code LWJJHM: present)",
+        "OK: the checker who lied (Checker C (simulated)) lost 5.00 tUSDC and was paid nothing",
+        "OK: a third checker was picked and answered in the open"
+      ]
+    },
+    {
+      "name": "liar-repeat-4",
+      "ranAt": "2026-12-25T12:38:29.076Z",
+      "checkId": "f10955dd00b2426e69f8457ce19c48c160f0c11f99daf4edf21a999b5d52763a",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 79,
+      "txs": [
+        {
+          "kind": "create_check (requester)",
+          "hash": "c246a555d1ba396a3ff0532b52f28de9d999c6fc60b302c64ba17c7c2c00eaba",
+          "url": "https://stellar.expert/explorer/testnet/tx/c246a555d1ba396a3ff0532b52f28de9d999c6fc60b302c64ba17c7c2c00eaba"
+        },
+        {
+          "kind": "Checker D (simulated) was picked, with its stake at risk.",
+          "hash": "c246a555d1ba396a3ff0532b52f28de9d999c6fc60b302c64ba17c7c2c00eaba",
+          "url": "https://stellar.expert/explorer/testnet/tx/c246a555d1ba396a3ff0532b52f28de9d999c6fc60b302c64ba17c7c2c00eaba"
+        },
+        {
+          "kind": "Checker B (simulated) was picked, with its stake at risk.",
+          "hash": "c246a555d1ba396a3ff0532b52f28de9d999c6fc60b302c64ba17c7c2c00eaba",
+          "url": "https://stellar.expert/explorer/testnet/tx/c246a555d1ba396a3ff0532b52f28de9d999c6fc60b302c64ba17c7c2c00eaba"
+        },
+        {
+          "kind": "Checker D (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "cfcf5035050efc44407b68dc324b9eae3eb56cebb673755834edaa81bea34ad1",
+          "url": "https://stellar.expert/explorer/testnet/tx/cfcf5035050efc44407b68dc324b9eae3eb56cebb673755834edaa81bea34ad1"
+        },
+        {
+          "kind": "Checker B (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "6b2b8d1c2c2aa9c46cc88007d7f07bd750ecb6f01625e91192e53f796d5361f2",
+          "url": "https://stellar.expert/explorer/testnet/tx/6b2b8d1c2c2aa9c46cc88007d7f07bd750ecb6f01625e91192e53f796d5361f2"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "6b2b8d1c2c2aa9c46cc88007d7f07bd750ecb6f01625e91192e53f796d5361f2",
+          "url": "https://stellar.expert/explorer/testnet/tx/6b2b8d1c2c2aa9c46cc88007d7f07bd750ecb6f01625e91192e53f796d5361f2"
+        },
+        {
+          "kind": "Checker B (simulated) answered YES.",
+          "hash": "8fc4de73cf729d76b956167bbbf48f3eca7a815d94362ec5f3a2e31e5bbbdbc1",
+          "url": "https://stellar.expert/explorer/testnet/tx/8fc4de73cf729d76b956167bbbf48f3eca7a815d94362ec5f3a2e31e5bbbdbc1"
+        },
+        {
+          "kind": "Checker D (simulated) answered NO.",
+          "hash": "cfd14222a7563dfb173d957a36b15b3fd756e9b6fdeb31a3f44b5864ace7692b",
+          "url": "https://stellar.expert/explorer/testnet/tx/cfd14222a7563dfb173d957a36b15b3fd756e9b6fdeb31a3f44b5864ace7692b"
+        },
+        {
+          "kind": "Checker C (simulated) was picked to give one more answer, in the open.",
+          "hash": "cfd14222a7563dfb173d957a36b15b3fd756e9b6fdeb31a3f44b5864ace7692b",
+          "url": "https://stellar.expert/explorer/testnet/tx/cfd14222a7563dfb173d957a36b15b3fd756e9b6fdeb31a3f44b5864ace7692b"
+        },
+        {
+          "kind": "Checker C (simulated) answered YES in the open.",
+          "hash": "dc88ad0d26a89850ee015058eca9ed55c40850ae4df4c63375b22622ac339832",
+          "url": "https://stellar.expert/explorer/testnet/tx/dc88ad0d26a89850ee015058eca9ed55c40850ae4df4c63375b22622ac339832"
+        },
+        {
+          "kind": "Checker D (simulated)'s answer lost. It was charged 5.00 tUSDC.",
+          "hash": "dc88ad0d26a89850ee015058eca9ed55c40850ae4df4c63375b22622ac339832",
+          "url": "https://stellar.expert/explorer/testnet/tx/dc88ad0d26a89850ee015058eca9ed55c40850ae4df4c63375b22622ac339832"
+        },
+        {
+          "kind": "The answer is YES. It is saved on Stellar, and the two who were right shared 5.00 tUSDC lost by others.",
+          "hash": "dc88ad0d26a89850ee015058eca9ed55c40850ae4df4c63375b22622ac339832",
+          "url": "https://stellar.expert/explorer/testnet/tx/dc88ad0d26a89850ee015058eca9ed55c40850ae4df4c63375b22622ac339832"
+        },
+        {
+          "kind": "Checker B (simulated) was paid 3.40 tUSDC.",
+          "hash": "dc88ad0d26a89850ee015058eca9ed55c40850ae4df4c63375b22622ac339832",
+          "url": "https://stellar.expert/explorer/testnet/tx/dc88ad0d26a89850ee015058eca9ed55c40850ae4df4c63375b22622ac339832"
+        },
+        {
+          "kind": "Checker C (simulated) was paid 3.40 tUSDC.",
+          "hash": "dc88ad0d26a89850ee015058eca9ed55c40850ae4df4c63375b22622ac339832",
+          "url": "https://stellar.expert/explorer/testnet/tx/dc88ad0d26a89850ee015058eca9ed55c40850ae4df4c63375b22622ac339832"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4829.00",
+          "checkerAWallet": "861.50",
+          "checkerADeposit": "79.00",
+          "checkerBWallet": "934.50",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "877.40",
+          "checkerCDeposit": "85.00",
+          "checkerDWallet": "907.20",
+          "checkerDDeposit": "80.00",
+          "protocolFees": "2.60",
+          "insurance": "35.00",
+          "contractHolds": "465.60"
+        },
+        "after": {
+          "requester": "4827.00",
+          "checkerAWallet": "861.50",
+          "checkerADeposit": "79.00",
+          "checkerBWallet": "937.90",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "880.80",
+          "checkerCDeposit": "85.00",
+          "checkerDWallet": "907.20",
+          "checkerDDeposit": "75.00",
+          "protocolFees": "2.80",
+          "insurance": "35.00",
+          "contractHolds": "460.80"
+        }
+      },
+      "notes": [
+        "check f10955dd00b2426e69f8457ce19c48c160f0c11f99daf4edf21a999b5d52763a",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is YES, the made-up truth for this place (got yes)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker B (simulated), Checker C (simulated))",
+        "OK: they shared 6.80 tUSDC: 3.40 tUSDC and 3.40 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker D (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code CBVNVD: present)",
+        "OK: Checker B (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code 75NMHS: present)",
+        "OK: Checker C (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code P2LGRR: present)",
+        "OK: the checker who lied (Checker D (simulated)) lost 5.00 tUSDC and was paid nothing",
+        "OK: a third checker was picked and answered in the open"
+      ]
+    },
+    {
+      "name": "liar-repeat-5",
+      "ranAt": "2026-12-25T12:39:53.100Z",
+      "checkId": "b2beaffb766b4a94edfe66805370be25323f7e7ba245bf181153bc9bb8abe758",
+      "finalStatus": "Final",
+      "ok": true,
+      "seconds": 104,
+      "txs": [
+        {
+          "kind": "create_check (requester)",
+          "hash": "49ae388b9525331dcfdf8ec4de633f3bd7d72c6eb1d89eb8356fc62e1186b771",
+          "url": "https://stellar.expert/explorer/testnet/tx/49ae388b9525331dcfdf8ec4de633f3bd7d72c6eb1d89eb8356fc62e1186b771"
+        },
+        {
+          "kind": "Checker D (simulated) was picked, with its stake at risk.",
+          "hash": "49ae388b9525331dcfdf8ec4de633f3bd7d72c6eb1d89eb8356fc62e1186b771",
+          "url": "https://stellar.expert/explorer/testnet/tx/49ae388b9525331dcfdf8ec4de633f3bd7d72c6eb1d89eb8356fc62e1186b771"
+        },
+        {
+          "kind": "Checker A (simulated) was picked, with its stake at risk.",
+          "hash": "49ae388b9525331dcfdf8ec4de633f3bd7d72c6eb1d89eb8356fc62e1186b771",
+          "url": "https://stellar.expert/explorer/testnet/tx/49ae388b9525331dcfdf8ec4de633f3bd7d72c6eb1d89eb8356fc62e1186b771"
+        },
+        {
+          "kind": "Checker D (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "5732156719afc85b2fca96d4ad68f29d8c3c0c32be6023789381f11d9657ba16",
+          "url": "https://stellar.expert/explorer/testnet/tx/5732156719afc85b2fca96d4ad68f29d8c3c0c32be6023789381f11d9657ba16"
+        },
+        {
+          "kind": "Checker A (simulated) sent a sealed answer. Nobody can read it yet.",
+          "hash": "2effb2ffbce1e5d6e09d0db22d96ed769d02da2e53904f3695961dbc32517b6e",
+          "url": "https://stellar.expert/explorer/testnet/tx/2effb2ffbce1e5d6e09d0db22d96ed769d02da2e53904f3695961dbc32517b6e"
+        },
+        {
+          "kind": "Both answers are sealed. The checkers can now open them.",
+          "hash": "2effb2ffbce1e5d6e09d0db22d96ed769d02da2e53904f3695961dbc32517b6e",
+          "url": "https://stellar.expert/explorer/testnet/tx/2effb2ffbce1e5d6e09d0db22d96ed769d02da2e53904f3695961dbc32517b6e"
+        },
+        {
+          "kind": "Checker D (simulated) answered NO.",
+          "hash": "73559030142c4bd0966714d3084a60554c94752ae33af4d1e1b17e9bc72f65a4",
+          "url": "https://stellar.expert/explorer/testnet/tx/73559030142c4bd0966714d3084a60554c94752ae33af4d1e1b17e9bc72f65a4"
+        },
+        {
+          "kind": "Checker A (simulated) answered YES.",
+          "hash": "b9bbd2cd07f3b2d36960bdeeaa3c371569c495e2b8775f1a80f6d07f06133233",
+          "url": "https://stellar.expert/explorer/testnet/tx/b9bbd2cd07f3b2d36960bdeeaa3c371569c495e2b8775f1a80f6d07f06133233"
+        },
+        {
+          "kind": "Checker C (simulated) was picked to give one more answer, in the open.",
+          "hash": "b9bbd2cd07f3b2d36960bdeeaa3c371569c495e2b8775f1a80f6d07f06133233",
+          "url": "https://stellar.expert/explorer/testnet/tx/b9bbd2cd07f3b2d36960bdeeaa3c371569c495e2b8775f1a80f6d07f06133233"
+        },
+        {
+          "kind": "Checker C (simulated) answered YES in the open.",
+          "hash": "bce20c741955b2668b187ae76a7ea295f77ce3dc7868bd056cec9556061ab5d7",
+          "url": "https://stellar.expert/explorer/testnet/tx/bce20c741955b2668b187ae76a7ea295f77ce3dc7868bd056cec9556061ab5d7"
+        },
+        {
+          "kind": "Checker D (simulated)'s answer lost. It was charged 5.00 tUSDC.",
+          "hash": "bce20c741955b2668b187ae76a7ea295f77ce3dc7868bd056cec9556061ab5d7",
+          "url": "https://stellar.expert/explorer/testnet/tx/bce20c741955b2668b187ae76a7ea295f77ce3dc7868bd056cec9556061ab5d7"
+        },
+        {
+          "kind": "The answer is YES. It is saved on Stellar, and the two who were right shared 5.00 tUSDC lost by others.",
+          "hash": "bce20c741955b2668b187ae76a7ea295f77ce3dc7868bd056cec9556061ab5d7",
+          "url": "https://stellar.expert/explorer/testnet/tx/bce20c741955b2668b187ae76a7ea295f77ce3dc7868bd056cec9556061ab5d7"
+        },
+        {
+          "kind": "Checker A (simulated) was paid 3.40 tUSDC.",
+          "hash": "bce20c741955b2668b187ae76a7ea295f77ce3dc7868bd056cec9556061ab5d7",
+          "url": "https://stellar.expert/explorer/testnet/tx/bce20c741955b2668b187ae76a7ea295f77ce3dc7868bd056cec9556061ab5d7"
+        },
+        {
+          "kind": "Checker C (simulated) was paid 3.40 tUSDC.",
+          "hash": "bce20c741955b2668b187ae76a7ea295f77ce3dc7868bd056cec9556061ab5d7",
+          "url": "https://stellar.expert/explorer/testnet/tx/bce20c741955b2668b187ae76a7ea295f77ce3dc7868bd056cec9556061ab5d7"
+        }
+      ],
+      "balances": {
+        "before": {
+          "requester": "4827.00",
+          "checkerAWallet": "861.50",
+          "checkerADeposit": "79.00",
+          "checkerBWallet": "937.90",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "880.80",
+          "checkerCDeposit": "85.00",
+          "checkerDWallet": "907.20",
+          "checkerDDeposit": "75.00",
+          "protocolFees": "2.80",
+          "insurance": "35.00",
+          "contractHolds": "460.80"
+        },
+        "after": {
+          "requester": "4825.00",
+          "checkerAWallet": "864.90",
+          "checkerADeposit": "79.00",
+          "checkerBWallet": "937.90",
+          "checkerBDeposit": "84.00",
+          "checkerCWallet": "884.20",
+          "checkerCDeposit": "85.00",
+          "checkerDWallet": "907.20",
+          "checkerDDeposit": "70.00",
+          "protocolFees": "3.00",
+          "insurance": "35.00",
+          "contractHolds": "456.00"
+        }
+      },
+      "notes": [
+        "check b2beaffb766b4a94edfe66805370be25323f7e7ba245bf181153bc9bb8abe758",
+        "OK: the check is final (status Final)",
+        "OK: the answer on chain is YES, the made-up truth for this place (got yes)",
+        "OK: another contract reading is_yes() gets the same answer",
+        "OK: exactly two checkers match the result (Checker A (simulated), Checker C (simulated))",
+        "OK: they shared 6.80 tUSDC: 3.40 tUSDC and 3.40 tUSDC",
+        "OK: GET /v1/results gives the app the same answer with the transaction that settled it",
+        "OK: Checker D (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code 3CMYS5: present)",
+        "OK: Checker A (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code T6Q8R2: present)",
+        "OK: Checker C (simulated)'s picture is stored and its SHA-256 is the hash it revealed on chain (a simulated picture showing code PKJSP9: present)",
+        "OK: the checker who lied (Checker D (simulated)) lost 5.00 tUSDC and was paid nothing",
+        "OK: a third checker was picked and answered in the open"
+      ]
+    }
+  ]
+}

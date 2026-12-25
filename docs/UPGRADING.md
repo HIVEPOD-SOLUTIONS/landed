@@ -11,6 +11,10 @@ npm run upgrade             # uploads it, announces it, waits out the timelock, 
 
 `./landed` and `npm run setup` do the same automatically when `artifacts/landed.wasm` has changed since the saved deployment **and the new code stores its records the same way**. This happened for real during the build: the first testnet deployment was upgraded in place to the code that fixed the random draw (`DECISIONS.md`).
 
+## Proof on testnet
+
+The `upgrade` scenario (`npm run evidence`, recorded in `docs/EVIDENCE.md`) runs the timelock on the live contract: an account that is not the owner cannot announce; the owner announces; running it before the delay is refused; the owner cancels; announces again; waits out the delay; runs it; and an ordinary check then settles. The code it announces is **the code already running**, so nothing changes. It shows that the timelock is enforced, not that data survives a change of code. The one real change of code in place happened on the first deployment, which is retired.
+
 ## When an upgrade is refused
 
 Before anything is announced, both commands compare a fingerprint of the data types in the new code (every struct and union the contract declares, with its fields and their types) with the same fingerprint of the code that is deployed, read from the network.
@@ -59,3 +63,5 @@ See [TRUST.md](TRUST.md).
 ## Owning the contract with a multisig
 
 The owner can be a contract account instead of one key. `npm run multisig -- adopt` deploys a 2-of-3 account (`contracts/multisig-account`), saves its keys to `.landed-checks/multisig.json` (git-ignored, testnet only) and moves ownership to it. After that, `propose_upgrade`, `execute_upgrade`, `pause` and every other owner call need two of the three signatures. `npm run multisig -- handback` returns ownership to the admin key; `npm run multisig` alone shows who owns the contract. The multisig account has a fixed signer set, no recovery and is not audited, and the demo keeps all three keys in one file.
+
+Every start (`./landed`, `npm run setup`) checks who owns the contract. If a run was interrupted while a saved multisig account (or one of the demo's own accounts) held the ownership, the start hands it back to the admin key and unpauses the contract if it was left paused. If the owner is an account with no saved key, nothing can be done for that contract, so the start says so and deploys a new one, keeping the accounts and the token. A key file is never overwritten: an older one is kept as `multisig-<account>.json`. This was added after a contract was lost that way during the build (`DECISIONS.md`).

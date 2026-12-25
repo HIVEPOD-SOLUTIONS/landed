@@ -5,22 +5,50 @@
 // transaction hashes. The contract, every transaction and every balance are real
 // (testnet). The checkers in most scenarios are simulated, and say so.
 //
-// After a run of the WHOLE set it also rewrites the short summary between the
-// EVIDENCE markers in README.md and the PROOF markers in docs/SUBMISSION.md, so
-// what those pages claim is always what the last full run recorded.
+// It also rewrites the short summary between the EVIDENCE markers in README.md and
+// the PROOF markers in docs/SUBMISSION.md, so what those pages claim is always what
+// the record holds.
+//
+// A partial run (--only) ADDS to the record: its scenarios replace the ones of the
+// same name and the rest stay, as long as the record is for the same contract and
+// the same code. Each scenario says when it ran.
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { REPO_ROOT, loadState } from "@landed/shared";
+import { REPO_ROOT, errorText, loadState, sleep } from "@landed/shared";
 import { ALL_SCENARIOS, Driver, runScenario, type Scenario, type ScenarioResult } from "./scenarios.js";
 import { startStack } from "./stack.js";
 
 const argv = process.argv.slice(2);
 const flag = (n: string) => (argv.includes(`--${n}`) ? argv[argv.indexOf(`--${n}`) + 1] : undefined);
 const only = flag("only");
-const msg = (e: unknown): string => (e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
+const msg = errorText;
 const repeat = flag("repeat")?.split(":");
-const failed = (name: string, e: unknown): ScenarioResult => ({ name, checkId: "", finalStatus: "error", ok: false, seconds: 0, txs: [], balances: { before: {}, after: {} }, notes: [msg(e)] });
+const failed = (name: string, e: unknown): ScenarioResult => ({ name, ranAt: new Date().toISOString(), checkId: "", finalStatus: "error", ok: false, seconds: 0, txs: [], balances: { before: {}, after: {} }, notes: [msg(e)] });
+
+/**
+ * Run one scenario. If it is STOPPED by an error (the network dropped a transaction, the RPC gave a
+ * wrong answer), run it once more and say so in its record. A scenario that runs to its end and
+ * finds something wrong is not run again: that is a result.
+ */
+async function attempt(d: Driver, n: Scenario): Promise<ScenarioResult> {
+  try {
+    return await runScenario(d, n);
+  } catch (first) {
+    // These move the contract's ownership or announce an upgrade. If one stops halfway, a person
+    // looks at where it stopped before anything is tried again (npm run multisig, npm run setup).
+    if (n === "ownership" || n === "multisig" || n === "upgrade") return failed(n, first);
+    console.log(`  stopped by an error (${msg(first).slice(0, 160)}); running it once more`);
+    await sleep(20_000);
+    try {
+      const r = await runScenario(d, n);
+      r.notes.unshift(`NOTE: a first attempt was stopped by an error, and this is the second attempt. The error: ${msg(first).slice(0, 300)}`);
+      return r;
+    } catch (second) {
+      return failed(n, second);
+    }
+  }
+}
 
 async function main() {
   const stack = await startStack({ demoMode: true, quiet: true, keepers: 2 });
@@ -31,38 +59,59 @@ async function main() {
     const names = (only ? only.split(",") : ALL_SCENARIOS) as Scenario[];
     for (const n of names) {
       console.log(`\n=== scenario: ${n} ===`);
-      try {
-        const r = await runScenario(d, n);
-        results.push(r);
-        console.log(`${r.ok ? "PASS" : "FAIL"} ${n} -> ${r.finalStatus} in ${r.seconds}s${r.checkId ? ` (${r.checkId.slice(0, 12)}…)` : ""}`);
-        for (const note of r.notes.filter((x) => x.startsWith("FAILED"))) console.log(`  ${note}`);
-      } catch (e) {
-        console.log(`FAIL ${n}: ${msg(e)}`);
-        results.push(failed(n, e));
-      }
+      const r = await attempt(d, n);
+      results.push(r);
+      console.log(`${r.ok ? "PASS" : "FAIL"} ${n} -> ${r.finalStatus} in ${r.seconds}s${r.checkId ? ` (${r.checkId.slice(0, 12)}…)` : ""}`);
+      for (const note of r.notes.filter((x) => x.startsWith("FAILED") || r.finalStatus === "error")) console.log(`  ${note}`);
     }
     const [again, times] = [repeat?.[0] as Scenario | undefined, Number(repeat?.[1] ?? 0)];
     for (let i = 0; again && i < times; i++) {
       console.log(`\n=== ${again} repeat ${i + 1}/${times} ===`);
-      try {
-        const r = await runScenario(d, again);
-        r.name = `${again}-repeat-${i + 1}`;
-        results.push(r);
-        console.log(`${r.ok ? "PASS" : "FAIL"} -> ${r.finalStatus} in ${r.seconds}s`);
-      } catch (e) {
-        results.push(failed(`${again}-repeat-${i + 1}`, e));
-        console.log(`FAIL: ${msg(e)}`);
-      }
+      const r = await attempt(d, again);
+      r.name = `${again}-repeat-${i + 1}`;
+      results.push(r);
+      console.log(`${r.ok ? "PASS" : "FAIL"} -> ${r.finalStatus} in ${r.seconds}s`);
     }
   } finally {
     await stack.stop();
   }
-  writeEvidence(s, results);
-  if (!only) writeSummaries(s, results);
-  else console.log("\nA partial run (--only): the summaries in README.md and docs/SUBMISSION.md were left as they are.");
+  const record = only ? mergeInto(priorResults(s), results) : results;
+  writeEvidence(s, record);
+  writeSummaries(s, record);
   const bad = results.filter((r) => !r.ok).length;
-  console.log(`\n${results.length - bad}/${results.length} scenarios passed. Evidence written to docs/EVIDENCE.md`);
+  console.log(`\n${results.length - bad}/${results.length} scenarios passed. Evidence written to docs/EVIDENCE.md${record.length > results.length ? ` (the record now holds ${record.length} scenarios)` : ""}`);
   process.exit(bad ? 1 : 0);
+}
+
+const JSON_FILE = join(REPO_ROOT, "docs", "evidence.json");
+
+/** What the record already holds, if it is for this contract running this code. Otherwise nothing. */
+function priorResults(s: ReturnType<typeof loadState>): ScenarioResult[] {
+  if (!existsSync(JSON_FILE)) return [];
+  try {
+    const old = JSON.parse(readFileSync(JSON_FILE, "utf8")) as { contractId?: string; wasmHash?: string; results?: ScenarioResult[] };
+    return old.contractId === s.contractId && old.wasmHash === s.wasmHash && Array.isArray(old.results) ? old.results : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * New results replace those of the same name where they stand; the others are added at the end.
+ * A result that replaces one that did not pass says so, with what went wrong the first time.
+ */
+function mergeInto(old: ScenarioResult[], fresh: ScenarioResult[]): ScenarioResult[] {
+  const out = old.map((o) => {
+    const f = fresh.find((x) => x.name === o.name);
+    if (!f) return o;
+    if (!o.ok) {
+      const problem = o.notes.find((n) => n.startsWith("FAILED")) ?? o.notes[o.notes.length - 1] ?? "no detail was recorded";
+      f.notes.unshift(`NOTE: an earlier run of this scenario${o.ranAt ? ` (started ${o.ranAt})` : ""} did not pass, and this is a later run. What went wrong then: ${problem.slice(0, 300)}`);
+    }
+    return f;
+  });
+  for (const f of fresh) if (!old.some((o) => o.name === f.name)) out.push(f);
+  return out;
 }
 
 function writeEvidence(s: ReturnType<typeof loadState>, results: ScenarioResult[]) {
@@ -70,7 +119,7 @@ function writeEvidence(s: ReturnType<typeof loadState>, results: ScenarioResult[
   const lines: string[] = [
     "# Testnet evidence",
     "",
-    `Generated ${new Date().toISOString()} by \`npm run evidence\`. Stellar **testnet** only. The contract, the transactions and the balances are real. The checkers are simulated programs, except in the \`people\` scenario, where passkey accounts do what people's phones would do.`,
+    `Written ${new Date().toISOString()} by \`npm run evidence\`. Stellar **testnet** only. Every scenario below ran against this contract and this code, and says when. The contract, the transactions and the balances are real. The checkers are simulated programs, except in the \`people\` scenario, where passkey accounts do what people's phones would do.`,
     "",
     `- Landed check contract: [\`${s.contractId}\`](${url}/contract/${s.contractId})`,
     `- Token (${s.tokenMode}): \`${s.tokenCode}\` contract [\`${s.tokenId}\`](${url}/contract/${s.tokenId}), issuer \`${s.tokenIssuer}\``,
@@ -79,7 +128,7 @@ function writeEvidence(s: ReturnType<typeof loadState>, results: ScenarioResult[
     "",
   ];
   for (const r of results) {
-    lines.push(`## ${r.name}: ${r.ok ? "passed" : "FAILED"}`, "", `${r.checkId ? `Check \`${r.checkId}\`, final state **${r.finalStatus}**` : "No check of its own"}, ${r.seconds}s.`, "");
+    lines.push(`## ${r.name}: ${r.ok ? "passed" : "FAILED"}`, "", `${r.checkId ? `Check \`${r.checkId}\`, final state **${r.finalStatus}**` : "No check of its own"}, ${r.seconds}s${r.ranAt ? `, started ${r.ranAt}` : ""}.`, "");
     if (r.notes.length) lines.push(...r.notes.map((n) => `- ${n}`), "");
     lines.push("| Step | Transaction |", "|---|---|");
     for (const t of r.txs) lines.push(`| ${t.kind.replace(/\|/g, "/")} | [\`${t.hash.slice(0, 16)}…\`](${t.url}) |`);
@@ -88,7 +137,7 @@ function writeEvidence(s: ReturnType<typeof loadState>, results: ScenarioResult[
     lines.push("");
   }
   writeFileSync(join(REPO_ROOT, "docs", "EVIDENCE.md"), lines.join("\n"));
-  writeFileSync(join(REPO_ROOT, "docs", "evidence.json"), JSON.stringify({ contractId: s.contractId, tokenId: s.tokenId, results }, null, 2));
+  writeFileSync(JSON_FILE, JSON.stringify({ contractId: s.contractId, tokenId: s.tokenId, wasmHash: s.wasmHash, results }, null, 2));
 }
 
 /** What each scenario shows, in one line. */
@@ -104,12 +153,21 @@ const SHOWS: Record<Scenario, string> = {
   escrow: "Another contract reads the answer and pays a seller (`contracts/milestone-escrow`).",
   ownership: "Pause stops only new checks. Ownership moves in two steps and cannot be renounced.",
   multisig: "A 2-of-3 multisig account owns the contract, pauses and unpauses it, and hands it back.",
+  upgrade: "The upgrade timelock: announced in public, refused before the delay, cancelled, announced again and run after the delay. The code announced is the code already running, so nothing changes.",
 };
 
 /** The one transaction that best stands for a scenario: where its check was settled, else its first step. */
 function keyTx(r: ScenarioResult): { hash: string; url: string } | null {
   const txs = r.txs.filter((t) => /\/tx\//.test(t.url));
-  return txs.find((t) => /^This was a hidden test/.test(t.kind)) ?? txs.find((t) => /^(The answer is|No answer was reached)/.test(t.kind)) ?? txs.find((t) => /^pause/.test(t.kind)) ?? txs[0] ?? null;
+  return (
+    txs.find((t) => /^execute_upgrade/.test(t.kind)) ??
+    txs.find((t) => /^escrow\.settle/.test(t.kind)) ??
+    txs.find((t) => /^This was a hidden test/.test(t.kind)) ??
+    txs.find((t) => /^(The answer is|No answer was reached)/.test(t.kind)) ??
+    txs.find((t) => /^pause/.test(t.kind)) ??
+    txs[0] ??
+    null
+  );
 }
 
 function replaceBetween(file: string, marker: string, body: string): void {
@@ -124,7 +182,8 @@ function replaceBetween(file: string, marker: string, body: string): void {
 function writeSummaries(s: ReturnType<typeof loadState>, results: ScenarioResult[]) {
   const url = "https://stellar.expert/explorer/testnet";
   const passed = results.filter((r) => r.ok).length;
-  const day = new Date().toISOString().slice(0, 10);
+  const days = [...new Set(results.map((r) => (r.ranAt ?? new Date().toISOString()).slice(0, 10)))].sort();
+  const day = days.length > 1 ? `${days[0]} to ${days[days.length - 1]}` : days[0] ?? new Date().toISOString().slice(0, 10);
   const row = (r: ScenarioResult): string => {
     const base = r.name.replace(/-repeat-\d+$/, "") as Scenario;
     const tx = keyTx(r);

@@ -39,7 +39,8 @@ artifacts/landed.wasm       built contract (committed so the demo needs no Rust)
 ./landed contract-test   # cargo test --workspace
 ./landed typecheck
 npm run build:contract   # stellar contract build (needs stellar-cli 30+); refreshes every WASM in artifacts/
-npm run evidence         # runs every testnet scenario, writes docs/EVIDENCE.md
+npm run evidence         # runs every testnet scenario, writes docs/EVIDENCE.md and the summaries in README.md and docs/SUBMISSION.md
+npm run evidence -- --only liar,upgrade   # runs those and adds them to the record (same contract and code only)
 npm run upgrade          # upgrade the deployed contract IN PLACE (timelocked); build first
 ```
 
@@ -49,6 +50,8 @@ npm run upgrade          # upgrade the deployed contract IN PLACE (timelocked); 
 
 - **The random pick differs between simulation and execution.** Anything the contract writes that depends on the pick must be declared whichever way the pick goes. That is why `assign` writes every zone member's record back. If you add another per-checker entry that only the picked checker writes, transactions will fail on chain while passing every Rust test: the test environment does not enforce footprints. Check on testnet (`./landed smoke`).
 - **Two transactions on the same check in one ledger collide.** The second was simulated against the old state. Callers must be able to send again: the simulated checkers do on their next tick, and the API's sponsor retries once.
+- **Never send a transaction from an account a running service sends from** (the keepers, the sponsor, the issuer, the examiner, the simulated checkers). Two senders race for the account's sequence number and one transaction is dropped: it shows up as "ended NOT_FOUND (the network never included it)". Scripts and scenarios send from the admin, the requester and the tester accounts. This cost a deployed contract its owner once (`DECISIONS.md`).
+- **A multisig key file is the only copy of those keys.** `adoptMultisig` keeps an older file under `multisig-<account>.json` and refuses to start unless the admin key is the owner. `npm run setup` takes ownership back when it holds the owner's key and deploys a new contract when it does not. Do not repeat a failed run that moves ownership before looking at who owns the contract (`npm run multisig`).
 - **Build every contract call with `prepareWithHeadroom`** (`packages/shared/src/submit.ts`), not `server.prepareTransaction`. A transaction declares exactly the bytes its simulation wrote; if a shared entry (a zone's list, a check) grows before it lands, it fails with "byte-write resources exceeds amount specified". The margin absorbs growth. It does not absorb a different footprint: a draw fails if a checker went on duty in that zone after the simulation, because the draw then touches a record the transaction never declared.
 - **`contracts/milestone-escrow` copies Landed's `Status` and `CheckResult` shapes.** If you change either in the check contract, change the copy too; its tests run against the real contract and will tell you.
 - **Upgrades must keep the stored data layout.** Adding a function is safe. Changing a stored struct (`Check`, `Slot`, `Checker`, `Rules`, `Totals`, `DataKey`) breaks reading old data. `dataLayout` (`packages/shared/src/node.ts`) fingerprints the data types in a build: `npm run upgrade` refuses a build whose fingerprint differs from the deployed code, and `npm run setup` deploys a new contract instead (keeping the accounts and the token). The fingerprint does not see `DataKey`, so a change there is yours to catch. Bump `VERSION` in `contracts/landed/src/lib.rs` when you upgrade a deployed contract to new behaviour.
