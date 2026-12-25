@@ -1,72 +1,65 @@
 # What you have to trust
 
-Landed v1 is a **testnet** prototype. This page lists, without softening, who can do what, and what could go wrong. Real money would need an independent audit, a multisig admin, licensed payout partners and legal review first.
+Landed answers yes/no questions about places by sending two independent checkers with money at stake. This page says plainly what the contract enforces and what it does not. Version 1 is a testnet demo.
 
-## The short version
+## What the contract enforces
 
-| You must trust | Because | What it can do if it misbehaves |
-|---|---|---|
-| **The attestors** (a set, default 2 of 3) | They decide whether a bank transfer really happened and sign the receipt the contract accepts. The contract needs a threshold of them. | Stealing **one** key no longer lets anyone approve a delivery that never happened; it takes the threshold. But in this demo all three attestors run on one machine, read the same simulated bank and have one operator, so a compromised *operator* or a lying *bank* still defeats them. The sender's money would sit in the dispute window, then go to the provider unless the sender disputes in time. **Still the largest risk;** real independence needs different operators and different bank evidence. |
-| **The arbiter** (one address) | It decides disputes. | It could rule for a provider that did not deliver, or for a sender who is lying. |
-| **The admin** (one key) | It registers providers and holds the attestor-set setter. | It can **replace the contract's code after the timelock** (see below), add a bad provider, deactivate a good one, replace the attestor set (see above), pause new payouts and change rules for **future** payouts. It **cannot** move payout funds or provider deposits, and cannot change a live payout. |
-| **The token issuer** | The contract holds a Stellar token. | An issuer can freeze or claw back tokens. Landed does not control this. |
-| **A keeper being online** | A contract cannot wake itself. | If nobody submits `fail_over` / `refund_expired` / `finalize`, money stays locked until someone does. Those functions are public, so anyone can run a keeper, but someone has to. |
-| **The simulated bank** | In this build it is a mock. | In production, replace it with a real, licensed provider API. |
+You do not have to trust anyone for these. They are in `contracts/landed/src/lib.rs` and tested in `contracts/landed/src/test.rs`.
 
-### Other trust added by the extensions
+| Rule | How |
+|---|---|
+| Only the requester can lock a fee | `create_check` needs the requester's signature |
+| Only a picked checker can answer | `seal_answer` and `decide` need that checker's signature and an open slot |
+| A checker cannot see or copy the other's answer | Answers are sealed first: a hash that binds the check, the checker, the answer, a secret salt and the photo's hash. Reveals open only once both are sealed |
+| A reveal cannot be forged | It must hash to the seal. That is why a reveal needs no signature and anyone may relay it |
+| A wrong or absent checker pays | Its stake is reserved from its own deposit when it is picked, and it can only withdraw what is not reserved |
+| A checker who is not there is not drawn again | The contract takes a checker who misses a check off duty, and picks only among checkers on duty. Coming back needs that checker's own signature |
+| A suspended checker cannot work | Suspension takes it off duty, and going back on duty is refused until the owner lifts it. Its free deposit stays its own to withdraw |
+| Hiding a sealed answer is never cheaper than losing | The rules refuse any setting where a no-show costs more than a wrong answer, and a hidden answer costs the same as a wrong one |
+| The requester is never picked for their own check | Checked in the draw, and after every step of the randomised tests |
+| No answer means a refund | `advance` is a time-based call anyone can make; it refunds the fee plus every penalty when nobody is left to answer |
+| A real check cannot be turned into a hidden test later | A test's `seal` commits to its answer when the check is created. A real check's seal is random, so no answer and salt will ever open it |
+| No token is created or lost | Deposits, locked fees, held penalties, protocol fees, insurance and claimable always add up to the contract's balance |
 
-- **Dispute bonds.** A disputer's bond is held by the contract and goes to the provider if the arbiter rejects the dispute. The arbiter is trusted, so a corrupt or mistaken arbiter can cost an honest disputer their bond. If the arbiter never answers, the bond is returned.
-- **Mock T-bill collateral.** Its value comes from a **mock oracle** that an admin sets by hand (in the demo, refreshed by the API). A real deployment would need a real, audited price feed. A wrong oracle price at reserve time could let a provider post too little collateral; it cannot change what a live payout owes, because the price is fixed into the payout when it is created.
-- **Passkey accounts and sponsored fees.** The passkey smart account is unaudited, has one key, no recovery, and does not check the relying-party id or origin. The sponsored-fee endpoint has no rate limiting, so a public deployment could be drained of the sponsor's XLM. It sponsors `confirm_received` only. The browser passkey code has been run in Chrome against a virtual authenticator (`npm run ui-tour`) but not on a physical fingerprint or face sensor.
+## What you have to trust in version 1
 
-### Deposit addresses widen the attestors' job
+**The examiner.** One key opens hidden tests, and so decides which checkers fail one. It cannot change a real check's result, move a fee, or touch a deposit except through a test that was sealed before the check ran. A real network needs more than one examiner and a way to challenge one.
 
-For "pay from any wallet", a plain token transfer to a `W...` address does not run the contract, so the contract only learns about the deposit from the attestors' signatures. The attestors (at the threshold) can therefore also (a) declare a payout funded, and (b) order a stray deposit refunded to an address it names. **Both are limited to tokens the contract holds beyond every bucket it accounts for**, so neither can touch provider deposits, live payout funds, penalties, claims or fees. The worst case is that a quorum of stolen attestor keys mis-sends someone's not-yet-funded or mistaken deposit.
+**The random draw.** The contract uses Soroban's built-in randomness. That is fine on testnet and not for real money: a validator could influence which checkers are picked.
 
-## What the contract guarantees (and the tests check)
+**That two checkers do not collude.** Assignments are public on chain. Sealed answers stop one checker copying the other; they do not stop two checkers finding each other and agreeing on a lie. Stakes and hidden tests make that costly, not impossible. A private draw would help and is not built.
 
-- The sender's funds stay in the contract until delivery is proven, a dispute is resolved, or a refund is due. Nothing here is custodial in a bank sense: the keys that can move payout funds are the contract's own rules.
-- **No admin function can move payout funds or provider deposits directly.** The only money an admin can withdraw is the accumulated protocol-fee bucket. (An upgrade could change this; see the next point.)
-- **Upgrades are timelocked, not impossible.** The admin can replace the contract's code, but only by first announcing the new code hash on chain (`propose_upgrade`) and then waiting out a delay that was fixed at deployment and can only be made longer (demo: 60 seconds). Anyone can watch for the announcement; the admin can cancel it. **This is the biggest power the admin has**: new code can change any rule, including who can move funds, so a stolen admin key plus a short delay is as bad as no protection. For real money: make the admin a multisig account, set a delay of days, audit every build, and treat the delay as the users' exit window. See [UPGRADING.md](UPGRADING.md).
-- The owner can be a multisig account (`contracts/multisig-account`, `npm run multisig`), which makes upgrades, pauses and fee withdrawals need M keys. In the demo the keys are in one file on one machine, so that is a demonstration of the mechanism, not separation of duties. The account is unaudited and has no recovery.
-- A provider rated Poor must reserve 120% instead of 100% (never less than the rule). Disputes are recorded per address and a repeat claimant is flagged; the flag is informational and moves no money.
-- Ownership (the admin) and pausing use OpenZeppelin's Ownable and Pausable, pinned to an unreleased commit that supports soroban-sdk 30 (no release does yet), so OpenZeppelin's audits do not cover this exact code. Ownership moves in two steps and an offer expires; renouncing is disabled so the contract cannot be left without an owner.
-- Pausing blocks only new payouts and new deposits. Proofs, failover, refunds, settlement, disputes and withdrawals keep working while paused.
-- A provider cannot withdraw deposit that is reserved for a live payout, and cannot take on more than its free deposit covers.
-- Rule changes never change a live payout (each payout stores its own copy of the rules).
-- A failed token transfer (for example a removed trustline) never traps a payout: the amount becomes a claimable balance the owner can pull later.
-- `submit_proof` and `fail_over` can never both be valid at the same second. A late transfer from a provider that has already been failed over cannot count for the backup.
-- Token balance always equals the sum of provider deposits, live payout funds, held penalties, claimable balances, protocol fees and the insurance pool. The randomised tests assert exact equality after every call.
+**The photos.** The contract stores a photo's hash, never the photo. It cannot tell a real photo from a fake one. People compare photos: the third checker, the requester and the examiner. A live capture stamped with a one-time code raises the cost of an old or edited picture. It does not stop a determined person with a virtual camera, and it does not stop AI-edited images.
 
-## Things that favour one side (disclosed on purpose)
+**One person, one seat.** Registration is open on testnet. With real money, one person could register many accounts and hope to be picked twice for one check. That needs an identity check before a checker can register, which is not built.
 
-1. **If the arbiter never answers, the provider wins.** The provider holds a valid, attestor-signed receipt, so after the arbiter window the funds go to the provider (`resolve_timeout`). This favours providers and a sender could lose a dispute simply because the arbiter was offline.
-2. **A dispute that the provider loses sends the fraud slash to an insurance pool, not to the sender.** This stops senders profiting from false disputes. The pool cannot be withdrawn in v1.
-3. **Providers carry the timing risk of a bank transfer that stays "pending".** The attestor will not sign while the bank says pending, so a slow transfer can miss the deadline and cost the provider a 2% penalty. This may be too harsh. It needs testing with real providers.
-4. **The 100% reserve ties up provider capital.** It is safe but expensive. Whether providers will accept it is an open question.
-5. **A transfer completed in the proof grace period does not count.** The attestation's `paid_at` must fall inside the attempt's own window. The grace period only exists to get the proof on chain.
+**That the seats in a zone are not squatted.** A zone has 24 seats for checkers on duty. A checker who misses a check loses its seat, but an account with a deposit too small to be picked is never drawn, so it never misses and keeps its seat. Twenty-four such accounts would close a zone to everyone else. An identity check, or a minimum deposit to hold a seat, would stop that. Neither is built.
 
-## Privacy
+**The owner.** The owner can pause new checks, change the rules for new checks, name the examiner, lift a suspension, withdraw protocol fees and upgrade the code. An upgrade can change any rule, including who can move money. It must be announced on chain first and can only run after a delay (60 seconds in the demo; it can only be made longer). For real money the owner should be a multisig account (`npm run multisig`) and the delay should be days. Ownership cannot be renounced.
 
-- Names, bank details and receipts are **never** put on chain. The chain holds only `terms_hash = SHA-256(random 32-byte salt + canonical JSON of the details)`. The salt is what stops someone guessing an account number from its hash.
-- The API stores recipient details **encrypted** (AES-256-GCM). The attestor and the active provider can read them, because they need to. They are not written to logs.
-- The demo uses fictional data only.
+**The Landed API.** It holds the public text of each question, builds transactions and stores the photos. It cannot sign for you. A question's text is only shown if it matches the hash on chain, and a photo is only stored if it matches the hash its checker revealed. If the API disappeared, checks already on chain could still be finished by calling the contract directly; the photos it stores would be lost.
 
-## Known weaknesses of this build
+**The sponsor.** One account pays the network fees for passkey accounts. It signs only the calls the API itself built for the person's own action. It can refuse to pay; it cannot move anyone's money.
 
-- One arbiter, one admin, one API. Attestors are a set, but all run on one machine in the demo. No key rotation ceremony, no multisig.
-- The demo wallet keeps a throwaway testnet key in browser storage.
-- `POST /v1/transactions` is allowlisted to Landed and the demo token, but the API has no rate limiting or authentication; do not expose it publicly as is.
-- The sender fee follows the main provider's reliability score (0.8% to 1.5%), computed off-chain by the API, so the API operator can set any fee for a quote the sender then signs. Provider rates and sender fees are mock values, not validated pricing. Late penalty (2%), fraud slash (20%), protocol fee (0.2%) and the 100% reserve are starting assumptions.
-- Quotes are signed by a provider's quote key, not its account key. Protecting that key is the provider's job.
-- Time: the contract uses ledger time; the simulated bank uses the wall clock. A few seconds of skew is possible. In production the bank's timestamp would need to be signed by the bank.
-- There are two recipient-wallet options. This project's own passkey account and sponsored-fee path are small and unaudited. The Smart Account Kit option (OpenZeppelin smart accounts) uses contracts, a verifier and a public relayer proxy run by others; the kit says it has had no independent audit. In both, a bad relayer can refuse or delay a confirmation but cannot sign for the recipient. The relayer endpoint only ever passes `confirm_received` on this contract.
-- With `LANDED_BANK=paystack` the attestors trust Paystack's answer about a transfer, and the demo attestors share one Paystack key and one operator. Only test keys (`sk_test_`) are accepted.
-- CCTP: the funds-in route trusts Circle's attestation and contracts. A mistake in the burn's recipient fields loses the funds permanently (Circle's warning), which is why the script fixes them to the forwarder.
+**The passkey account.** `contracts/passkey-account` is small and not audited. It has one key and no recovery: delete the passkey and the account cannot be used again. It does not check the website's origin.
 
-## Before any real money
+## What a requester cannot do in version 1
 
-1. Independent smart-contract audit and a review of the attestor design (multiple attestors, bank-signed receipts).
-2. Multisig admin; a documented attestor-key rotation procedure.
-3. Licensed payout partners, and legal advice on whether operating the network itself needs a licence.
-4. Real failure-rate data from providers to set windows, penalties and reserves.
+- **Appeal a matched answer.** If two checkers agree, that is the result. Only a hidden test can show afterwards that they were wrong, and only if that check was a test.
+- **Choose the checkers.** The draw is random among whoever is on duty in the zone with enough free deposit.
+
+## What is simulated in the demo
+
+| | |
+|---|---|
+| The four checkers in the demo zone | Programs, not people. They read a made-up truth for a made-up place and attach a drawing marked "Simulated photo". |
+| The places | Made up. Nobody visits anywhere. |
+| The token | A self-issued test token, `tUSDC`. Not Circle's USDC. |
+| Timing | Two minutes to answer, not hours. |
+| The examiner's knowledge | Comes from the demo's made-up world. A real examiner would have to know the answer some other way, for example by visiting. |
+
+**Real:** the contract and all its logic, every transaction, the deposits, stakes, penalties and payments, the passkey signatures checked on chain, and a person being a checker from a phone with a live photo.
+
+## Safety
+
+A check may only be about the requester's own property, a business, a delivery or a public project. Never a private person's home without their signed consent. The request form will not go on without that being confirmed, and checkers are told not to photograph faces. This is a rule people agree to, not one the contract can enforce.

@@ -50,6 +50,7 @@ import {
   passkeyAccountAddress,
   passkeySalt,
   questionHash,
+  prepareWithHeadroom,
   submitClassic,
   submitSoroban,
   toBase64Url,
@@ -199,15 +200,31 @@ export function createApi(deps: ApiDeps) {
 
   type Member = { address: string; zone: number; profile: CheckerView };
   let membersCache: { at: number; v: Member[] } | null = null;
-  /** Every registered checker in the zones this deployment knows, with its on-chain record. */
+  /** Most checkers the network page lists. */
+  const MEMBERS_MAX = 80;
+  /**
+   * The checkers in the zones this deployment knows, each with its on-chain record.
+   *
+   * The contract lists only who is ON DUTY in a zone. Those come first and are always complete.
+   * Checkers who are off duty are added from what this API knows: the simulated ones, and anyone
+   * it has seen register (its own index of the contract's events), newest first.
+   */
   async function members(maxAgeMs = 3000): Promise<Member[]> {
     if (membersCache && Date.now() - membersCache.at < maxAgeMs) return membersCache.v;
+    const zoneIds = new Set(s.zones.map((z) => z.id));
+    const addrs: string[] = [];
+    const add = (a: string) => void (!addrs.includes(a) && addrs.push(a));
+    for (const z of s.zones) (await chain.getZone(z.id)).forEach(add);
+    simulated.forEach((x) => add(x.address));
+    const seen = db.prepare("SELECT subject FROM events WHERE name = 'checker_registered' AND subject IS NOT NULL ORDER BY n DESC LIMIT ?").all(MEMBERS_MAX) as { subject: string }[];
+    seen.forEach((r) => add(r.subject));
+    const list = addrs.slice(0, MEMBERS_MAX);
+    const profiles = await Promise.all(list.map((a) => chain.getChecker(a).catch(() => null)));
     const out: Member[] = [];
-    for (const z of s.zones) {
-      const addrs = await chain.getZone(z.id);
-      const profiles = await Promise.all(addrs.map((a) => chain.getChecker(a)));
-      addrs.forEach((a, i) => profiles[i] && out.push({ address: a, zone: z.id, profile: profiles[i]! }));
-    }
+    list.forEach((a, i) => {
+      const p = profiles[i];
+      if (p && zoneIds.has(p.zone)) out.push({ address: a, zone: p.zone, profile: p });
+    });
     membersCache = { at: Date.now(), v: out };
     return out;
   }
@@ -250,7 +267,14 @@ export function createApi(deps: ApiDeps) {
     // If the chain is ahead of what we have indexed, catch the index up first so the timeline never lags the status.
     if (derivedStatus(eventsFor(id)) !== c.status) await indexThrottled();
     const evs = eventsFor(id);
-    const timeline = evs
+    // The contract announces the two picks before "created", all in one transaction. Tell it in the order a person expects.
+    const story = [...evs];
+    const made = story.findIndex((e) => e.name === "created");
+    if (made > 0) {
+      const [created] = story.splice(made, 1);
+      story.splice(Math.max(0, story.findIndex((e) => e.txHash === created!.txHash)), 0, created!);
+    }
+    const timeline = story
       .map((e) => describeEvent(e, nameOf, s.tokenCode))
       .filter((t): t is NonNullable<typeof t> => t !== null)
       .map((t) => ({ ...t, explorerUrl: `${EXPLORER_TX}${t.txHash}` }));
@@ -263,6 +287,10 @@ export function createApi(deps: ApiDeps) {
       name: nameOf(sl.checker),
       simulated: simulatedBy.has(sl.checker),
       state: sl.state,
+      // A no-show who had sealed an answer chose not to open it.
+      hid: sl.state === "NoShow" && sl.commitment !== ZERO32,
+      // The contract took it off duty in the same step (it had been on duty until then).
+      off_duty: evs.some((e) => e.name === "no_show" && e.data.checker === sl.checker && e.data.off_duty === true),
       sealed_round: sl.sealedRound,
       answer: sl.answer,
       evidence_hash: sl.evidence === ZERO32 ? null : sl.evidence,
@@ -466,7 +494,8 @@ export function createApi(deps: ApiDeps) {
   }
 
   const chainFail = (c: Context, e: unknown) => {
-    const ce = e as ChainError;
+    // A failed simulation arrives as a plain Error; wrap it so its contract error code is still read.
+    const ce = e instanceof ChainError ? e : new ChainError("call", e instanceof Error ? e.message : String(e));
     return c.json({ error: "chain_error", message: friendlyChainError(ce), code: ce.contractCode ?? null }, 409);
   };
 
@@ -578,6 +607,17 @@ export function createApi(deps: ApiDeps) {
 
   // --- Checkers -----------------------------------------------------------------
 
+  /**
+   * The check this checker missed, if that is why it is off duty: its newest on/off-duty event
+   * came from the contract, in the same transaction as its penalty. Null if it left by itself.
+   */
+  function missedCheck(checker: string): string | null {
+    const last = db.prepare("SELECT tx_hash, data FROM events WHERE name = 'availability' AND subject = ? ORDER BY n DESC LIMIT 1").get(checker) as { tx_hash: string; data: string } | undefined;
+    if (!last || (JSON.parse(last.data) as { available?: boolean }).available !== false) return null;
+    const missed = db.prepare("SELECT check_id FROM events WHERE name = 'no_show' AND tx_hash = ? AND subject = ? LIMIT 1").get(last.tx_hash, checker) as { check_id: string } | undefined;
+    return missed?.check_id ?? null;
+  }
+
   const checkerOut = (m: Member, online: Map<string, boolean>) => ({
     address: m.address,
     name: nameOf(m.address),
@@ -589,6 +629,8 @@ export function createApi(deps: ApiDeps) {
     zone_name: zoneName(m.zone),
     free: m.profile.deposit - m.profile.reserved,
     reliability: reliability(m.profile.right, m.profile.wrong, m.profile.noShows, m.profile.testsFailed),
+    // Set when the contract took this checker off duty for missing that check, and it has not come back yet.
+    off_duty_after_missing: m.profile.available || m.profile.suspended ? null : missedCheck(m.address),
   });
 
   let onlineCache: { at: number; v: Map<string, boolean> } | null = null;
@@ -602,7 +644,9 @@ export function createApi(deps: ApiDeps) {
 
   app.get("/v1/checkers", async (c) => {
     const [all, online, totals, r] = await Promise.all([members(), simulatedOnline(), chain.getTotals().catch(() => null), rules()]);
-    return c.json(safe({ checkers: all.map((m) => checkerOut(m, online)), totals, rules: r, zones: s.zones, contract_id: s.contractId, contract_url: `${EXPLORER_CONTRACT}${s.contractId}` }));
+    // A steady order (the contract's own list moves as checkers go on and off duty): simulated first, then by address.
+    const rows = all.map((m) => checkerOut(m, online)).sort((x, y) => Number(y.simulated) - Number(x.simulated) || (x.simulated_id ?? x.address).localeCompare(y.simulated_id ?? y.address));
+    return c.json(safe({ checkers: rows, totals, rules: r, zones: s.zones, contract_id: s.contractId, contract_url: `${EXPLORER_CONTRACT}${s.contractId}` }));
   });
 
   app.get("/v1/checkers/:addr", async (c) => {
@@ -610,6 +654,7 @@ export function createApi(deps: ApiDeps) {
     if (!isAccount(a)) return c.json({ error: "bad_request" }, 400);
     const profile = await chain.getChecker(a);
     if (!profile) return c.json({ error: "not_found", message: "That account is not registered as a checker." }, 404);
+    if (!profile.available) await indexThrottled();
     return c.json(safe({ ...checkerOut({ address: a, zone: profile.zone, profile }, await simulatedOnline()), balance: await balanceOf(a), claimable: await chain.view<bigint>("get_claimable", addr(a)).catch(() => 0n) }));
   });
 
@@ -635,7 +680,17 @@ export function createApi(deps: ApiDeps) {
         stake: ck.stake,
         deadline: isLive(ck.status) ? ck.deadline : null,
         code: oneTimeCode(id, checker),
-        my: { state: mine.state, sealed_round: mine.sealedRound, answer: mine.answer, lost: mine.lost, stake_held: mine.stakeHeld, paid: paid ? String(paid.data.amount) : "0", evidence_stored: mine.evidence !== ZERO32 && hasEvidence(mine.evidence) },
+        my: {
+          state: mine.state,
+          sealed_round: mine.sealedRound,
+          answer: mine.answer,
+          lost: mine.lost,
+          stake_held: mine.stakeHeld,
+          paid: paid ? String(paid.data.amount) : "0",
+          evidence_stored: mine.evidence !== ZERO32 && hasEvidence(mine.evidence),
+          // The contract took this checker off duty when it missed this check.
+          off_duty: eventsFor(id).some((e) => e.name === "no_show" && e.data.checker === checker && e.data.off_duty === true),
+        },
         answer: ck.answer,
         // An extra checker answers in the open, so it may see what the others said and showed.
         others: !mine.sealedRound
@@ -722,20 +777,36 @@ export function createApi(deps: ApiDeps) {
   };
   const wasPrepared = (fn: xdr.HostFunction) => (prepared.get(Buffer.from(hash(fn.toXDR())).toString("hex")) ?? 0) >= Date.now();
 
-  /** The sponsor sends one host function, simulated again now that any signature is attached. */
+  /**
+   * The sponsor sends one host function, simulated again now that any signature is attached.
+   *
+   * It is tried twice. A transaction can fail on chain even though its simulation passed, when
+   * someone else changed the same check in the same ledger (for example the other checker's answer
+   * arrived first, so this one now triggers the payout). Simulating again against the new state and
+   * resending fixes that. The signed authorisation is still valid: a failed transaction uses no nonce.
+   */
   async function sponsorSend(fn: xdr.HostFunction, auth: xdr.SorobanAuthorizationEntry[]) {
-    return oneAtATime(async () => {
-      const account = await chain.server.getAccount(sponsor.public);
-      const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase }).addOperation(Operation.invokeHostFunction({ func: fn, auth })).setTimeout(120).build();
-      let ready;
-      try {
-        ready = await chain.server.prepareTransaction(tx);
-      } catch (e) {
-        throw new ChainError("sponsored call", e instanceof Error ? e.message : String(e));
-      }
-      ready.sign(Keypair.fromSecret(sponsor.secret));
-      return chain.submitSigned(ready.toXDR());
-    });
+    const once = () =>
+      oneAtATime(async () => {
+        const account = await chain.server.getAccount(sponsor.public);
+        const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase }).addOperation(Operation.invokeHostFunction({ func: fn, auth })).setTimeout(120).build();
+        let ready;
+        try {
+          ready = await prepareWithHeadroom(chain.server, tx);
+        } catch (e) {
+          throw new ChainError("sponsored call", e instanceof Error ? e.message : String(e));
+        }
+        ready.sign(Keypair.fromSecret(sponsor.secret));
+        return chain.submitSigned(ready.toXDR());
+      });
+    try {
+      return await once();
+    } catch (e) {
+      // A contract error from the simulation is final. Only a transaction that reached the chain and failed is worth another try.
+      if (!(e instanceof ChainError) || e.contractCode !== null || !/FAILED/.test(e.message)) throw e;
+      await new Promise((r) => setTimeout(r, 1200));
+      return once();
+    }
   }
 
   app.post("/v1/sponsored/prepare", async (c) => {
@@ -969,6 +1040,45 @@ export function createApi(deps: ApiDeps) {
     return c.json({ ok: results.every(Boolean), zone, on_duty: inZone.slice(0, keep).map((x) => x.name), off_duty: inZone.slice(keep).map((x) => x.name), they_return: keep === inZone.length ? null : b?.hold ? "when you reset" : "when the next check starts" });
   });
 
+  /**
+   * DEMO: let one person try being a checker without a second person to ask. The simulated checkers
+   * in their zone go off duty except one, and the demo's own requester account asks a made-up
+   * question there. So the two picked are that person and one simulated checker. The requester's
+   * key is a throwaway testnet key that this demo holds; a real requester signs for themselves.
+   */
+  app.post("/demo/practice", demoOnly, async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { checker?: string } | null;
+    if (!b || !isAccount(b.checker)) return c.json({ error: "bad_request", message: "checker is required" }, 400);
+    const me = await chain.getChecker(b.checker);
+    if (!me) return c.json({ error: "not_a_checker", message: "Register as a checker first." }, 409);
+    const r = await rules();
+    const fee = r.minFee * 2n <= r.maxFee ? r.minFee * 2n : r.minFee;
+    const stake = fee * BigInt(r.stakeMultiple);
+    if (!me.available || me.suspended || me.deposit - me.reserved < stake) {
+      return c.json({ error: "not_ready", message: `To be picked you must be on duty with at least ${stake / ONE} ${s.tokenCode} of free deposit.` }, 409);
+    }
+    const inZone = simulated.filter((x) => x.zone === me.zone);
+    if (inZone.length === 0) return c.json({ error: "no_partner", message: "This zone has no simulated checker to pair you with. Ask a friend to register here and ask a question from another account." }, 409);
+    // Keep one simulated checker on duty; the others come back by themselves once the check has started.
+    await Promise.all(inZone.map((x, i) => fetchJson(`${x.url}/control/duty`, internal({ method: "POST", body: JSON.stringify({ on: i === 0, until_next_check: i !== 0 }) }), 60_000).catch(() => null)));
+    membersCache = null;
+    const place = DEMO_PLACES.find((p) => p.zone === me.zone) ?? DEMO_PLACES[0]!;
+    const record: QuestionRecord = { v: 1, zone: me.zone, place: place.place, place_id: place.id, question: place.question };
+    const id = randomBytes(32);
+    const seal = randomBytes(32);
+    const qHash = questionHash(record);
+    db.prepare("INSERT INTO checks (check_id, requester, zone, question_json, question_hash, fee, seal, scenario, created_at) VALUES (?,?,?,?,?,?,?,?,?)").run(id.toString("hex"), s.requester.public, me.zone, JSON.stringify(record), qHash.toString("hex"), fee.toString(), seal.toString("hex"), "honest", Math.floor(Date.now() / 1000));
+    try {
+      if ((await balanceOf(s.requester.public)) < fee) await submitClassic(chain.server, s.issuer.secret, [Operation.payment({ destination: s.requester.public, asset, amount: "1000" })], "demo faucet");
+      await chain.createCheck(s.requester.secret, id, me.zone, qHash, seal, fee);
+    } catch (e) {
+      return chainFail(c, e);
+    }
+    indexTick().catch(() => undefined);
+    // `hint` is the made-up truth the simulated partner will answer. Demo only: a real check has no such hint.
+    return c.json({ check_id: id.toString("hex"), partner: inZone[0]!.name, place: place.place, question: place.question, hint: place.truth ? "yes" : "no" });
+  });
+
   app.post("/demo/reset", demoOnly, async (c) => {
     db.exec("DELETE FROM plans");
     const results = await Promise.all(simulated.map((x) => fetchJson(`${x.url}/control/duty`, internal({ method: "POST", body: JSON.stringify({ on: true }) }), 60_000).then((r) => r.ok, () => false)));
@@ -988,6 +1098,27 @@ export function createApi(deps: ApiDeps) {
     const checker = c.req.query("checker") ?? "";
     const jobs = (await jobsFor(checker)).filter((j) => j.todo !== null || ((j.my as { state: string; evidence_stored: boolean }).state === "Revealed" && !(j.my as { evidence_stored: boolean }).evidence_stored));
     return c.json({ jobs: jobs.map((j) => ({ check_id: j.check_id, todo: j.todo })) });
+  });
+
+  /**
+   * DEMO: lift a SIMULATED checker's suspension. The demo's hidden tests suspend simulated
+   * checkers after a few failures, and a demo that runs for days would run out of them. The
+   * contract's owner signs it (this demo holds that throwaway key); a real owner would look
+   * at what happened first. Never available for a person's account.
+   */
+  app.post("/internal/reinstate", internalOnly, async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { checker?: string } | null;
+    if (!deps.demoMode || !b || typeof b.checker !== "string" || !simulatedBy.has(b.checker)) return c.json({ error: "forbidden", message: "Only a simulated checker, and only in the demo." }, 403);
+    const me = await chain.getChecker(b.checker);
+    if (!me?.suspended) return c.json({ ok: true, reinstated: false });
+    try {
+      const r = await oneAtATime(() => chain.invoke(s.admin.secret, "reinstate_checker", addr(b.checker!)));
+      membersCache = null;
+      console.log(`[api] DEMO: the owner lifted the suspension of ${nameOf(b.checker)} (${r.hash.slice(0, 10)}…)`);
+      return c.json({ ok: true, reinstated: true, hash: r.hash });
+    } catch (e) {
+      return chainFail(c, e);
+    }
   });
 
   /** How many checks have ever been created: a simulated checker uses it to notice that the next check has started. */

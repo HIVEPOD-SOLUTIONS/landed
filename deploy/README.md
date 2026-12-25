@@ -10,12 +10,19 @@ deploys its own contract. Nothing here holds real money. Never put a mainnet key
 
 | Container | What it is |
 |---|---|
-| `landed` | One image with the whole demo: the API (which also serves the web app), provider agents A and B, three attestors, the keeper and the simulated bank. Started by `scripts/demo.ts`. Only the API (port 4000) is reachable, and only through Caddy. |
-| `caddy` | HTTPS on ports 80 and 443, with a certificate it gets and renews itself. HTTPS is required: browsers only allow passkeys on HTTPS. |
+| `landed` | One image with the whole demo: the API (which also serves the web app), four simulated checkers, the keeper and the examiner. Started by `scripts/demo.ts`. Only the API (port 4000) is reachable, and only through Caddy. |
+| `caddy` | HTTPS on ports 80 and 443, with a certificate it gets and renews itself. HTTPS is required: browsers only allow passkeys and the camera on HTTPS. |
 
-State lives in the `landed-data` volume: the testnet keys, the deployed contract's address and the SQLite files.
-**Keep that volume.** If it is removed, the next start deploys a brand-new contract (the old one stays on testnet).
-When a new image carries changed contract code, the start upgrades the saved contract in place through its timelock.
+State lives in the `landed-data` volume: the testnet keys, the deployed contract's address, the stored photos and the
+SQLite files. **Keep that volume.** If it is removed, the next start deploys a brand-new contract (the old one stays on
+testnet). When a new image carries changed contract code, the start upgrades the saved contract in place through its timelock.
+If the new code stores its records differently, that would break every existing check, so the start deploys a new contract
+instead and keeps the accounts and the token. People who registered as checkers on the old contract register again
+(`docs/UPGRADING.md`).
+
+**If this volume was used by the payout product** (before 25 December 2026): the first start of the check product moves
+those files into a `payouts-state-…` folder inside the volume and deploys the check contract fresh. Nothing is deleted, and
+the payout contract is never upgraded to this one.
 
 ## 1. The VM, once
 
@@ -47,7 +54,7 @@ Push to `main`. The `ci` workflow runs the TypeScript checks and tests, the cont
 `deploy` builds the image, pushes `<user>/landed:<commit sha>` and `latest`, copies `docker-compose.cd.yml` and `Caddyfile` to
 `~/landed` on the VM, pulls, restarts and waits for `https://<DOMAIN>/health`. You can also run `deploy` by hand from the Actions tab.
 
-The **first** start takes about 3 minutes (friendbot and the contract deploy). Later starts take under a minute.
+The **first** start takes about 4 minutes (friendbot and the contract deploy). Later starts take under a minute.
 
 Without CI, build on the VM from a checkout instead:
 
@@ -64,7 +71,8 @@ curl https://<DOMAIN>/health      # {"ok":true,"demoMode":true}
 curl https://<DOMAIN>/demo/info   # the contract id and token
 ```
 
-Then open `https://<DOMAIN>`, create an account with a passkey (or use the demo-key link), send a payout and press **Kill provider A**.
+Then open `https://<DOMAIN>`, create an account with a passkey (or use the demo-key link), ask a question and pick **One lies**.
+On a phone, open **Be a checker** and try a practice check with the camera.
 
 Logs and a shell on the VM:
 
@@ -79,21 +87,21 @@ Roll back: re-run `deploy` with an older commit, or on the VM
 
 ## Things to know
 
-- **A deploy interrupts payouts in flight.** Restarting stops the provider agents for about 40 seconds. A provider that misses its
-  deadline during that gap is failed over and penalised by the contract as usual, and the backup completes the payout (seen in the
-  local test below). Deploy when no one is mid-demo.
-- **The demo endpoints are public.** With `DEMO_MODE=true` (needed by the web demo) anyone who opens the site can press
-  Kill provider, get test tokens, and create passkey accounts whose deploy fees the sponsor account pays. All of it is testnet;
-  friendbot refills are free, but a busy public link can use up the sponsor's test XLM. There is no rate limiting.
-- **Passkeys are tied to the domain.** A passkey made on `https://<DOMAIN>` only works there. Changing `DOMAIN` means new passkeys
-  (the accounts stay on chain, but only the old domain's passkeys can sign for them).
+- **A deploy interrupts checks in flight.** Restarting stops the simulated checkers and the keeper for under a minute. A
+  simulated checker keeps its sealed answer in the volume and opens it after the restart. One that misses a deadline during
+  the gap is charged and replaced by the contract as usual. Deploy when no one is mid-demo.
+- **The demo endpoints are public.** With `DEMO_MODE=true` (needed by the web demo) anyone who opens the site can get test
+  tokens, tell a simulated checker to lie, run a hidden test, and create passkey accounts whose fees the sponsor account pays.
+  All of it is testnet; a busy public link can use up the sponsor's test XLM. There is no rate limiting.
+- **Passkeys are tied to the domain.** A passkey made on `https://<DOMAIN>` only works there. Changing `DOMAIN` means new
+  passkeys (the accounts stay on chain, but only the old domain's passkeys can sign for them).
+- **Photos are stored in the volume** (in the API's SQLite file) and served to anyone who has a check's link. Checkers are
+  told not to photograph faces.
 
 ## What was tested
 
-On 24 December 2026, on a development machine (not a cloud VM): the image built, and `docker-compose.vm.yml` with Caddy (ports moved
-to 8080/8443 because port 80 was taken locally) started on a fresh volume, deployed a new testnet contract and answered over HTTPS
-in about 3 minutes. Through Caddy: the landing page, fonts, `/health`, `/demo/info`, the live update stream, and a passkey sender's
-full path (create account, sign in, wrong passkey refused, test tokens, quote, payout locked with the passkey, sponsored fee). After
-`docker compose restart landed` the same contract came back and the in-flight payout failed over and settled.
+The image and both compose files were first built and run locally behind Caddy over HTTPS on 24 December 2026, with the
+payout product. The check product uses the same files with the service list changed; see the README's testnet proof for
+what was run on this build.
 
 Not yet run: the GitHub Actions workflows themselves (they need the secrets above) and a real VM with a public domain.

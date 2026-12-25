@@ -18,10 +18,13 @@ import {
   bpsOf,
   bytes,
   demoPlace,
+  deployWasm,
   formatUnits,
   handBackFromMultisig,
+  i128,
   invokeAsMultisig,
   passkeySignatureScVal,
+  rpcServer,
   sealHash,
   sleep,
   toBase64Url,
@@ -37,6 +40,8 @@ export interface SnapSlot {
   name: string;
   simulated: boolean;
   state: string;
+  /** The contract took this checker off duty when it missed this check. */
+  off_duty: boolean;
   sealed_round: boolean;
   answer: "yes" | "no" | null;
   evidence_hash: string | null;
@@ -182,8 +187,8 @@ export class Driver {
   reset = () => this.http("POST", "/demo/reset");
 }
 
-export type Scenario = "normal" | "liar" | "noshow" | "hide" | "refund" | "hiddentest" | "repaid" | "people" | "ownership" | "multisig";
-export const ALL_SCENARIOS: Scenario[] = ["normal", "liar", "noshow", "hide", "refund", "hiddentest", "repaid", "people", "ownership", "multisig"];
+export type Scenario = "normal" | "liar" | "noshow" | "hide" | "refund" | "hiddentest" | "repaid" | "people" | "escrow" | "ownership" | "multisig";
+export const ALL_SCENARIOS: Scenario[] = ["normal", "liar", "noshow", "hide", "refund", "hiddentest", "repaid", "people", "escrow", "ownership", "multisig"];
 
 /** A real, tiny PNG (1x1). A person's phone would send a camera photo here. */
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
@@ -240,6 +245,10 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
   await retry("requester funds", () => d.ensureFunds());
   await retry("reset", () => d.reset());
   await sleep(1000);
+  // The demo zone is open to anyone. A person on duty there can be drawn like any checker, and a
+  // person who does not answer changes who is paid what. Say so, so a surprise explains itself.
+  const others = ((await d.http("GET", "/v1/checkers").catch(() => ({ checkers: [] }))).checkers as { simulated: boolean; available: boolean; suspended: boolean; zone: number; name: string }[]).filter((c) => !c.simulated && c.available && !c.suspended && c.zone === d.s.zones[0]!.id);
+  if (others.length > 0 && which !== "people") notes.push(`NOTE: ${others.length} account(s) that are not simulated are on duty in ${d.s.zones[0]!.name} and may be picked: ${others.map((c) => c.name).join(", ")}`);
   const before = await retry("balances", () => d.balances());
   const rules = await d.chain.getRules();
   const fee = DEMO_FEE;
@@ -255,9 +264,12 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
   let final: Snapshot | null = null;
 
   /** Checks shared by every scenario that reaches an answer. */
-  const checkResult = async (snap: Snapshot, truth: boolean, pot: bigint) => {
+  const checkResult = async (ended: Snapshot, truth: boolean, pot: bigint) => {
+    // The last checker stores its picture a moment after its answer lands; give it that moment.
+    const snap = await d.waitFor(ended.id, (x) => x.slots.filter((sl) => sl.state === "Revealed").every((sl) => sl.evidence_url), 40, "every picture to be stored").catch(() => ended);
+    final = snap;
     check(snap.status === "Final", `the check is final (status ${snap.status})`);
-    check(snap.answer === (truth ? "yes" : "no"), `the answer on chain is ${truth ? "YES" : "NO"}, the made-up truth for this place (got ${snap.answer})`);
+    check(snap.answer === (truth ? "yes" : "no"), `the answer on chain is ${truth ? "YES" : "NO"}, ${which === "people" ? "what both people answered" : "the made-up truth for this place"} (got ${snap.answer})`);
     check((await d.chain.view<boolean | null>("is_yes", bytes(Buffer.from(snap.id, "hex")))) === truth, "another contract reading is_yes() gets the same answer");
     const winners = snap.slots.filter((s) => s.state === "Revealed" && s.answer === snap.answer);
     check(winners.length === 2, `exactly two checkers match the result (${winners.map((w) => w.name).join(", ")})`);
@@ -308,6 +320,10 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
       const gone = final.slots.find((s) => s.state === "NoShow");
       check(Boolean(gone) && BigInt(gone!.lost) === noShow, `the checker who stayed away (${gone?.name}) was charged ${u(noShow)}`);
       check(final.slots.length === 3 && final.slots[2]!.sealed_round === true, "its replacement joined the sealed round, so the two answers stayed independent");
+      check(gone?.off_duty === true && final.timeline.some((t) => t.name === "no_show" && /taken off duty/.test(t.text)), "the contract took it off duty in the same step, so it is not drawn for the next check either");
+      // Coming back is the checker's own step. A person presses a button; the simulated checker does it by itself.
+      const back = gone ? await retry("back on duty", async () => ((await d.chain.getChecker(gone.checker))?.available ? true : Promise.reject(new Error("still off duty"))), 8).catch(() => false) : false;
+      check(back, `${gone?.name} put itself back on duty afterwards`);
       break;
     }
     case "hide": {
@@ -318,7 +334,7 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
       final = await d.waitEnd(id, Number(rules.sealWindow) + Number(rules.revealWindow) + 200);
       await checkResult(final, place.truth, fee - cut + wrong);
       const hid = final.slots.find((s) => s.state === "NoShow");
-      check(Boolean(hid) && BigInt(hid!.lost) === wrong, `the checker who sealed and hid its answer (${hid?.name}) was charged ${u(wrong)}, the same as a wrong answer`);
+      check(Boolean(hid) && BigInt(hid!.lost) === wrong && hid!.off_duty === true, `the checker who sealed and hid its answer (${hid?.name}) was charged ${u(wrong)}, the same as a wrong answer, and taken off duty`);
       check(final.timeline.some((t) => t.name === "no_show" && /never opened/.test(t.text)), "the timeline says it sealed an answer and never opened it");
       break;
     }
@@ -339,6 +355,8 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
       check(final.status === "Refunded" && final.answer === null, `no answer was reached and the check was refunded (status ${final.status})`);
       const refunded = final.timeline.find((t) => t.name === "refunded");
       check(Boolean(refunded) && refunded!.text.includes(formatUnits(fee + noShow)), `the requester got ${u(fee + noShow)}: the fee plus the no-show penalty ("${refunded?.text}")`);
+      const absent = final.slots.find((s) => s.state === "NoShow");
+      check(absent?.off_duty === true, `the checker who stayed away (${absent?.name}) was taken off duty as well as charged`);
       const sealed = final.slots.find((s) => s.state !== "NoShow");
       check(Boolean(sealed) && BigInt(sealed!.lost) === 0n && !sealed!.stake_held, `the checker who did seal (${sealed?.name}) lost nothing and has its stake back`);
       check((await d.chain.view<boolean | null>("is_yes", bytes(Buffer.from(id, "hex")))) == null, "is_yes() gives no answer for a refunded check");
@@ -439,6 +457,38 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
         // Off duty again, so these two are not picked for anyone else's check in this zone.
         for (const p of [p1, p2]) await sponsored(p, { action: "set_available", available: false }).catch(() => null);
       }
+      break;
+    }
+    case "escrow": {
+      // Another contract acts on a Landed answer. The example escrow (contracts/milestone-escrow) holds a
+      // payment for a seller and releases it when Landed says yes, with one cross-contract call.
+      const place = demoPlace("plot-14")!;
+      const buyer = d.s.requester;
+      const seller = d.s.testers[1]!;
+      const price = 25n * ONE;
+      const escrowId = await deployWasm(rpcServer(), d.s.keeper, "milestone_escrow", []);
+      notes.push(`example escrow contract ${escrowId}`);
+      extra.push({ kind: "example escrow contract deployed", hash: escrowId, url: `https://stellar.expert/explorer/testnet/contract/${escrowId}` });
+      const escrow = new LandedChain(d.s.network.rpc, d.s.network.passphrase, escrowId);
+      escrow.setViewSource(d.s.keeper.public);
+      // The buyer asks (a draft gives the check its id), locks the price against that id, then signs the check.
+      const draft = await d.http("POST", "/v1/checks", { requester: buyer.public, zone: place.zone, place: place.place, place_id: place.id, question: place.question, fee: fee.toString(), consent: true, scenario: "honest" });
+      id = draft.check_id as string;
+      const sellerBefore = await d.chain.tokenBalance(d.s.tokenId, seller.public);
+      tx(`escrow.open: the buyer locks ${u(price)} for the seller against this check`, (await escrow.invoke(buyer.secret, "open", addr(buyer.public), addr(seller.public), addr(d.s.tokenId), i128(price), addr(d.s.contractId), bytes(Buffer.from(id, "hex")))).hash);
+      await expectFail("settling the escrow before the question has even been asked", () => escrow.invoke(d.s.keeper.secret, "settle", bytes(Buffer.from(id, "hex"))));
+      const built = await d.http("POST", "/v1/actions/tx", { action: "create_check", check_id: id, caller: buyer.public });
+      tx("create_check (the buyer asks Landed)", (await d.http("POST", "/v1/transactions", { xdr: d.sign(built.xdr, buyer.secret) })).hash);
+      await expectFail("settling the escrow while the checkers are still out", () => escrow.invoke(d.s.keeper.secret, "settle", bytes(Buffer.from(id, "hex"))));
+      final = await d.waitEnd(id, 150);
+      await checkResult(final, place.truth, fee - cut);
+      // Anyone can settle: here a keeper account that is neither the buyer nor the seller.
+      tx("escrow.settle: the escrow reads Landed's answer and pays the seller", (await escrow.invoke(d.s.keeper.secret, "settle", bytes(Buffer.from(id, "hex")))).hash);
+      const got = (await d.chain.tokenBalance(d.s.tokenId, seller.public)) - sellerBefore;
+      check(got === price, `the seller received ${u(price)} from the escrow, released by Landed's YES (got ${u(got)})`);
+      const state = await escrow.view<{ outcome: unknown }>("get", bytes(Buffer.from(id, "hex")));
+      check(String(Array.isArray(state.outcome) ? state.outcome[0] : state.outcome) === "PaidSeller", "the escrow records that it paid the seller");
+      await expectFail("settling the same escrow twice", () => escrow.invoke(d.s.keeper.secret, "settle", bytes(Buffer.from(id, "hex"))));
       break;
     }
     case "ownership": {

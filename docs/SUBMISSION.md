@@ -4,110 +4,113 @@ Everything here is true of the code in this repository. Items marked **OWNER** a
 
 ## Name and one line
 
-**Landed**: USDC payouts with a pre-chosen backup provider, so the money still arrives when a provider fails.
+**Landed**: ask a yes/no question about a place; two independent checkers with money at stake go and look; the answer is saved on Stellar for any app or contract to read.
 
-*(OWNER: the name is kept as Landed by choice. A check on 23 December 2026 found other users of the word: the company landed.com, landed.app, landedpay.com and an npm package `landed`. None is a payout network, but a trademark search was not done.)*
+*(OWNER: the name is kept as Landed by choice. A check on 23 December 2026 found other users of the word: the company landed.com, landed.app, landedpay.com and an npm package `landed`. A trademark search was not done.)*
 
 ## Short description (about 280 characters)
 
-Landed locks a sender's USDC in a Stellar contract and gives each payout a deadline and a backup provider, chosen and signed up front. If the main provider misses the deadline, the backup takes over on its own and is paid from the first provider's penalty. If both fail, the sender is refunded.
+Price feeds tell a contract what gold costs. Landed tells it whether the cement arrived. A Soroban contract picks two staked checkers at random; they visit, seal their answers, then reveal. A match is the answer. A liar pays the two who were right. Hidden tests catch collusion.
 
 ## Full description
 
 ### The problem
-Stablecoins cross borders in seconds. The last step, turning USDC into naira in a bank account, still depends on one payout provider. When that provider is slow, offline or bounces the transfer, the sender waits, files a ticket and may be refunded days later. The recipient has no money.
+A smart contract can read a price, but it cannot see a place. Whether the roof is on, the delivery arrived or the shop exists is settled today by one trusted person, a phone call or a single photo. One photo no longer proves much, and one trusted checker is one point of failure.
 
 ### What Landed does
-Each payout gets a **deadline, a main provider and a backup**, both bound by signed quotes before any money moves.
+You ask one yes/no question about one place and lock a small fee.
 
-1. The sender's USDC goes into a Soroban contract. The contract, not an app, holds it.
-2. The main provider pays the naira. A quorum of independent **attestors** (2 of 3 in the demo) checks the bank and signs a receipt, so delivery is proven on chain.
-3. If the deadline passes, **anyone** can trigger the handover. The backup takes over and is paid extra from the first provider's deposit (a 2% late penalty).
-4. If both fail, the sender gets everything back plus both penalties.
-5. A wrong bank account refunds the sender and penalises nobody. A false delivery claim can be disputed with a bond and is decided by an arbiter.
+1. The contract picks **two checkers at random** from the people on duty in that zone and reserves a **stake** from each one's own deposit.
+2. Each goes, takes a live photo showing a **one-time code**, and sends a **sealed answer**: only a hash goes on chain, so neither can see or copy the other.
+3. Both open their answers. **If they match, that is the result** and both are paid at once.
+4. **If they differ, a third checker decides.** The one who was wrong loses half its stake to the two who were right.
+5. A checker who stays away is charged, taken off duty and replaced. If nobody is left, the requester gets the fee back plus every penalty.
+6. Some checks are **hidden tests** with a known answer that look like any other check. Two checkers who agree on a wrong answer are paid, then lose their whole stake when the examiner opens the test. An honest checker who was outvoted is repaid.
 
-> **The provider failed. The payment didn't.**
+The result is on chain: another contract calls `is_yes(check_id)`; an app calls `GET /v1/results/:id`.
+
+> **Make a checker lie. Watch the truth land anyway.**
 
 ### Who it is for
-Wallet, remittance and payroll apps that lose users to failed payouts; licensed payout providers who want more volume and fast USDC settlement; and the senders and recipients behind them.
+Escrow apps that release money against real-world progress, lenders who need to know a business exists, aid groups monitoring projects where their staff cannot go, and AI agents that can pay but cannot see. On the other side: people with a phone who can be paid to go and look.
 
 ### What is different
-Other Stellar anchor and escrow projects (OpenAnchor and others) refund the sender after a failure. Here the backup is **quoted and signed up front and takes over automatically**, so the payment still arrives. A review of the titles and blurbs of DoraHacks builds for "off-ramp", "payout" and "anchor" found none that describes this. The nearest, AnchorVault, funds off-ramp anchors from liquidity pools and has no per-payout deadline or backup (`DECISIONS.md` has the note and its limits).
+On Stellar, **Proof or Pay** (also a Full Orbit entry) uses a similar toolbox: a random bonded jury, sealed votes and a code in a photo. Its jury judges a claimant's photo from wherever the jurors are, about a personal promise. In Landed nobody's claim is being judged: the two checkers each go to the place and produce their own evidence, independently, and the result is a general answer other contracts read. Landed also adds hidden known-answer tests. On Solana, **TrueSpot** uses one photographer, an AI pre-check and the asker's own approval. (Read from both READMEs on 25 December 2026; their code was not reviewed.)
 
-## Two-minute demo script (for the video)
+## Three-minute demo script (for the video)
 
-Run `npm install && npm run demo`, then open http://localhost:4000. Total about two minutes.
+Run `./landed`, then open http://localhost:4000.
 
 | Time | Do | Say |
 |---|---|---|
-| 0:00 | Show the Send page | "Landed sends USDC to a bank account. Testnet, simulated bank." |
-| 0:10 | Press **Get test tokens**, then **Get quote** | "Two providers were asked for signed quotes. Provider A pays first, B is ready as backup, and both pay the same naira." |
-| 0:25 | **Send payout**; the live page opens | "The money is now locked in the contract. Provider A has 45 seconds." |
-| 0:35 | Press **Kill provider A** (marked *Demo*) | "I just took Provider A offline." |
-| 0:45 | Watch the countdown reach zero | "Nobody has to do anything. The deadline passes." |
-| 1:05 | The timeline shows the penalty and **Provider B is taking over** | "A was charged a 2% penalty, paid in its mTBILL collateral. B takes over automatically." |
-| 1:20 | B's proof appears; press **Yes, I got it** | "B paid the naira, the attestors checked the bank and signed, and the sender confirms." |
-| 1:35 | Show **Settled** and open a transaction link | "B received the payment plus A's penalty. Every step is on Stellar testnet and checkable." |
-| 1:50 | Close | "The provider failed. The payment didn't." |
+| 0:00 | Show the landing page | "A contract can read a price. It cannot see whether the roof is on. Landed sends two strangers to look." |
+| 0:15 | **Ask a question**, create an account with a passkey, **Get test tokens** | "No password, no seed phrase. My passkey controls a smart account on Stellar, and a sponsor pays the fees." |
+| 0:35 | Pick **One lies**, tick the box, **Review**, **Lock the fee and ask** | "I ask whether the roof is on and lock a 2-token fee. The checkers here are simulated, and I have told one of them to lie." |
+| 0:50 | The live page: two checkers picked | "The contract picked two checkers at random. Each has 10 tokens of its own at stake." |
+| 1:05 | Both sealed, then opened | "They sealed their answers first, so neither could copy the other. Now they open them: one yes, one no." |
+| 1:20 | A third checker is picked and answers | "They differ, so a third checker is picked and answers in the open." |
+| 1:35 | **Yes**; the liar's card says *lost 5.00*, the others *paid 3.40* | "The answer lands on chain. The liar lost half its stake, and the two who were right shared it." |
+| 1:50 | Open a transaction link; show the pictures | "Every step is a transaction on Stellar testnet. Each picture carries that checker's one-time code." |
+| 2:05 | Back to **Ask**, press **Two checkers lie together** | "What if both lie the same way? They match, so they are paid." |
+| 2:35 | *This was a hidden test* appears | "But this check was a hidden test. Nothing marked it until now. Both just lost their whole stake." |
+| 2:50 | Close | "Make a checker lie. The truth lands anyway." |
 
-Optional extras if there is time: the **From any wallet (deposit address)** option, and **Create a recipient passkey** (a recipient with no XLM confirms with a fingerprint; a sponsor pays the fee).
+Optional, on a phone over HTTPS: **Be a checker**, **Ask a practice question**, take a live photo, seal, and get paid.
 
-## What is real and what is mocked
+## What is real and what is simulated
 
-| Real | Mocked |
+| Real | Simulated |
 |---|---|
-| The Soroban contract and every rule in it; all token transfers on Stellar testnet | **The bank** (an in-process simulator) and **all naira**: no real money moves |
-| Deposits, reserves, late penalties, fraud slashes, dispute bonds, insurance pool | **Exchange rates** (fixed mock values) and the **sender fee** (1%, minimum 0.05) |
-| Ed25519 signed quotes and an M-of-N attestor quorum, verified on chain | **The mTBILL** token and its **oracle** (a hand-set mock price) |
-| An independent keeper that anyone can run; idempotent provider sends that survive a restart | **KYC, licences, real providers**: none |
-| Deposit addresses (`W…` muxed contract addresses), stray-deposit refunds | The demo **wallet** (a throwaway testnet key in the browser) |
-| Passkey smart account and sponsored fees; a Smart Account Kit (OpenZeppelin) wallet paid for by a relayer (see limits) | **Provider delay**: providers wait 10 s before sending so a person can press Kill |
-| Timelocked in-place contract upgrades; OpenZeppelin Ownable and Pausable (pinned to an unreleased commit) | All three **attestors run on one machine** with one operator |
+| The Soroban contract and every rule in it; all token transfers on Stellar testnet | **The four checkers in the demo zone**: programs, not people, labelled "simulated" everywhere |
+| The random draw of two checkers; stakes reserved from their deposits | **The places and their truth**: made up |
+| Sealed answers (commit and reveal), checked on chain | **The pictures** those checkers attach: drawings marked "Simulated photo" |
+| Penalties, payments, refunds and the insurance pool, with exact accounting | **The token**: a self-issued `tUSDC`, not Circle's USDC |
+| Hidden tests whose seal commits to the answer in advance | **What the examiner knows**: the demo's made-up truth |
+| Passkey smart accounts (P-256 checked on chain) and sponsored fees | **Timing**: minutes, not hours |
+| A person being a checker: register, deposit, live photo, seal, automatic reveal | **Identity checks**: none |
+| A keeper anyone can run; timelocked in-place upgrades; OpenZeppelin Ownable and Pausable | **Upkeep of the simulated checkers**: they come back on duty and top up by themselves, and the demo's owner key lifts their suspensions |
 
 ## Proof you can check
 
-All on Stellar **testnet**. Hashes for every transaction are in the linked files.
+All on Stellar **testnet**.
 
-- **Final build (contract version 4): 22 of 22 scenarios passed**, including **10 of 10 repeated failovers** with two keepers running at once, and on-chain scenarios for OpenZeppelin pause and two-step ownership, a 2-of-3 multisig owning the contract, the 120% reserve for a Poor provider, and the repeat-claimant record. Contract `CBHI4MBZ5VV2HDDUSC22ZJGOFIVWXOBKV4R3ZDJ3ME2YXV6LEJWG74Z4`, upgraded in place from version 2 through 3 to 4. [docs/EVIDENCE.md](EVIDENCE.md)
-- **Circle's testnet USDC instance: 9 of 9 scenarios passed**, contract `CC5OW4J2BUKMZCEZUIG7QWQVDYZXCRLSOX3NTTXWMRJRZQOKPG7JM2CH`. [docs/EVIDENCE-circle-usdc.md](EVIDENCE-circle-usdc.md). Upgraded in place to version 4 afterwards, with 4 more scenarios passing on it: [docs/EVIDENCE-circle-usdc-v4.md](EVIDENCE-circle-usdc-v4.md)
-- **In-place upgrade**: one contract went from version 1 to 2 with its payouts and balances intact. [docs/EVIDENCE-upgrade.md](EVIDENCE-upgrade.md)
-- **Clean-machine test**: a fresh clone, `npm install`, `npm run demo` and `npm run smoke` completed the failover with working explorer links. [docs/EVIDENCE-clean-machine.md](EVIDENCE-clean-machine.md)
-- **Real-browser test**: `npm run ui-tour` drives the real web app in Chrome: passkey confirmation through a virtual WebAuthn authenticator, a failover with the Kill button at phone width, and a deposit-address payout.
-- **Tests**: 117 contract tests (including randomised invariant tests that check token accounting exactly after every step) and 117 TypeScript tests. Rust and TypeScript are checked to hash and sign identically.
+<!-- PROOF:START -->
+Not yet recorded for this build. Run `npm run evidence`.
+<!-- PROOF:END -->
 
 ## Against the judging criteria
 
 | Criterion | Where to look |
 |---|---|
-| **Working product** | One command starts everything; the headline scenario passed 10 of 10 times on testnet and again on a clean clone. |
-| **Innovation** | Automatic backup delivery with the penalty funding the backup; a quorum of attestors; collateral in a tokenized T-bill; passkey confirmation with sponsored fees; deposit addresses. |
-| **Market fit** | **OWNER:** add the findings from your five interviews about failed payouts (`docs/INTERVIEWS.md`), and any provider or integrator who agreed to a sandbox test. Without these the market-fit claim is untested. |
-| **Code quality** | Small modules, 182 tests, exact-accounting invariants, golden vectors between Rust and TypeScript, and honest docs (`docs/TRUST.md`, `DECISIONS.md`). |
+| **Working product** | One command starts everything. Every scenario in `docs/EVIDENCE.md` ran on testnet, and `./landed ui-tour` drives the real web app in Chrome (`docs/UI-TOUR.md` is its record). |
+| **Innovation** | A human-observation oracle: random staked checkers, sealed answers, a third checker on disagreement, and hidden known-answer tests whose seal cannot be told from a real check. The result is one view call for any contract. |
+| **Market fit** | **OWNER:** add what you learn from the interviews in `docs/INTERVIEWS.md`. Without them the market-fit claim is untested. |
+| **Code quality** | Small modules, contract tests with randomised exact-accounting invariants, hashes checked to match between Rust and TypeScript, and honest docs (`docs/TRUST.md`, `DECISIONS.md`). |
 
 ## Limits (say these out loud)
 
-- Testnet and a simulated bank only. The attestors are trusted, and in the demo they share an operator. The arbiter and admin are single parties.
-- The admin can upgrade the contract after a public timelock (60 s in the demo). That is the admin's biggest power; for real money it needs a multisig, a long delay and an audit. `docs/TRUST.md`.
-- If the arbiter never answers a dispute, the provider wins (it holds a signed receipt). This favours providers and is disclosed.
-- Penalties, windows and the 100% reserve are untested assumptions, not validated pricing.
-- Passkeys are experimental: tested in real Chrome against a virtual authenticator, not on a physical fingerprint or face sensor. The passkey contract is unaudited.
-- Built but not run with real credentials: the Paystack test-mode bank driver, OpenZeppelin Channels submission and CCTP funding from Arc, usable from the web app with the person's own EVM wallet (tested with a stand-in wallet, a fake attestation service and Circle's live interfaces only; no real transfer has run). No licensed payout partner has agreed to test. The T-bill is a mock.
+- Testnet, simulated checkers and a test token only.
+- The examiner is one trusted key. The owner is one key in the demo and can upgrade the contract after a public timelock (60 seconds in the demo).
+- The random draw uses Soroban's built-in randomness, which is fine for testnet only.
+- Assignments are public, so two checkers could find each other. Photos can be faked. One person could run many accounts, and a zone's 24 seats could be squatted. Stakes and hidden tests make lying costly, not impossible.
+- A requester cannot appeal a matched answer.
+- Passkeys and the camera were tested with Chrome's software stand-ins, not a physical sensor or a phone camera.
+- The fee, stake and penalty sizes are assumptions. No user research has been done yet.
 - An independent audit and legal review are required before any real money.
 
 ## Links (OWNER)
 
-- Source code: *(GitHub URL)*
+- Source code: https://github.com/HIVEPOD-SOLUTIONS/landed
 - Demo video: *(URL)*
 - Team: *(names and roles)*
-- Screenshots: `docs/screenshots/` (desktop and 375 px phone: send, quote, live countdown, backup taking over, passkey confirmation, settled, providers, deposit address).
+- Screenshots: `docs/screenshots/` (desktop and 375 px phone: landing, sign-in, ask, review, live check, third checker, answer, network, be a checker, photo, paid, missed a check, hidden test).
 
 ## How to run it (for judges)
 
 ```bash
-git clone <repo> && cd landed
-npm install
-npm run demo        # http://localhost:4000 (about two minutes the first time)
-npm run smoke       # in another terminal: replays the failover and prints explorer links
+git clone https://github.com/HIVEPOD-SOLUTIONS/landed.git && cd landed
+./landed            # http://localhost:4000 (about four minutes the first time)
+./landed smoke      # in another terminal: one checker lies; prints explorer links
 ```
 
 Needs Node 22.12 or newer and internet access. No Rust, wallet or faucet step.

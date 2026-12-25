@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type DemoInfo } from "./api";
-import { Payout } from "./Payout";
-import { Providers } from "./Providers";
-import { Send } from "./Send";
+import { api, type Info } from "./api";
+import { Ask } from "./Ask";
+import { Check } from "./Check";
+import { Checker } from "./Checker";
+import { Network } from "./Network";
 import { Notice } from "./ui";
 import { ExternalIcon, LandedMark, NavIcon } from "./icons";
 import { Auth } from "./Auth";
@@ -10,13 +11,14 @@ import { Landing } from "./Landing";
 import { signOut, useSession } from "./session";
 import "./landing.css";
 
-type Route = { name: "home" } | { name: "signin" } | { name: "send" } | { name: "providers" } | { name: "payout"; id: string };
+type Route = { name: "home" } | { name: "signin" } | { name: "ask" } | { name: "checker" } | { name: "network" } | { name: "check"; id: string };
 
 function parse(hash: string): Route {
-  const m = /^#\/payout\/([0-9a-f]{64})$/.exec(hash);
-  if (m) return { name: "payout", id: m[1]! };
-  if (hash === "#/providers") return { name: "providers" };
-  if (hash === "#/send") return { name: "send" };
+  const m = /^#\/check\/([0-9a-f]{64})$/.exec(hash);
+  if (m) return { name: "check", id: m[1]! };
+  if (hash === "#/network") return { name: "network" };
+  if (hash === "#/ask") return { name: "ask" };
+  if (hash === "#/checker") return { name: "checker" };
   if (hash === "#/signin") return { name: "signin" };
   return { name: "home" };
 }
@@ -26,11 +28,11 @@ const RAIL_KEY = "landed.sidebar.collapsed";
 /** App frame from the Glassbox design system: sidebar (rail on desktop, drawer on phones), top bar, rounded content frame. */
 export function App() {
   const [route, setRoute] = useState<Route>(() => parse(location.hash));
-  const [info, setInfo] = useState<DemoInfo | null>(null);
+  const [info, setInfo] = useState<Info | null>(null);
   const [infoError, setInfoError] = useState(false);
-  const [lastPayout, setLastPayout] = useState<string | null>(() => {
+  const [lastCheck, setLastCheck] = useState<string | null>(() => {
     try {
-      return localStorage.getItem("landed.lastPayout");
+      return localStorage.getItem("landed.lastCheck");
     } catch {
       return null;
     }
@@ -73,18 +75,18 @@ export function App() {
     }
   }
 
-  const sent = (id: string) => {
+  const asked = (id: string) => {
     try {
-      localStorage.setItem("landed.lastPayout", id);
+      localStorage.setItem("landed.lastCheck", id);
     } catch {
       /* storage unavailable: fine */
     }
-    setLastPayout(id);
-    location.hash = `#/payout/${id}`;
+    setLastCheck(id);
+    location.hash = `#/check/${id}`;
   };
 
-  // A direct link to a payout should show its entry even in a fresh browser.
-  const livePayout = route.name === "payout" ? route.id : lastPayout;
+  // A direct link to a check should show its entry even in a fresh browser.
+  const liveCheck = route.name === "check" ? route.id : lastCheck;
   const link = (name: Route["name"], label: string, hash: string, icon: () => ReactNode) => (
     <a href={hash} className="side-link" aria-current={route.name === name ? "page" : undefined} title={label}>
       <span className="side-icon">{icon()}</span>
@@ -102,20 +104,27 @@ export function App() {
 
   if (route.name === "home") return <Landing info={info} signedIn={session !== null} />;
 
-  const wide = route.name === "providers" || route.name === "signin" || (route.name === "send" && !session);
+  const needsAccount = route.name === "ask" || route.name === "checker";
+  const wide = route.name === "network" || route.name === "signin" || (needsAccount && !session);
   const page = (
-    <main className={wide ? "col-wide" : "col"} key={route.name === "payout" ? route.id : route.name}>
+    <main className={wide ? "col-wide" : "col"} key={route.name === "check" ? route.id : route.name}>
       <div className="stack-24">
-        {route.name === "send" && session && (
+        {route.name === "ask" && session && (
           <header className="stack-8">
-            <h1 className="page-heading">Send money to a bank account</h1>
-            <p className="support">The provider failed. The payment didn't. A backup provider takes over automatically if the first one misses its deadline.</p>
+            <h1 className="page-heading">Ask about a place</h1>
+            <p className="support">Two independent checkers with money at stake go and look. The answer is saved on Stellar.</p>
           </header>
         )}
-        {(route.name === "signin" || (route.name === "send" && !session)) && (
+        {route.name === "checker" && session && (
+          <header className="stack-8">
+            <h1 className="page-heading">Be a checker</h1>
+            <p className="support">Go to a place, take a live photo, answer one yes/no question, get paid.</p>
+          </header>
+        )}
+        {(route.name === "signin" || (needsAccount && !session)) && (
           <header className="stack-8">
             <h1 className="page-heading">Sign in to Landed</h1>
-            <p className="support">{route.name === "send" ? "Sign in with a passkey to send a payout." : "Landed uses passkeys instead of passwords."}</p>
+            <p className="support">{route.name === "ask" ? "Sign in with a passkey to ask a question." : route.name === "checker" ? "Sign in with a passkey to be a checker." : "Landed uses passkeys instead of passwords."}</p>
           </header>
         )}
         {infoError && (
@@ -123,13 +132,14 @@ export function App() {
             The Landed API is not reachable right now. Start it with <code>./landed start</code>.
           </Notice>
         )}
-        {route.name === "signin" && (session ? <Notice kind="ok">You are signed in. <a href="#/send">Send a payout</a>.</Notice> : <Auth onDone={() => (location.hash = "#/send")} />)}
-        {route.name === "send" && (session ? <Send info={info} session={session} onSent={sent} /> : <Auth />)}
-        {route.name === "providers" && <Providers info={info} />}
-        {route.name === "payout" && <Payout id={route.id} info={info} />}
+        {route.name === "signin" && (session ? <Notice kind="ok">You are signed in. <a href="#/ask">Ask a question</a> or <a href="#/checker">be a checker</a>.</Notice> : <Auth onDone={() => (location.hash = "#/ask")} />)}
+        {route.name === "ask" && (session ? <Ask info={info} session={session} onAsked={asked} /> : <Auth />)}
+        {route.name === "checker" && (session ? <Checker info={info} session={session} /> : <Auth />)}
+        {route.name === "network" && <Network info={info} />}
+        {route.name === "check" && <Check id={route.id} info={info} />}
 
         <footer className="footer caption">
-          Landed is a hackathon demo on Stellar testnet. The bank and exchange rate are simulated, and the attestor and arbiter are trusted in this version.
+          Landed is a hackathon demo on Stellar testnet. The checkers in the demo zone are simulated, the token is a test token, and the examiner is trusted in this version.
           {info && (
             <>
               {" "}
@@ -146,7 +156,7 @@ export function App() {
 
   // Signed out: no app sidebar. The same top bar as the landing page, and the page underneath.
   if (!session) {
-    const onAuth = route.name === "signin" || route.name === "send";
+    const onAuth = route.name === "signin" || needsAccount;
     return (
       <div className="lp public">
         <header className="lp-nav scrolled">
@@ -154,11 +164,11 @@ export function App() {
             {brand}
             <nav aria-label="Main" className="lp-nav-links">
               <a href="#/">Home</a>
-              <a href="#/providers" aria-current={route.name === "providers" ? "page" : undefined}>Providers</a>
+              <a href="#/network" aria-current={route.name === "network" ? "page" : undefined}>Network</a>
             </nav>
             <div className="lp-nav-cta">
-              <span className="env-pill banner public-pill" role="note" title="Stellar testnet. The bank and the exchange rate are simulated. No real money.">
-                Testnet · simulated bank
+              <span className="env-pill banner public-pill" role="note" title="Stellar testnet. The checkers in the demo zone are simulated. No real money.">
+                Testnet · simulated checkers
               </span>
               {!onAuth && <a href="#/signin" className="btn btn-primary btn-compact">Sign in</a>}
             </div>
@@ -185,14 +195,15 @@ export function App() {
             </span>
             <span className="side-text org-text">
               <span className="org-name">Landed</span>
-              <span className="org-id">{info?.network ?? "Payout network"}</span>
+              <span className="org-id">{info?.network ?? "Check network"}</span>
             </span>
           </a>
           <nav className="side-nav" aria-label="Main">
             {link("home", "Home", "#/", NavIcon.home)}
-            {link("send", "Send", "#/send", NavIcon.send)}
-            {livePayout ? link("payout", "Live payout", `#/payout/${livePayout}`, NavIcon.live) : null}
-            {link("providers", "Providers", "#/providers", NavIcon.providers)}
+            {link("ask", "Ask", "#/ask", NavIcon.ask)}
+            {liveCheck ? link("check", "Live check", `#/check/${liveCheck}`, NavIcon.live) : null}
+            {link("checker", "Be a checker", "#/checker", NavIcon.checker)}
+            {link("network", "Network", "#/network", NavIcon.network)}
           </nav>
           <div className="side-foot">
             {info && (
@@ -228,8 +239,8 @@ export function App() {
           </button>
           <span className="topbar-brand">{brand}</span>
           <div className="topbar-right">
-            <span className="env-pill banner" role="note" title="Stellar testnet. The bank and the exchange rate are simulated. No real money.">
-              Testnet · simulated bank
+            <span className="env-pill banner" role="note" title="Stellar testnet. The checkers in the demo zone are simulated. No real money.">
+              Testnet · simulated checkers
             </span>
           </div>
         </header>

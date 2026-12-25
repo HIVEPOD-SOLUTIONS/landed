@@ -2,6 +2,7 @@
 // Everything here is testnet only. A secret key lives only in .landed-checks/state.json
 // (gitignored), and only throwaway testnet keys are ever put there.
 
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +14,7 @@ import {
   Operation,
   StrKey,
   TransactionBuilder,
+  contract,
   hash,
   rpc,
   xdr,
@@ -61,6 +63,8 @@ export interface LandedState {
   tokenIssuer: string;
   tokenMode: "self-issued";
   wasmHash: string;
+  /** `dataLayout` of the deployed code. New code with another layout cannot read this contract's records. */
+  layout?: string;
   upgradeable: true;
   upgradeDelaySeconds: number;
   deployedLedger: number;
@@ -119,6 +123,22 @@ export function setAsidePayoutState(log: (m: string) => void = () => undefined):
   }
   log(`found the payout product's state here; moved it to ${aside}`);
   return true;
+}
+
+/**
+ * A contract was replaced by a new one (its code changed in a way an in-place upgrade cannot
+ * carry). The services' databases describe the old contract's checks, so move them into a
+ * subfolder: nothing is deleted, and nothing old is mistaken for the new contract's.
+ */
+export function setAsideContractFiles(oldContractId: string, log: (m: string) => void = () => undefined): string | null {
+  if (!existsSync(STATE_DIR)) return null;
+  const names = readdirSync(STATE_DIR).filter((n) => /\.sqlite(-wal|-shm|-journal)?$/.test(n) || n === "multisig.json");
+  if (names.length === 0) return null;
+  const aside = join(STATE_DIR, `retired-${oldContractId.slice(0, 8)}-${Date.now()}`);
+  mkdirSync(aside, { recursive: true });
+  for (const n of names) renameSync(join(STATE_DIR, n), join(aside, n));
+  log(`moved the old contract's databases to ${aside}`);
+  return aside;
 }
 
 export function tryLoadState(): LandedState | null {
@@ -235,6 +255,50 @@ export function readWasm(name = "landed"): Buffer {
   return readFileSync(p);
 }
 
+/**
+ * A fingerprint of the data types the contract declares: every struct and union, with its
+ * fields and their types (doc comments left out). Two builds with the same fingerprint store
+ * their records the same way, so one can replace the other in place. If it differs, the new
+ * code cannot read what the old code stored (for example after a field was added to `Checker`),
+ * and an in-place upgrade would break every existing record.
+ *
+ * It sees only the types named in the contract's interface. Storage keys are not among them,
+ * so a change to `DataKey` is not detected here (docs/UPGRADING.md).
+ */
+export function dataLayout(wasm: Buffer): string {
+  return layoutOfSpec(contract.Spec.fromWasm(wasm).entries);
+}
+
+/** `dataLayout` for a contract interface that is already parsed. */
+export function layoutOfSpec(entries: xdr.ScSpecEntry[]): string {
+  const strip = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(strip);
+    if (v && typeof v === "object") {
+      return Object.fromEntries(
+        Object.entries(v as Record<string, unknown>)
+          .filter(([k]) => k !== "doc")
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([k, x]) => [k, strip(x)]),
+      );
+    }
+    return typeof v === "bigint" ? v.toString() : v;
+  };
+  const shapes: string[] = [];
+  for (const entry of entries) {
+    const json = JSON.parse(JSON.stringify(entry, (_k, x) => (typeof x === "bigint" ? x.toString() : x))) as Record<string, unknown>;
+    const kind = Object.keys(json)[0] ?? "";
+    if (!/^udt_(struct|union|enum)_v0$/.test(kind)) continue;
+    shapes.push(JSON.stringify(strip(json)));
+  }
+  if (shapes.length === 0) throw new Error("this WASM declares no data types: is it a Landed contract?");
+  return createHash("sha256").update(shapes.sort().join("\n")).digest("hex");
+}
+
+/** `dataLayout` of the code a deployed contract is running right now, read from the network. */
+export async function deployedDataLayout(server: rpc.Server, contractId: string): Promise<string> {
+  return dataLayout(Buffer.from(await server.getContractWasmByContractId(contractId)));
+}
+
 export interface DeployArgs {
   admin: KeyPair;
   examiner: string;
@@ -243,7 +307,7 @@ export interface DeployArgs {
   upgradeDelaySeconds: number;
 }
 
-export async function deployContract(server: rpc.Server, a: DeployArgs): Promise<{ contractId: string; wasmHash: string; tx: string; ledger: number }> {
+export async function deployContract(server: rpc.Server, a: DeployArgs): Promise<{ contractId: string; wasmHash: string; layout: string; tx: string; ledger: number }> {
   const wasm = readWasm();
   const wasmHash = Buffer.from(hash(wasm)).toString("hex");
   await submitSoroban(server, a.admin.secret, Operation.uploadContractWasm({ wasm }), "upload wasm");
@@ -255,7 +319,7 @@ export async function deployContract(server: rpc.Server, a: DeployArgs): Promise
   });
   const res = await submitSoroban(server, a.admin.secret, create, "create contract");
   const contractId = Address.fromScVal(res.returnValue!).toString();
-  return { contractId, wasmHash, tx: res.hash, ledger: res.ledger };
+  return { contractId, wasmHash, layout: dataLayout(wasm), tx: res.hash, ledger: res.ledger };
 }
 
 /** Asset helper for the self-issued demo token. */
@@ -297,6 +361,7 @@ export async function deployWasm(server: rpc.Server, signer: KeyPair, name: stri
 
 export interface UpgradeResult {
   wasmHash: string;
+  layout: string;
   proposeTx: string | null;
   executeTx: string;
   version: number;
@@ -319,6 +384,14 @@ export async function upgradeContract(
   const wasmHash = Buffer.from(hash(wasm)).toString("hex");
   const chain = new LandedChain(TESTNET_RPC, NETWORK_PASSPHRASE, contractId);
   chain.setViewSource(admin.public);
+
+  // Refuse before anything is announced: code that stores its records differently would leave
+  // every existing check and checker unreadable.
+  if (dataLayout(wasm) !== (await deployedDataLayout(server, contractId))) {
+    throw new Error(
+      "The new code stores its records differently from the deployed contract, so an in-place upgrade would break reading every existing check and checker. Write a migration, or deploy a new contract (npm run setup does that by itself). See docs/UPGRADING.md.",
+    );
+  }
 
   const before = await chain.view<number>("version").catch(() => null);
   await chain.view<bigint>("get_upgrade_delay").catch(() => {
@@ -351,5 +424,5 @@ export async function upgradeContract(
   await chain.getRules();
   await chain.getTotals();
   log(`upgraded: version ${before ?? "?"} -> ${version}; stored data is readable`);
-  return { wasmHash, proposeTx, executeTx, version };
+  return { wasmHash, layout: dataLayout(wasm), proposeTx, executeTx, version };
 }

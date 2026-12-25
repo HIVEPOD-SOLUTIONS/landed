@@ -57,6 +57,8 @@ pub struct NoShow {
     pub checker: Address,
     pub penalty: i128,
     pub hid_answer: bool,
+    /// The contract also took this checker off duty (it was on duty until now).
+    pub off_duty: bool,
 }
 
 /// `reason`: 0 = its answer lost, 1 = a hidden test proved it wrong.

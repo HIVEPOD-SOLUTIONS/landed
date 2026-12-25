@@ -9,10 +9,10 @@
 // It uploads the new WASM, announces it on chain, waits out the delay, executes
 // the upgrade and checks that the new code can read the stored data.
 //
-// WARNING: new code must keep the stored data layout. Adding a function is safe;
-// changing a stored struct (the Check, Checker, Rules, Totals fields) is not,
-// and the check at the end will fail. Keep the old WASM hash from the output so
-// you can announce it again if you need to go back.
+// New code must keep the stored data layout. Adding a function is safe; changing a
+// stored struct (the Check, Checker, Rules, Totals fields) is not, and this script
+// refuses such a build before it announces anything. Keep the old WASM hash from
+// the output so you can announce it again if you need to go back.
 
 import { readFileSync } from "node:fs";
 import { LandedChain, loadState, rpcServer, saveState, upgradeContract } from "@landed/shared";
@@ -33,7 +33,7 @@ async function main() {
   const wasmPath = flag("wasm");
   const previous = s.wasmHash;
   const up = await upgradeContract(rpcServer(), s.admin, s.contractId, { wasm: wasmPath ? readFileSync(wasmPath) : undefined, log });
-  saveState({ ...s, wasmHash: up.wasmHash });
+  saveState({ ...s, wasmHash: up.wasmHash, layout: up.layout });
   console.log(`
 Upgraded ${s.contractId}
   now running code ${up.wasmHash} (version ${up.version})

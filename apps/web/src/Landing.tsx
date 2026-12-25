@@ -1,40 +1,40 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { api, type DemoInfo } from "./api";
-import { usd } from "./ui";
-import { ArrowRightIcon, CheckIcon, ClockIcon, ExternalIcon, KeyIcon, LandedMark, UndoIcon } from "./icons";
+import { api, type Info } from "./api";
+import { tok } from "./ui";
+import { ArrowRightIcon, BlockIcon, CheckIcon, ClockIcon, ExternalIcon, EyeIcon, KeyIcon, LandedMark, LockIcon } from "./icons";
 import "./landing.css";
 
 const REPO = "https://github.com/HIVEPOD-SOLUTIONS/landed";
 
 const STEPS = [
-  { tag: "create_payout", who: "your passkey", title: "You lock the payout", text: "Your passkey signs. The money waits in the contract, not with a provider.", state: "done" },
-  { tag: "provider A · 0:45", who: "the deadline", title: "Provider A has 45 seconds", text: "The best quote pays first. Its deposit is reserved while it works.", state: "run" },
-  { tag: "fail_over", who: "anyone, after the deadline", title: "A misses it and pays a penalty", text: "Anyone can trigger the handover once the deadline passes. A's penalty is held for B.", state: "warn" },
-  { tag: "submit_proof", who: "2 of 3 attestors", title: "Provider B delivers", text: "Independent attestors check the bank and sign the proof of delivery.", state: "done" },
-  { tag: "confirm_received", who: "your passkey", title: "You confirm. It settles.", text: "B is paid, including A's penalty. If both had failed, you would get everything back plus both penalties.", state: "done" },
+  { tag: "create_check", who: "your passkey", title: "You ask and lock a 2.00 fee", text: "The contract picks two checkers in the zone at random. Each has 10.00 of its own money at stake.", state: "done" },
+  { tag: "seal_answer x 2", who: "each checker", title: "Two sealed answers", text: "Each checker goes, takes a live photo with a one-time code, and sends only a hash. Neither can see or copy the other.", state: "lock" },
+  { tag: "reveal_answer", who: "the salt each one kept", title: "One says yes. One says no.", text: "Both open their answers. They differ, so the contract picks a third checker.", state: "warn" },
+  { tag: "decide", who: "the third checker", title: "A third checker goes and looks", text: "It answers in the open. Two matching answers settle it.", state: "run" },
+  { tag: "final", who: "the contract", title: "The answer lands. The liar pays.", text: "The answer is saved on Stellar. The checker who was wrong loses 5.00, shared by the two who were right.", state: "done" },
 ] as const;
 
 const HOW = [
-  { n: "01", title: "Sign in with a passkey", text: "No password and no seed phrase. Your passkey controls a smart account on Stellar, and a sponsor pays the network fees." },
-  { n: "02", title: "Two providers, one deadline each", text: "The best quote pays first and the next best stands by. Both have money at stake in the contract." },
-  { n: "03", title: "The money still lands", text: "If the first provider misses its deadline, the backup takes over automatically and the late one pays for it." },
+  { n: "01", title: "Ask a yes/no question", text: "Name a place and ask one thing: is the roof on, did the delivery arrive, is the borehole working. Lock a small fee." },
+  { n: "02", title: "Two strangers go and look", text: "The contract picks two checkers at random. Each takes a live photo showing a one-time code and sends a sealed answer." },
+  { n: "03", title: "The answer lands on chain", text: "If they match, that is the answer and both are paid at once. If they differ, a third checker decides and the wrong one pays." },
 ] as const;
 
 const PROMISES = [
-  { title: "Only your passkey moves your money", text: "Locking, confirming and disputing are signed by your passkey and checked on chain. The Landed server builds transactions but cannot sign them for you." },
-  { title: "A late provider pays the one that finishes", text: "Missing the deadline costs a penalty from the provider's own deposit, paid to the backup that completes the payout." },
-  { title: "If both fail, you are made whole", text: "You get your money and fee back, plus both penalties. No one has to approve the refund: it is a time-based call anyone can make." },
-  { title: "Disputes have a cost", text: "Disputing needs a bond that comes back if you are right. Repeat claimants are flagged on chain." },
+  { title: "A checker cannot copy the other", text: "Answers are sealed first: only a hash goes on chain, bound to the checker and its photo. They are opened once both are in." },
+  { title: "Lying costs more than it pays", text: "A checker stakes five times the fee. A wrong answer loses half of that, paid to the two checkers who were right." },
+  { title: "Agreeing on a lie is not safe either", text: "Some checks are hidden tests with a known answer, and look like any other. Two checkers who match on a wrong answer lose their whole stake." },
+  { title: "If nobody answers, you are made whole", text: "You get the fee back plus every penalty. No one has to approve it: it is a time-based call anyone can make." },
 ] as const;
 
 const STACK = [
   "Soroban smart contract",
+  "Random draw on chain",
+  "Sealed answers (commit and reveal)",
   "Passkey smart accounts (secp256r1)",
   "Sponsored fees",
-  "Contract deposit addresses (W…)",
-  "Circle CCTP from Arc",
-  "Smart Account Kit",
   "OpenZeppelin Stellar Contracts",
+  "Timelocked upgrade",
 ] as const;
 
 function usePrefersReducedMotion(): boolean {
@@ -78,25 +78,25 @@ function Reveal({ children, delay = 0, className = "" }: { children: ReactNode; 
   );
 }
 
-/** The hero picture: one example payout where the first provider fails. Cycles until touched; click a step to read it. */
-function FailoverStage() {
+/** The hero picture: one example check where a checker lies. Cycles until touched; click a step to read it. */
+function CheckStage() {
   const reduced = usePrefersReducedMotion();
   const [sel, setSel] = useState(0);
   const [touched, setTouched] = useState(false);
   useEffect(() => {
     if (touched || reduced) return;
-    const t = setInterval(() => !document.hidden && setSel((s) => (s + 1) % STEPS.length), 3200);
+    const t = setInterval(() => !document.hidden && setSel((x) => (x + 1) % STEPS.length), 3400);
     return () => clearInterval(t);
   }, [touched, reduced]);
   const step = STEPS[sel]!;
-  const icon = (st: string) => (st === "warn" ? <UndoIcon size={14} /> : st === "run" ? <ClockIcon size={14} /> : <CheckIcon size={14} />);
+  const icon = (st: string) => (st === "warn" ? <BlockIcon size={14} /> : st === "run" ? <ClockIcon size={14} /> : st === "lock" ? <LockIcon size={14} /> : <CheckIcon size={14} />);
   return (
     <div className="lp-stage" onPointerDown={() => setTouched(true)} onFocusCapture={() => setTouched(true)}>
       <div className="lp-stage-bar">
         <span className="lp-dot" aria-hidden="true" />
-        <span className="lp-tag">Example payout · ₦159,000.00</span>
+        <span className="lp-tag">Example check · "Is the roof on at plot 14?"</span>
       </div>
-      <ol className="lp-chain" aria-label="One payout where the first provider fails">
+      <ol className="lp-chain" aria-label="One check where a checker lies">
         {STEPS.map((s, i) => (
           <li key={s.tag} className="lp-chain-item lp-rise" style={{ "--d": 420 + i * 150 } as CSSProperties}>
             <button type="button" className={`lp-block lp-${s.state}${sel === i ? " on" : ""}`} aria-pressed={sel === i} onClick={() => { setTouched(true); setSel(i); }}>
@@ -120,10 +120,11 @@ function FailoverStage() {
   );
 }
 
-export function Landing({ info, signedIn }: { info: DemoInfo | null; signedIn: boolean }) {
+export function Landing({ info, signedIn }: { info: Info | null; signedIn: boolean }) {
   const [scrolled, setScrolled] = useState(false);
-  const [totals, setTotals] = useState<{ deposits: string; providers: number; running: number } | null | "down">(null);
+  const [net, setNet] = useState<{ deposits: string; checkers: number; onDuty: number } | null | "down">(null);
   const code = info?.token.code ?? "tUSDC";
+  const origin = typeof location === "undefined" ? "" : location.origin;
 
   useEffect(() => {
     const on = () => setScrolled(scrollY > 8);
@@ -132,16 +133,20 @@ export function Landing({ info, signedIn }: { info: DemoInfo | null; signedIn: b
     return () => removeEventListener("scroll", on);
   }, []);
   useEffect(() => {
-    api.providers().then(
-      (r) => setTotals({ deposits: r.totals?.deposits ?? "0", providers: r.providers.length, running: r.providers.filter((p) => p.online).length }),
-      () => setTotals("down"),
+    api.checkers().then(
+      (r) => setNet({ deposits: r.totals?.deposits ?? "0", checkers: r.checkers.length, onDuty: r.checkers.filter((c) => c.available && !c.suspended).length }),
+      () => setNet("down"),
     );
   }, []);
 
-  const primaryCta = signedIn ? (
-    <a href="#/send" className="btn btn-primary">Send a payout <ArrowRightIcon size={16} /></a>
-  ) : (
-    <a href="#/signin" className="btn btn-primary"><KeyIcon size={16} /> Get started with a passkey</a>
+  const go = (id: string) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    document.getElementById(id)?.scrollIntoView();
+  };
+  const primaryCta = (
+    <a href="#/ask" className="btn btn-primary">
+      {signedIn ? <ArrowRightIcon size={16} /> : <KeyIcon size={16} />} Ask a question
+    </a>
   );
 
   return (
@@ -153,13 +158,14 @@ export function Landing({ info, signedIn }: { info: DemoInfo | null; signedIn: b
             Landed
           </a>
           <nav aria-label="Sections" className="lp-nav-links">
-            <a href="#how" onClick={(e) => { e.preventDefault(); document.getElementById("how")?.scrollIntoView(); }}>How it works</a>
-            <a href="#promises" onClick={(e) => { e.preventDefault(); document.getElementById("promises")?.scrollIntoView(); }}>Why it holds</a>
-            <a href="#stack" onClick={(e) => { e.preventDefault(); document.getElementById("stack")?.scrollIntoView(); }}>Built on Stellar</a>
+            <a href="#how" onClick={go("how")}>How it works</a>
+            <a href="#promises" onClick={go("promises")}>Why it holds</a>
+            <a href="#apps" onClick={go("apps")}>For apps</a>
+            <a href="#/network">Network</a>
           </nav>
           <div className="lp-nav-cta">
             {signedIn ? (
-              <a href="#/send" className="btn btn-primary btn-compact">Open the app</a>
+              <a href="#/ask" className="btn btn-primary btn-compact">Open the app</a>
             ) : (
               <>
                 <a href="#/signin" className="lp-nav-signin">Sign in</a>
@@ -173,31 +179,31 @@ export function Landing({ info, signedIn }: { info: DemoInfo | null; signedIn: b
       <main className="lp-main">
         <section className="lp-hero lp-wrap" aria-labelledby="hero-title">
           <div className="lp-hero-copy">
-            <p className="lp-eyebrow lp-rise" style={{ "--d": 0 } as CSSProperties}>Payouts with a backup, on Stellar</p>
+            <p className="lp-eyebrow lp-rise" style={{ "--d": 0 } as CSSProperties}>A network of people who go and look</p>
             <h1 id="hero-title" className="lp-h1 lp-rise" style={{ "--d": 80 } as CSSProperties}>
-              The provider failed. The payment <span className="lp-mark">didn't.</span>
+              Did the cement <span className="lp-mark">land?</span>
             </h1>
             <p className="lp-lead lp-rise" style={{ "--d": 180 } as CSSProperties}>
-              Landed sends money to a bank account through two payout providers. If the first misses its deadline, the backup takes over automatically and the late one pays a penalty. You sign in and sign every payout with a passkey.
+              Ask a yes/no question about a place. Two independent checkers, each with money at stake, go and look. Their answer is saved on Stellar, where any app or contract can read it.
             </p>
             <div className="lp-cta lp-rise" style={{ "--d": 280 } as CSSProperties}>
               {primaryCta}
-              <a href="#/providers" className="btn btn-secondary">See the providers</a>
+              <a href="#/checker" className="btn btn-secondary"><EyeIcon size={16} /> Be a checker</a>
               <a href={REPO} target="_blank" rel="noreferrer" className="text-action">Read the code <ExternalIcon size={14} /></a>
             </div>
             <p className="caption lp-rise lp-honest" style={{ "--d": 360 } as CSSProperties}>
-              Testnet demo. The bank and the exchange rate are simulated. No real money moves.
+              Testnet demo. The checkers in the demo zone are simulated and the token is a test token. No real money moves.
             </p>
           </div>
           <div className="lp-hero-art lp-rise" style={{ "--d": 200 } as CSSProperties}>
-            <FailoverStage />
+            <CheckStage />
           </div>
         </section>
 
         <section id="how" className="lp-sec lp-wrap" aria-labelledby="how-title">
           <Reveal>
             <p className="lp-eyebrow">How it works</p>
-            <h2 id="how-title" className="lp-h2">Two providers, so one failure is not your problem</h2>
+            <h2 id="how-title" className="lp-h2">A price feed says what gold costs. This says whether the roof is on.</h2>
           </Reveal>
           <ul className="lp-cards">
             {HOW.map((h, i) => (
@@ -217,7 +223,7 @@ export function Landing({ info, signedIn }: { info: DemoInfo | null; signedIn: b
         <section id="promises" className="lp-sec lp-wrap" aria-labelledby="promises-title">
           <Reveal>
             <p className="lp-eyebrow">Why it holds</p>
-            <h2 id="promises-title" className="lp-h2">The rules are in the contract, not in a support ticket</h2>
+            <h2 id="promises-title" className="lp-h2">One photo proves little. Two strangers with money at risk prove more.</h2>
           </Reveal>
           <Reveal delay={60}>
             <ul className="lp-promises">
@@ -231,6 +237,44 @@ export function Landing({ info, signedIn }: { info: DemoInfo | null; signedIn: b
                 </li>
               ))}
             </ul>
+            <p className="caption lp-note">
+              These make lying costly, not impossible. Photos can be faked, two checkers can find each other, and one person could run many accounts. The limits are written down in the repository's TRUST file.
+            </p>
+          </Reveal>
+        </section>
+
+        <section id="apps" className="lp-sec lp-wrap" aria-labelledby="apps-title">
+          <Reveal>
+            <p className="lp-eyebrow">For apps and contracts</p>
+            <h2 id="apps-title" className="lp-h2">One answer, readable by anything</h2>
+            <p className="lp-sub">An escrow can release a payment when the roof is on. A lender can check the shop exists. An aid group can confirm the borehole works. An AI agent can find out what it cannot see.</p>
+          </Reveal>
+          <Reveal delay={60}>
+            <div className="lp-two">
+              <div className="lp-code-card">
+                <span className="lp-tag">An app asks over HTTP</span>
+                <pre className="code">{`POST ${origin}/v1/checks
+{ "requester": "G… or C…", "zone": 1,
+  "place": "Plot 14, Admiralty Way",
+  "question": "Is the roof on the building?",
+  "fee": "20000000", "consent": true }
+
+GET ${origin}/v1/results/<check_id>
+{ "status": "final", "answer": "yes",
+  "proof": { "tx": "…" } }`}</pre>
+              </div>
+              <div className="lp-code-card">
+                <span className="lp-tag">A contract reads it on chain</span>
+                <pre className="code">{`// Soroban, in your own contract
+let landed = LandedClient::new(&env, &landed_id);
+
+match landed.is_yes(&check_id) {
+    Some(true)  => release_payment(&env),
+    Some(false) => refund_buyer(&env),
+    None        => {} // no answer yet
+}`}</pre>
+              </div>
+            </div>
           </Reveal>
         </section>
 
@@ -242,15 +286,15 @@ export function Landing({ info, signedIn }: { info: DemoInfo | null; signedIn: b
           <Reveal delay={60}>
             <div className="lp-stats">
               <div className="lp-stat">
-                <span className="lp-stat-k">Provider deposits at stake</span>
-                <span className="lp-stat-v num">{totals && totals !== "down" ? usd(totals.deposits, code) : "—"}</span>
+                <span className="lp-stat-k">Checkers' deposits at stake</span>
+                <span className="lp-stat-v num">{net && net !== "down" ? tok(net.deposits, code) : "—"}</span>
               </div>
               <div className="lp-stat">
-                <span className="lp-stat-k">Providers running</span>
-                <span className="lp-stat-v num">{totals && totals !== "down" ? `${totals.running} of ${totals.providers}` : "—"}</span>
+                <span className="lp-stat-k">Checkers on duty</span>
+                <span className="lp-stat-v num">{net && net !== "down" ? `${net.onDuty} of ${net.checkers}` : "—"}</span>
               </div>
             </div>
-            {totals === "down" && <p className="small lp-note">The Landed API is not reachable right now.</p>}
+            {net === "down" && <p className="small lp-note">The Landed API is not reachable right now.</p>}
             {info && (
               <p className="lp-note">
                 <a className="text-action" href={info.contract_url} target="_blank" rel="noreferrer">The contract on Stellar Expert <ExternalIcon size={14} /></a>
@@ -262,8 +306,8 @@ export function Landing({ info, signedIn }: { info: DemoInfo | null; signedIn: b
         <section id="stack" className="lp-sec lp-wrap" aria-labelledby="stack-title">
           <Reveal>
             <p className="lp-eyebrow">Built on Stellar</p>
-            <h2 id="stack-title" className="lp-h2">What 2026 shipped, doing real work</h2>
-            <p className="lp-sub">Every piece below runs in this demo. What is mocked is said plainly: the bank, the exchange rate and the T-bill price feed.</p>
+            <h2 id="stack-title" className="lp-h2">What runs in this demo</h2>
+            <p className="lp-sub">The contract, every transaction and every balance are real, on testnet. What is simulated is said plainly: the four checkers in the demo zone and the places they "visit". A real person can be a checker from a phone.</p>
           </Reveal>
           <Reveal delay={60}>
             <ul className="lp-chips">
@@ -276,10 +320,10 @@ export function Landing({ info, signedIn }: { info: DemoInfo | null; signedIn: b
 
         <section className="lp-final lp-wrap" aria-labelledby="final-title">
           <Reveal>
-            <h2 id="final-title" className="lp-h2">Kill a provider. Watch the money land anyway.</h2>
+            <h2 id="final-title" className="lp-h2">Make a checker lie. Watch the truth land anyway.</h2>
             <div className="lp-cta lp-cta-center">
               {primaryCta}
-              <a href="#/providers" className="btn btn-secondary">See the providers</a>
+              <a href="#/network" className="btn btn-secondary">See the network</a>
             </div>
           </Reveal>
         </section>
@@ -288,8 +332,9 @@ export function Landing({ info, signedIn }: { info: DemoInfo | null; signedIn: b
       <footer className="lp-foot lp-wrap">
         <p className="caption">Landed is open source under Apache-2.0. A hackathon project on Stellar testnet; not audited.</p>
         <nav aria-label="Footer" className="lp-foot-links">
-          <a href="#/send">Send</a>
-          <a href="#/providers">Providers</a>
+          <a href="#/ask">Ask</a>
+          <a href="#/checker">Be a checker</a>
+          <a href="#/network">Network</a>
           {info && <a href={info.contract_url} target="_blank" rel="noreferrer">Contract</a>}
           <a href={REPO} target="_blank" rel="noreferrer">GitHub</a>
         </nav>

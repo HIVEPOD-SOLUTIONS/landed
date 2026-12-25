@@ -4,8 +4,9 @@
 //   1. checks prerequisites (Node 22.12+, the contract WASM, testnet reachable)
 //   2. creates throwaway testnet accounts and funds them with test XLM (friendbot)
 //   3. creates the self-issued demo token tUSDC
-//   4. deploys the Landed check contract, or reuses the one in the state folder
-//      (and upgrades it in place, through its timelock, if the contract code changed)
+//   4. deploys the Landed check contract, or reuses the one in the state folder. If the contract
+//      code changed, it is upgraded in place through its timelock, unless the new code stores its
+//      records differently: then a NEW contract is deployed with the same accounts and token
 //   5. registers four SIMULATED checkers in the demo zone and funds their deposits
 // Keys are throwaway testnet keys written to .landed-checks/state.json (gitignored).
 
@@ -23,13 +24,16 @@ import {
   STATE_FILE,
   TESTNET_RPC,
   addr,
+  dataLayout,
   deployContract,
+  deployedDataLayout,
   ensureAssetContract,
   friendbot,
   newKeyPair,
   readWasm,
   rpcServer,
   saveState,
+  setAsideContractFiles,
   setAsidePayoutState,
   sleep,
   submitClassic,
@@ -68,12 +72,31 @@ export async function setup(opts: { fresh?: boolean } = {}): Promise<LandedState
   setAsidePayoutState(log);
 
   let existing = opts.fresh ? null : tryLoadState();
-  const currentWasmHash = Buffer.from(hash(readWasm())).toString("hex");
+  const wasm = readWasm();
+  const currentWasmHash = Buffer.from(hash(wasm)).toString("hex");
+  const currentLayout = dataLayout(wasm);
+  /** Accounts and token of a deployment whose contract is being replaced by a new one. */
+  let keep: LandedState | null = null;
   if (existing && existing.wasmHash !== currentWasmHash) {
-    // Keep the contract, its checks and its deposits: upgrade the code in place.
-    log("the contract code changed since the saved deployment: upgrading it in place (timelocked)");
-    const up = await upgradeContract(server, existing.admin, existing.contractId, { log: (m) => log(`  ${m}`) });
-    existing = { ...existing, wasmHash: up.wasmHash };
+    const deployedLayout = existing.layout ?? (await retry(() => deployedDataLayout(server, existing!.contractId)));
+    if (deployedLayout === currentLayout) {
+      // Keep the contract, its checks and its deposits: upgrade the code in place.
+      log("the contract code changed since the saved deployment: upgrading it in place (timelocked)");
+      const up = await upgradeContract(server, existing.admin, existing.contractId, { log: (m) => log(`  ${m}`) });
+      existing = { ...existing, wasmHash: up.wasmHash, layout: up.layout };
+      saveState(existing);
+    } else {
+      // The new code cannot read the records the deployed contract holds (docs/UPGRADING.md), so
+      // an in-place upgrade would break every existing check. The old contract stays on chain,
+      // untouched; this deployment moves to a new one and keeps its accounts and its token.
+      log("the new contract code stores its records differently: it cannot replace the deployed contract in place");
+      log(`deploying a NEW contract instead (the old one, ${existing.contractId}, stays on chain as it is)`);
+      await leaveOldContract(existing);
+      keep = existing;
+      existing = null;
+    }
+  } else if (existing && !existing.layout) {
+    existing = { ...existing, layout: currentLayout };
     saveState(existing);
   }
   if (existing) {
@@ -89,48 +112,57 @@ export async function setup(opts: { fresh?: boolean } = {}): Promise<LandedState
     }
   }
 
-  const accounts = {
-    admin: newKeyPair(),
-    examiner: newKeyPair(),
-    keeper: newKeyPair(),
-    keeper2: newKeyPair(),
-    sponsor: newKeyPair(),
-    issuer: newKeyPair(),
-    requester: newKeyPair(),
-    tester1: newKeyPair(),
-    tester2: newKeyPair(),
-  };
-  const checkerKeys = ["A", "B", "C", "D"].map((id) => ({ id, kp: newKeyPair() }));
+  // A new contract for an existing deployment reuses its funded accounts and its token.
+  const accounts = keep
+    ? { admin: keep.admin, examiner: keep.examiner, keeper: keep.keeper, keeper2: keep.keeper2, sponsor: keep.sponsor, issuer: keep.issuer, requester: keep.requester, tester1: keep.testers[0]!, tester2: keep.testers[1]! }
+    : {
+        admin: newKeyPair(),
+        examiner: newKeyPair(),
+        keeper: newKeyPair(),
+        keeper2: newKeyPair(),
+        sponsor: newKeyPair(),
+        issuer: newKeyPair(),
+        requester: newKeyPair(),
+        tester1: newKeyPair(),
+        tester2: newKeyPair(),
+      };
+  const checkerKeys = keep ? keep.checkers.map((c) => ({ id: c.id, kp: c.account })) : ["A", "B", "C", "D"].map((id) => ({ id, kp: newKeyPair() }));
   // The upgrade timelock (seconds): short for the demo, days for real money. It can only be raised later.
-  const upgradeDelaySeconds = Number(process.env.UPGRADE_DELAY_S ?? 60);
-
-  log("creating throwaway testnet accounts (friendbot)");
-  for (const [name, kp] of [...Object.entries(accounts), ...checkerKeys.map((c) => [`checker ${c.id}`, c.kp] as [string, KeyPair])]) {
-    await friendbot(kp.public, server);
-    log(`  funded ${name.padEnd(10)} ${kp.public}`);
-    await sleep(300);
-  }
-
-  const tokenCode = "tUSDC";
+  const upgradeDelaySeconds = Number(process.env.UPGRADE_DELAY_S ?? keep?.upgradeDelaySeconds ?? 60);
+  const tokenCode = keep?.tokenCode ?? "tUSDC";
   const asset = new Asset(tokenCode, accounts.issuer.public);
-  log(`token: ${tokenCode}:${accounts.issuer.public.slice(0, 8)}… (self-issued test token, not Circle's USDC)`);
+  let tokenId: string;
 
-  // Trustlines for every classic account that holds the token, then mint.
-  const holders: [KeyPair, string][] = [
-    ...checkerKeys.map((c) => [c.kp, "1000"] as [KeyPair, string]),
-    [accounts.requester, "5000"],
-    [accounts.tester1, "1000"],
-    [accounts.tester2, "1000"],
-    [accounts.admin, "0"],
-  ];
-  for (const [kp, amount] of holders) {
-    await submitClassic(server, kp.secret, [Operation.changeTrust({ asset })], "trustline");
-    if (amount !== "0") await submitClassic(server, accounts.issuer.secret, [Operation.payment({ destination: kp.public, asset, amount })], "mint");
+  if (keep) {
+    tokenId = keep.tokenId;
+    log(`keeping the accounts and the token ${tokenCode} (${tokenId})`);
+  } else {
+    log("creating throwaway testnet accounts (friendbot)");
+    for (const [name, kp] of [...Object.entries(accounts), ...checkerKeys.map((c) => [`checker ${c.id}`, c.kp] as [string, KeyPair])]) {
+      await friendbot(kp.public, server);
+      log(`  funded ${name.padEnd(10)} ${kp.public}`);
+      await sleep(300);
+    }
+
+    log(`token: ${tokenCode}:${accounts.issuer.public.slice(0, 8)}… (self-issued test token, not Circle's USDC)`);
+
+    // Trustlines for every classic account that holds the token, then mint.
+    const holders: [KeyPair, string][] = [
+      ...checkerKeys.map((c) => [c.kp, "1000"] as [KeyPair, string]),
+      [accounts.requester, "5000"],
+      [accounts.tester1, "1000"],
+      [accounts.tester2, "1000"],
+      [accounts.admin, "0"],
+    ];
+    for (const [kp, amount] of holders) {
+      await submitClassic(server, kp.secret, [Operation.changeTrust({ asset })], "trustline");
+      if (amount !== "0") await submitClassic(server, accounts.issuer.secret, [Operation.payment({ destination: kp.public, asset, amount })], "mint");
+    }
+    log("minted tUSDC to the simulated checkers, the demo requester and the examiner's accounts");
+
+    tokenId = await ensureAssetContract(server, accounts.admin.secret, asset);
+    log(`token contract ${tokenId}`);
   }
-  log("minted tUSDC to the simulated checkers, the demo requester and the examiner's accounts");
-
-  const tokenId = await ensureAssetContract(server, accounts.admin.secret, asset);
-  log(`token contract ${tokenId}`);
 
   const dep = await deployContract(server, { admin: accounts.admin, examiner: accounts.examiner.public, tokenId, rules: DEMO_RULES, upgradeDelaySeconds });
   log(`deployed the Landed check contract ${dep.contractId} (wasm ${dep.wasmHash.slice(0, 12)}…)`);
@@ -146,6 +178,7 @@ export async function setup(opts: { fresh?: boolean } = {}): Promise<LandedState
     tokenIssuer: accounts.issuer.public,
     tokenMode: "self-issued",
     wasmHash: dep.wasmHash,
+    layout: dep.layout,
     upgradeable: true,
     upgradeDelaySeconds,
     deployedLedger: dep.ledger,
@@ -161,8 +194,8 @@ export async function setup(opts: { fresh?: boolean } = {}): Promise<LandedState
     testers: [accounts.tester1, accounts.tester2],
     checkers,
     zones: DEMO_ZONES,
-    internalToken: randomBytes(24).toString("hex"),
-    ports: DEFAULT_PORTS,
+    internalToken: keep?.internalToken ?? randomBytes(24).toString("hex"),
+    ports: keep?.ports ?? DEFAULT_PORTS,
   };
   saveState(state);
   log(`state saved to ${STATE_FILE}`);
@@ -172,6 +205,40 @@ export async function setup(opts: { fresh?: boolean } = {}): Promise<LandedState
   await topUp(state, chain);
   log("setup complete");
   return state;
+}
+
+async function retry<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= tries) throw e;
+      await sleep(1500 * i);
+    }
+  }
+}
+
+/**
+ * Before this deployment moves to a new contract: the simulated checkers take the free part of
+ * their deposits out of the old one, and the services' databases (which describe the old
+ * contract's checks) are set aside. Nothing on the old contract is changed by anyone but them.
+ */
+async function leaveOldContract(old: LandedState): Promise<void> {
+  const chain = new LandedChain(old.network.rpc, old.network.passphrase, old.contractId);
+  chain.setViewSource(old.keeper.public);
+  for (const c of old.checkers) {
+    try {
+      const view = await chain.getChecker(c.account.public);
+      const free = view ? view.deposit - view.reserved : 0n;
+      if (free > 0n) {
+        await chain.withdraw(c.account.secret, free);
+        log(`  ${c.name} took its free deposit (${free / ONE} ${old.tokenCode}) out of the old contract`);
+      }
+    } catch (e) {
+      log(`  ${c.name} could not withdraw from the old contract (${(e as Error).message.slice(0, 80)}); it stays there`);
+    }
+  }
+  setAsideContractFiles(old.contractId, (m) => log(`  ${m}`));
 }
 
 /**

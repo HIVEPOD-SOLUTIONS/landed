@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { formatUnits } from "@landed/shared-browser";
-import { AlertIcon, BlockIcon, CheckIcon, ClockIcon, InfoIcon, RefreshIcon, UndoIcon } from "./icons";
+import { AlertIcon, BlockIcon, CheckIcon, ClockIcon, InfoIcon, LockIcon, RefreshIcon, UndoIcon } from "./icons";
 
 /** Ticks once a second so countdowns stay live. */
 export function useNow(): number {
@@ -12,15 +12,8 @@ export function useNow(): number {
   return now;
 }
 
-export const usd = (v: string | bigint | undefined, code = "tUSDC"): string => (v === undefined ? "–" : `${formatUnits(BigInt(v))} ${code}`);
-
-/** kobo -> "₦160,000.00" */
-export function naira(kobo: string | bigint | undefined): string {
-  if (kobo === undefined) return "–";
-  const k = BigInt(kobo);
-  const whole = (k / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `₦${whole}.${(k % 100n).toString().padStart(2, "0")}`;
-}
+/** Base units -> "2.00 tUSDC". */
+export const tok = (v: string | bigint | undefined | null, code = "tUSDC"): string => (v === undefined || v === null ? "–" : `${formatUnits(BigInt(v))} ${code}`);
 
 export const mmss = (s: number): string => {
   const n = Math.max(0, Math.floor(s));
@@ -71,18 +64,15 @@ export function Badge({ tone = "quiet", icon, children }: { tone?: Tone; icon?: 
   );
 }
 
-/** Payout status as a badge. Sage done, amber needs attention, red stopped, blue in progress. */
-export function StatusPill({ status }: { status: string }) {
+/** A check's status as a badge. Sage done, amber needs attention, blue in progress. */
+export function StatusPill({ status, answer }: { status: string; answer?: "yes" | "no" | null }) {
   const map: Record<string, [Tone, ReactNode, string]> = {
-    Quoted: ["blue", <ClockIcon size={14} />, "Quote ready"],
-    ActivePrimary: ["blue", <RefreshIcon size={14} />, "In progress"],
-    ActiveBackup: ["warn", <RefreshIcon size={14} />, "Backup in progress"],
-    ProofSubmitted: ["blue", <CheckIcon size={14} />, "Delivered, awaiting confirmation"],
-    Disputed: ["warn", <AlertIcon size={14} />, "Disputed"],
-    Settled: ["ok", <CheckIcon size={14} />, "Done"],
-    Refunded: ["bad", <UndoIcon size={14} />, "Refunded"],
-    AwaitingFunds: ["blue", <ClockIcon size={14} />, "Waiting for your deposit"],
-    Cancelled: ["warn", <BlockIcon size={14} />, "Cancelled, nothing was locked"],
+    Draft: ["quiet", <ClockIcon size={14} />, "Not signed yet"],
+    Sealing: ["blue", <RefreshIcon size={14} />, "Checkers on their way"],
+    Revealing: ["blue", <RefreshIcon size={14} />, "Opening the answers"],
+    Deciding: ["warn", <AlertIcon size={14} />, "One more checker deciding"],
+    Final: ["ok", <CheckIcon size={14} />, answer ? `Answer: ${answer}` : "Answered"],
+    Refunded: ["warn", <UndoIcon size={14} />, "No answer, refunded"],
   };
   const [tone, icon, label] = map[status] ?? ["quiet", <InfoIcon size={14} />, status];
   return (
@@ -90,6 +80,21 @@ export function StatusPill({ status }: { status: string }) {
       {label}
     </Badge>
   );
+}
+
+/**
+ * What one checker has done on a check, as a status line (an icon and words). Once the check has an
+ * answer, `outcome` says whether this checker's answer matched it.
+ */
+export function SlotStatus({ state, answer, sealedRound, hid, outcome }: { state: string; answer: "yes" | "no" | null; sealedRound: boolean; hid?: boolean; outcome?: "matched" | "lost" | null }) {
+  if (state === "Revealed") {
+    const words = `Answered ${answer === "yes" ? "yes" : "no"}${sealedRound ? "" : " in the open"}`;
+    if (outcome === "lost") return <span className="status status-error"><BlockIcon size={14} />{words}, which lost</span>;
+    return <span className={`status ${outcome === "matched" ? "status-ok" : "status-quiet"}`}><CheckIcon size={14} />{words}</span>;
+  }
+  if (state === "Sealed") return <span className="status status-quiet"><LockIcon size={14} />Answer sealed</span>;
+  if (state === "NoShow") return <span className="status status-warn"><BlockIcon size={14} />{hid ? "Sealed, then hid its answer" : "Did not show up"}</span>;
+  return <span className="status status-quiet"><ClockIcon size={14} />On the way</span>;
 }
 
 /** One labelled value: label on the left, the value (mono by default) on the right. */

@@ -3,7 +3,7 @@
 // Runs one scenario against a demo that is ALREADY running (./landed): by default the
 // headline one, where a checker lies, a third checker decides and the liar pays the two
 // who were right. Exits non-zero on failure.
-//   scenarios: normal, liar, noshow, hide, refund, hiddentest, repaid, people, ownership, multisig
+//   scenarios: normal, liar, noshow, hide, refund, hiddentest, repaid, people, escrow, ownership, multisig
 
 import { loadState } from "@landed/shared";
 import { ALL_SCENARIOS, Driver, runScenario, type Scenario } from "./scenarios.js";

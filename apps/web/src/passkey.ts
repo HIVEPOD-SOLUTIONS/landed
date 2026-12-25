@@ -1,42 +1,18 @@
-// Browser side of passkeys (WebAuthn, ES256): the sender's sign-in and signatures, and the recipient's confirmation.
+// Browser side of passkeys (WebAuthn, ES256): sign-in, and the signature on every action a requester or checker takes.
 //
 // TESTED WITH A VIRTUAL AUTHENTICATOR, NOT YET A PHYSICAL ONE. The conversions
 // below (SPKI to the 65-byte point, DER to raw low-s) are unit tested, the contract
 // that checks the signature is tested, and `npm run ui-tour` runs this exact code
-// in a real Chrome against Chrome's software WebAuthn authenticator, confirming a
-// payout on testnet. What has not been run is a physical fingerprint/face sensor.
+// in a real Chrome against Chrome's software WebAuthn authenticator, asking and
+// answering checks on testnet. What has not been run is a physical fingerprint/face sensor.
 
 import { assertionFromWebAuthn, fromBase64Url, passkeySignatureScVal, spkiToUncompressed, toBase64Url } from "@landed/shared-browser";
 
-const KEY = "landed.passkey.v1";
-
-export interface StoredPasskey {
-  credentialId: string; // base64url
-  account: string; // the passkey smart account, C...
-}
-
 export const passkeySupported = (): boolean => typeof window !== "undefined" && !!window.PublicKeyCredential && !!navigator.credentials;
 
-export function loadPasskey(): StoredPasskey | null {
-  try {
-    const v = localStorage.getItem(KEY);
-    return v ? (JSON.parse(v) as StoredPasskey) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function savePasskey(p: StoredPasskey): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(p));
-  } catch {
-    /* private window: the passkey still exists on the device, just not remembered here */
-  }
-}
-
 /** Ask the device for a new passkey. Returns its id and the 65-byte public key (hex). */
-export async function createPasskey(who: "sender" | "recipient" = "recipient", name?: string): Promise<{ credentialId: string; publicKeyHex: string }> {
-  const label = name?.trim() || (who === "sender" ? "Landed account" : "Landed recipient");
+export async function createPasskey(name?: string): Promise<{ credentialId: string; publicKeyHex: string }> {
+  const label = name?.trim() || "Landed account";
   const cred = (await navigator.credentials.create({
     publicKey: {
       rp: { name: "Landed (testnet demo)", id: location.hostname },
@@ -44,7 +20,7 @@ export async function createPasskey(who: "sender" | "recipient" = "recipient", n
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       pubKeyCredParams: [{ type: "public-key", alg: -7 }], // ES256 / P-256
       // A discoverable passkey, so signing in later needs no username.
-      authenticatorSelection: { residentKey: who === "sender" ? "required" : "preferred", userVerification: "preferred" },
+      authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
       timeout: 60_000,
     },
   })) as PublicKeyCredential | null;

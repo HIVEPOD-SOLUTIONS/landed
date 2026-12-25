@@ -26,6 +26,12 @@ function world(start: CheckView = check({})) {
     clock: 0,
     chainNow: 100,
     available: true,
+    suspended: false,
+    deposit: 100n * ONE,
+    reinstated: 0,
+    ownerDown: false,
+    failDuty: 0,
+    toppedUp: [] as bigint[],
     created: 3,
     sealed: [] as Buffer[],
     revealed: [] as { yes: boolean; salt: Buffer; evidence: Buffer }[],
@@ -43,6 +49,7 @@ function world(start: CheckView = check({})) {
       address: ME,
       dbPath,
       travelSeconds: 10,
+      staggerMs: 0,
       internalToken: "secret",
       listJobs: async () => (w.check ? [ID] : []),
       getCheck: async () => w.check,
@@ -69,11 +76,27 @@ function world(start: CheckView = check({})) {
         w.uploads.push(svg);
       },
       setAvailable: async (on) => {
+        if (on && w.suspended) throw new Error("Error(Contract, #25)");
+        if (w.failDuty > 0) {
+          w.failDuty -= 1;
+          throw new Error("set_available: transaction abc FAILED");
+        }
         w.available = on;
         w.duty.push(on);
         return { hash: "4".repeat(64) };
       },
-      isAvailable: async () => w.available,
+      profile: async () => ({ available: w.available, suspended: w.suspended, deposit: w.deposit }),
+      askReinstate: async () => {
+        if (w.ownerDown) throw new Error("the owner is not reachable");
+        w.reinstated += 1;
+        w.suspended = false;
+      },
+      topUp: async (amount) => {
+        w.toppedUp.push(amount);
+        w.deposit += amount;
+      },
+      depositTarget: 100n * ONE,
+      depositFloor: 50n * ONE,
       createdCount: async () => w.created,
       now: () => w.clock,
       log: (m) => w.logs.push(m),
@@ -256,5 +279,141 @@ describe("duty control", () => {
     expect(t.w.duty).toEqual([]);
     const health = await (await t.agent.app.request("/health")).json();
     expect(health).toMatchObject({ ok: true, simulated: true, address: ME });
+  });
+});
+
+describe("looking after itself between jobs", () => {
+  const post = (agent: ReturnType<typeof world>["agent"], body: unknown) =>
+    agent.app.request("/control/duty", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer secret" }, body: JSON.stringify(body) });
+
+  it("comes back on duty after the contract took it off duty for missing a check", async () => {
+    const t = world();
+    t.w.check = null;
+    await t.agent.tick();
+    expect(t.w.duty).toEqual([]); // on duty already: nothing to send
+    t.w.available = false; // the contract did this: no transaction of its own
+    t.w.clock += 5_000;
+    await t.agent.tick();
+    expect(t.w.duty).toEqual([]); // it looks at its own record every ten seconds, not every round
+    t.w.clock += 5_000;
+    await t.agent.tick();
+    expect(t.w.duty).toEqual([true]);
+    expect(t.w.logs.join(" ")).toMatch(/back on duty/);
+  });
+
+  it("tries again when going back on duty fails on chain", async () => {
+    const t = world();
+    t.w.check = null;
+    await post(t.agent, { on: false, until_next_check: true });
+    t.w.created += 1; // the next check has started
+    t.w.failDuty = 1; // another checker's transaction landed first and this one failed
+    await t.agent.tick();
+    expect(t.w.available).toBe(false);
+    expect(t.w.logs.join(" ")).toMatch(/cannot look after itself right now/);
+    t.w.clock += 10_000;
+    await t.agent.tick();
+    expect(t.w.available).toBe(true);
+    expect(t.w.logs.at(-1)).toBe("back on duty");
+  });
+
+  it("stays away when the demo sent it away, and comes back when the demo says so", async () => {
+    const t = world();
+    t.w.check = null;
+    await post(t.agent, { on: false });
+    expect(t.w.duty).toEqual([false]);
+    t.w.clock += 60_000;
+    await t.agent.tick();
+    expect(t.w.duty).toEqual([false]);
+    await post(t.agent, { on: true });
+    expect(t.w.duty).toEqual([false, true]);
+  });
+
+  it("asks the demo's owner to lift a suspension, then goes back on duty", async () => {
+    const t = world();
+    t.w.check = null;
+    t.w.suspended = true;
+    t.w.available = false;
+    await t.agent.tick();
+    expect(t.w.reinstated).toBe(1);
+    expect(t.w.duty).toEqual([true]);
+  });
+
+  it("refills a deposit that has run low, and leaves a healthy one alone", async () => {
+    const t = world();
+    t.w.check = null;
+    t.w.deposit = 95n * ONE; // one lost stake share: still plenty
+    await t.agent.tick();
+    expect(t.w.toppedUp).toEqual([]);
+    t.w.deposit = 40n * ONE;
+    t.w.clock += 10_000;
+    await t.agent.tick();
+    expect(t.w.toppedUp).toEqual([60n * ONE]);
+    expect(t.w.deposit).toBe(100n * ONE);
+  });
+
+  it("keeps working on its jobs when it cannot look after itself, and says so once", async () => {
+    const t = world();
+    // Suspended while still on a check, and the owner does not answer.
+    t.w.suspended = true;
+    t.w.available = false;
+    t.w.ownerDown = true;
+    await t.agent.tick();
+    t.w.clock += 10_000;
+    await t.agent.tick();
+    t.w.clock += 10_000;
+    await t.agent.tick();
+    expect(t.w.sealed).toHaveLength(1); // the job it was picked for is still done
+    expect(t.w.duty).toEqual([]);
+    expect(t.w.logs.filter((m) => /cannot look after itself/.test(m))).toHaveLength(1);
+  });
+});
+
+describe("staggering", () => {
+  it("lets the checker that sorts first open first, then stops waiting", async () => {
+    // Two worlds are not needed: one agent, with the other checker's address sorting before or after it.
+    const lower = "A".repeat(56);
+    const t = world(check({ slots: [slot({}), slot({ checker: lower })] }));
+    const agent = createChecker({
+      id: "A",
+      name: "Checker A (simulated)",
+      address: ME,
+      dbPath: join(mkdtempSync(join(tmpdir(), "landed-checker-")), "s.sqlite"),
+      travelSeconds: 0,
+      staggerMs: 6000,
+      internalToken: "secret",
+      listJobs: async () => [ID],
+      getCheck: async () => t.w.check,
+      getQuestion: async () => t.w.question,
+      getPlan: async () => "honest",
+      chainTime: async () => t.w.chainNow,
+      seal: async (_id, commitment) => {
+        t.w.sealed.push(commitment);
+        t.w.check = { ...t.w.check!, status: "Revealing", slots: t.w.check!.slots.map((s) => ({ ...s, state: "Sealed" as const })) };
+        return { hash: "1".repeat(64) };
+      },
+      reveal: async (_id, yes, salt, evidence) => {
+        t.w.revealed.push({ yes, salt, evidence });
+        return { hash: "2".repeat(64) };
+      },
+      decide: async () => ({ hash: "3".repeat(64) }),
+      uploadEvidence: async () => undefined,
+      setAvailable: async () => ({ hash: "4".repeat(64) }),
+      profile: async () => ({ available: true, suspended: false, deposit: 100n * ONE }),
+      askReinstate: async () => undefined,
+      topUp: async () => undefined,
+      createdCount: async () => 0,
+      now: () => t.w.clock,
+      log: () => undefined,
+    });
+    await agent.tick(); // picked
+    t.w.clock += 6_000; // past any stagger on the seal
+    await agent.tick();
+    expect(t.w.sealed).toHaveLength(1);
+    // Reveals are open and the other checker (which sorts first) has not opened yet: wait.
+    await agent.tick();
+    expect(t.w.revealed).toHaveLength(0);
+    t.w.clock += 6_000; // it has waited long enough
+    await agent.tick();
+    expect(t.w.revealed).toHaveLength(1);
   });
 });

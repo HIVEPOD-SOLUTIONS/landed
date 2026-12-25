@@ -3,8 +3,8 @@ import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 
 // Regression: @hono/node-server 1.13.7 crashed the whole process when a client hung up
-// on a slow POST handler that never read its body (our /attest/strays). That killed all
-// three attestors at once. The fixed library must survive it.
+// on a slow POST handler that never read its body. That killed a whole service at once.
+// The fixed library must survive it.
 describe("an HTTP service survives a client that gives up early", () => {
   it("keeps running and keeps answering", async () => {
     const app = new Hono();

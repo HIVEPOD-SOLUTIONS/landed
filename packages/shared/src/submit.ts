@@ -21,6 +21,46 @@ export interface SubmitOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/** How much more than its simulation used a transaction declares. */
+export const HEADROOM = {
+  /** Bytes written: room for about twenty more addresses in a zone's list, or one more slot on a check. */
+  writeBytes: 1024,
+  /** Work: a third more, plus a fixed amount. */
+  instructionsPercent: 30,
+  instructions: 300_000,
+  /** Budget for it: twice the simulated resource fee plus this many stroops (0.01 XLM). What is not used comes back. */
+  feeStroops: 100_000n,
+};
+/** The most work one transaction may declare on the network. */
+const MAX_INSTRUCTIONS = 100_000_000;
+
+/**
+ * Simulate a contract call and get it ready to sign, declaring a little MORE than the simulation used.
+ *
+ * A transaction must say in advance how many bytes it will write and how much work it will do, and
+ * the simulation measures that against the ledger as it is NOW. If another transaction lands first
+ * and grows an entry both of them write (a second checker going on duty in the same zone, the other
+ * checker's answer on the same check), the very same call writes a few more bytes than it declared
+ * and the network fails it: "byte-write resources exceeds amount specified". A margin absorbs that.
+ *
+ * It does not help when the other transaction changes WHICH entries this one touches (the footprint).
+ * That still fails and has to be sent again; see "Things that bite" in AGENTS.md.
+ */
+export async function prepareWithHeadroom(server: Pick<rpc.Server, "simulateTransaction">, tx: Transaction): Promise<Transaction> {
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+  const used = sim.transactionData.build();
+  const r = used.resources;
+  sim.transactionData
+    .setResources(
+      Math.min(MAX_INSTRUCTIONS, Math.ceil((r.instructions * (100 + HEADROOM.instructionsPercent)) / 100) + HEADROOM.instructions),
+      r.diskReadBytes,
+      r.writeBytes + HEADROOM.writeBytes,
+    )
+    .setResourceFee((BigInt(used.resourceFee) * 2n + HEADROOM.feeStroops).toString());
+  return rpc.assembleTransaction(tx, sim).build();
+}
+
 export class SubmitError extends Error {
   constructor(
     message: string,

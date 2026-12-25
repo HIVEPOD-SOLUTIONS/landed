@@ -56,7 +56,7 @@ export function Auth({ onDone }: { onDone?: () => void }) {
       <form className="panel stack-16" aria-labelledby="create-h" onSubmit={(e) => { e.preventDefault(); void run("create"); }}>
         <div className="stack-8">
           <h2 id="create-h" className="section-heading">New to Landed?</h2>
-          <p className="small">Create an account with a passkey. It becomes a smart account on Stellar that only your passkey controls. You need no XLM: a sponsor pays the network fees.</p>
+          <p className="small">Create an account with a passkey, to ask questions or to be a checker. It becomes a smart account on Stellar that only your passkey controls. You need no XLM: a sponsor pays the network fees.</p>
         </div>
         <label className="field" htmlFor="acct-name">
           <span className="label">Name for this passkey (optional)</span>

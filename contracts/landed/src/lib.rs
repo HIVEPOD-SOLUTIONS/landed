@@ -7,7 +7,8 @@
 //! result and both are paid at once. If they differ, one more checker answers in
 //! the open and two matching answers win; the checker who was wrong loses part of
 //! its stake to the two who were right. A checker who does not answer in time is
-//! penalised and replaced. If no answer can be reached, the requester is repaid.
+//! penalised, taken off duty and replaced. If no answer can be reached, the
+//! requester is repaid.
 //!
 //! Hidden tests: every check carries a `seal`. For a real check it is random. For
 //! a test it commits to a known answer. After the check ends, the examiner can
@@ -38,8 +39,10 @@ const BPS: i128 = 10_000;
 /// Contract code version (see `version()`). This is the check contract; the payout
 /// contract it replaced ended at version 4 and is a different program.
 const VERSION: u32 = 1;
-/// Most checkers one zone can hold. The random draw reads AND writes every one of them (see
-/// `assign`), and a transaction may write only a limited number of entries.
+/// Most checkers one zone can hold ON DUTY. The random draw reads AND writes every one of them
+/// (see `assign`), and a transaction may write only a limited number of entries. Checkers who are
+/// off duty do not count, and a checker who misses a check is taken off duty, so a seat that
+/// nobody is using frees itself.
 pub const ZONE_CAP: u32 = 24;
 /// Jobs a checker needs before its reliability is more than "New".
 pub const SCORE_MIN_JOBS: u32 = 5;
@@ -93,6 +96,35 @@ fn write_checker(env: &Env, addr: &Address, c: &Checker) {
 
 fn read_zone(env: &Env, zone: u32) -> Vec<Address> {
     env.storage().persistent().get(&DataKey::Zone(zone)).unwrap_or_else(|| Vec::new(env))
+}
+
+fn write_zone(env: &Env, zone: u32, members: &Vec<Address>) {
+    let key = DataKey::Zone(zone);
+    env.storage().persistent().set(&key, members);
+    extend_persistent(env, &key);
+}
+
+/// Put a checker on the zone's on-duty list. Fails if the zone is full.
+fn zone_add(env: &Env, zone: u32, who: &Address) -> Result<(), Error> {
+    let mut members = read_zone(env, zone);
+    if members.contains(who) {
+        return Ok(());
+    }
+    if members.len() >= ZONE_CAP {
+        return Err(Error::ZoneFull);
+    }
+    members.push_back(who.clone());
+    write_zone(env, zone, &members);
+    Ok(())
+}
+
+/// Take a checker off the zone's on-duty list.
+fn zone_remove(env: &Env, zone: u32, who: &Address) {
+    let mut members = read_zone(env, zone);
+    if let Some(i) = members.first_index_of(who) {
+        members.remove(i);
+        write_zone(env, zone, &members);
+    }
 }
 
 fn read_claimable(env: &Env, owner: &Address) -> i128 {
@@ -278,8 +310,8 @@ fn pay(env: &Env, to: &Address, amount: i128) {
 /// Pick one eligible checker in the check's zone at random, reserve its stake and give it a slot.
 /// Returns false if nobody is eligible or the check has used all its slots.
 ///
-/// Eligible: registered in the zone, on duty, not suspended, enough free deposit for the stake,
-/// not the requester, and not already on this check.
+/// Eligible: on duty in the zone (the zone's list holds exactly those), not suspended, enough free
+/// deposit for the stake, not the requester, and not already on this check.
 ///
 /// Why every member's record is written back: a transaction is simulated first, to declare which
 /// ledger entries it will write, and the random pick in that simulation is NOT the pick made when
@@ -338,7 +370,8 @@ fn slot_index(check: &Check, checker: &Address) -> Option<u32> {
 // Outcomes
 // ---------------------------------------------------------------------------
 
-/// A checker missed its step: take the penalty from its deposit into the check, and free the rest of its stake.
+/// A checker missed its step: take the penalty from its deposit into the check, free the rest of
+/// its stake, and take it off duty.
 fn penalise(env: &Env, check: &mut Check, i: u32, bps: u32, hid_answer: bool) {
     let mut slot = check.slots.get(i).unwrap();
     let penalty = bps_of(env, check.stake, bps);
@@ -347,8 +380,17 @@ fn penalise(env: &Env, check: &mut Check, i: u32, bps: u32, hid_answer: bool) {
     c.deposit = sub(c.deposit, penalty);
     c.reserved = sub(c.reserved, check.stake);
     c.no_shows = c.no_shows.saturating_add(1);
+    // Someone who did not answer is not there to answer the next one either: off duty until
+    // they come back by themselves. This also frees their seat in the zone.
+    let off_duty = c.available;
+    if off_duty {
+        c.available = false;
+        zone_remove(env, c.zone, &slot.checker);
+        events::Availability { checker: slot.checker.clone(), available: false }.publish(env);
+    }
     write_checker(env, &slot.checker, &c);
-    events::NoShow { check_id: check.id.clone(), checker: slot.checker.clone(), penalty, hid_answer }.publish(env);
+    events::NoShow { check_id: check.id.clone(), checker: slot.checker.clone(), penalty, hid_answer, off_duty }
+        .publish(env);
     slot.state = SlotState::NoShow;
     slot.lost = penalty;
     slot.stake_held = false;
@@ -523,8 +565,8 @@ impl LandedContract {
 
     // ----- Checkers ------------------------------------------------------
 
-    /// Join a zone as a checker. Open to anyone on testnet. Real money needs an identity check
-    /// first, or one person could hold many seats (docs/TRUST.md).
+    /// Join a zone as a checker, on duty. Open to anyone on testnet. Real money needs an identity
+    /// check first, or one person could hold many seats (docs/TRUST.md).
     pub fn register_checker(env: Env, checker: Address, zone: u32) -> Result<(), Error> {
         if pausable::paused(&env) {
             return Err(Error::Paused);
@@ -536,14 +578,8 @@ impl LandedContract {
         if env.storage().persistent().has(&DataKey::Checker(checker.clone())) {
             return Err(Error::CheckerExists);
         }
-        let mut members = read_zone(&env, zone);
-        if members.len() >= ZONE_CAP {
-            return Err(Error::ZoneFull);
-        }
-        members.push_back(checker.clone());
-        let key = DataKey::Zone(zone);
-        env.storage().persistent().set(&key, &members);
-        extend_persistent(&env, &key);
+        // A new checker starts on duty, so it needs a seat in the zone.
+        zone_add(&env, zone, &checker)?;
         write_checker(
             &env,
             &checker,
@@ -558,6 +594,7 @@ impl LandedContract {
                 no_shows: 0,
                 tests_passed: 0,
                 tests_failed: 0,
+                strikes: 0,
             },
         );
         extend_instance(&env);
@@ -607,10 +644,19 @@ impl LandedContract {
         Ok(())
     }
 
-    /// Go on or off duty. Off duty means not picked for new checks; checks already assigned still count.
+    /// Go on or off duty. Off duty means not picked for new checks; checks already assigned still
+    /// count. Going on duty needs a free seat in the zone, and is refused while suspended.
     pub fn set_available(env: Env, checker: Address, available: bool) -> Result<(), Error> {
         checker.require_auth();
         let mut c = read_checker(&env, &checker)?;
+        if available {
+            if c.suspended {
+                return Err(Error::Suspended);
+            }
+            zone_add(&env, c.zone, &checker)?;
+        } else {
+            zone_remove(&env, c.zone, &checker);
+        }
         c.available = available;
         write_checker(&env, &checker, &c);
         extend_instance(&env);
@@ -948,8 +994,12 @@ impl LandedContract {
                         .publish(&env);
                     check.slots.set(i, slot.clone());
                 }
-                if c.tests_failed >= rules.max_failed_tests && !c.suspended {
+                c.strikes = c.strikes.saturating_add(1);
+                if c.strikes >= rules.max_failed_tests && !c.suspended {
+                    // Suspended, and so off duty: its seat in the zone is freed.
                     c.suspended = true;
+                    c.available = false;
+                    zone_remove(&env, c.zone, &slot.checker);
                     events::Suspended { checker: slot.checker.clone(), suspended: true }.publish(&env);
                 }
             }
@@ -1025,12 +1075,13 @@ impl LandedContract {
         extend_instance(&env);
     }
 
-    /// Lift a suspension and clear the failed-test count.
+    /// Lift a suspension and clear the strikes. The lifetime count of failed tests stays on the
+    /// record. The checker is still off duty and goes back on duty by itself.
     pub fn reinstate_checker(env: Env, checker: Address) -> Result<(), Error> {
         require_owner(&env);
         let mut c = read_checker(&env, &checker)?;
         c.suspended = false;
-        c.tests_failed = 0;
+        c.strikes = 0;
         write_checker(&env, &checker, &c);
         extend_instance(&env);
         events::Suspended { checker, suspended: false }.publish(&env);
@@ -1157,6 +1208,7 @@ impl LandedContract {
         read_checker(&env, &checker)
     }
 
+    /// The checkers on duty in a zone.
     pub fn get_zone(env: Env, zone: u32) -> Vec<Address> {
         read_zone(&env, zone)
     }

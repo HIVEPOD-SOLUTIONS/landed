@@ -1,6 +1,6 @@
 # Upgrading the contract in place
 
-Redeploying creates a new contract with new addresses and an empty history. **Upgrading keeps the same contract**: its address, payouts, provider deposits and balances all stay, and only the code changes.
+Redeploying creates a new contract with a new address and an empty history. **Upgrading keeps the same contract**: its address, checks, checkers' deposits and balances all stay, and only the code changes.
 
 ## How
 
@@ -9,14 +9,20 @@ npm run build:contract      # builds the new WASM into artifacts/
 npm run upgrade             # uploads it, announces it, waits out the timelock, executes it
 ```
 
-For another deployment, point at its state first, for example the Circle one:
+`./landed` and `npm run setup` do the same automatically when `artifacts/landed.wasm` has changed since the saved deployment **and the new code stores its records the same way**. This happened for real during the build: the first testnet deployment was upgraded in place to the code that fixed the random draw (`DECISIONS.md`).
 
-```bash
-export LANDED_STATE_DIR=$PWD/.landed-circle
-npm run upgrade
-```
+## When an upgrade is refused
 
-`npm run demo` and `npm run setup` do the same automatically when `artifacts/landed.wasm` has changed and the saved deployment is upgradeable.
+Before anything is announced, both commands compare a fingerprint of the data types in the new code (every struct and union the contract declares, with its fields and their types) with the same fingerprint of the code that is deployed, read from the network.
+
+- **Same fingerprint:** the upgrade goes ahead.
+- **Different fingerprint:** new code would not be able to read the stored checks and checkers. `npm run upgrade` stops with an error. `npm run setup` deploys a **new contract** instead and says so: the simulated checkers take their free deposits out of the old contract, the services' databases are moved to a `retired-…` subfolder, and the accounts and the token are kept. The old contract stays on chain, untouched.
+
+This also happened during the build: the rule that takes an absent checker off duty added a field to the stored `Checker` record, so it went out as a new contract.
+
+A new contract loses the old one's checks, and any person who registered as a checker there has to register again (their deposit in the old contract is still theirs to withdraw, by calling that contract directly). That is acceptable for a testnet demo and nowhere else: with real money, write a migration.
+
+The fingerprint cannot see storage keys (`DataKey`), because they are not part of the contract's interface. A change to a key's shape is yours to catch.
 
 What `npm run upgrade` does:
 
@@ -24,35 +30,32 @@ What `npm run upgrade` does:
 2. calls `propose_upgrade(hash)`. This is **public**: an event announces the hash and the earliest time it can run;
 3. waits for the timelock (60 seconds in the demo; set `UPGRADE_DELAY_S` before the *first* deploy, days for real money);
 4. calls `execute_upgrade`;
-5. checks that the new code can still read the rules, totals and attestor set, and prints the version.
-6. **From version 3 to 4:** nothing to migrate. The new state (the reserve taken per payout, and the claimant records) is written under new keys, so payouts made by older versions stay readable and release exactly what they reserved.
-7. **From version 2 to 3 only:** runs `migrate_to_openzeppelin`, a one-time call the legacy admin signs, which moves the admin into OpenZeppelin's owner storage (see `DECISIONS.md`). Until it runs, the contract still accepts its legacy admin, so nothing is locked in between. The pause flag carries over by itself.
+5. checks that the new code can still read the rules and the totals, and prints the version.
 
 Cancel an announced upgrade with `npm run upgrade -- --cancel`. Go back by upgrading to the old WASM hash (printed as "previous code").
 
 ## Rules that keep it safe
 
-- **Keep the stored data layout.** Adding a function, a view or logic is safe. Adding or removing a field of a stored type (`Payout`, `Provider`, `Rules`, `Totals`, `TbillConfig`, a `DataKey` variant) changes how old entries decode and **will break reading existing payouts**. If you must change a stored type, write a migration or redeploy.
+- **Keep the stored data layout.** Adding a function, a view or logic is safe. Adding or removing a field of a stored type (`Check`, `Slot`, `Checker`, `Rules`, `Totals`, a `DataKey` variant) changes how old entries decode and **will break reading existing checks**. If you must change a stored type, write a migration or redeploy. The fingerprint check above catches every one of these except `DataKey`.
 - **Bump `VERSION`** in `contracts/landed/src/lib.rs` when behaviour changes, so you can confirm which code is live (`version()`).
-- **Run the whole test suite** (`npm run test`) and the testnet scenarios (`npm run evidence`) on the new build before announcing it.
+- **Run the whole test suite** (`npm run test`) and the testnet scenarios (`npm run evidence`) on the new build before announcing it. The Rust tests do not catch a transaction that writes an entry its simulation did not declare; only a testnet run does.
 - Changing the constructor's arguments is fine for an upgrade (the constructor does not run again) but a fresh deploy needs them.
-- The WASM's size limit is 128 KiB; the current build is about 60 KiB.
+- The WASM's size limit is 128 KiB; the current build is about 50 KiB.
+
+## Never upgrade the payout contract to this one
+
+Until 24 December 2026 this repository held a different contract (the payout product, tag `payouts-v4`). It stores different data. `npm run setup` recognises a state folder from that product (it has no `"product": "checks"`) and sets it aside in a `payouts-state-…` subfolder, then deploys the check contract fresh. Do not point `npm run upgrade` at a payout deployment.
 
 ## What this means for trust
 
-An upgrade can change any rule, including who can move funds. The timelock gives everyone a window to see it coming and leave; the admin can cancel. For anything but a testnet demo:
+An upgrade can change any rule, including who can move money. The timelock gives everyone a window to see it coming and withdraw; the owner can cancel. For anything but a testnet demo:
 
-1. make the admin a **multisig** Stellar account (no code change: the contract only asks the admin to authorise);
+1. make the owner a **multisig** account (below);
 2. fix a **long delay at deployment** (days); it can only ever be made longer;
 3. have every new build **audited** before it is announced.
 
 See [TRUST.md](TRUST.md).
 
-## Contracts deployed before upgrades existed
-
-They have no `propose_upgrade` and cannot get one. `npm run upgrade` says so; they need one last redeploy (which then becomes upgradeable). The self-issued demo redeploys itself on `npm run demo`; the Circle-USDC instance needs the faucet once more.
-
-
 ## Owning the contract with a multisig
 
-The owner can be a contract account instead of one key. `npm run multisig -- adopt` deploys a 2-of-3 account (`contracts/multisig-account`), saves its keys to `.landed/multisig.json` (git-ignored, testnet only) and moves ownership to it. After that, `propose_upgrade`, `execute_upgrade`, `pause` and every other owner call need two of the three signatures. `npm run multisig -- handback` returns ownership to the admin key; `npm run multisig` alone shows who owns the contract. Details and limits (fixed signer set, no recovery, unaudited, demo keys in one file): `DECISIONS.md`, "Multisig owner".
+The owner can be a contract account instead of one key. `npm run multisig -- adopt` deploys a 2-of-3 account (`contracts/multisig-account`), saves its keys to `.landed-checks/multisig.json` (git-ignored, testnet only) and moves ownership to it. After that, `propose_upgrade`, `execute_upgrade`, `pause` and every other owner call need two of the three signatures. `npm run multisig -- handback` returns ownership to the admin key; `npm run multisig` alone shows who owns the contract. The multisig account has a fixed signer set, no recovery and is not audited, and the demo keeps all three keys in one file.

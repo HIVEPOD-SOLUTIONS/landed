@@ -1,27 +1,28 @@
-// npm run ui-tour [-- --url http://localhost:4000]
+// npm run ui-tour [-- --url http://localhost:4000] [-- --only ask|phone|checker|missed|hiddentest]
 //
 // Drives the REAL web app in a real Chrome (headless) and checks the whole story.
-// Every flow starts on the landing page and creates a SENDER account with a passkey;
-// every payout is then locked, confirmed or paid with that passkey (fees sponsored).
-//   1. a normal flow with a recipient PASSKEY: a WebAuthn virtual authenticator
-//      (Chrome's built-in software authenticator) creates the passkey and signs the
-//      confirmation, so the app's actual navigator.credentials code runs;
-//   2. a failover flow with the "Kill provider A" button;
-//   3. a deposit-address flow;
+// Every flow creates an account with a passkey: a WebAuthn virtual authenticator
+// (Chrome's built-in software authenticator) creates the passkey and signs, so the
+// app's actual navigator.credentials code runs and the passkey account contract
+// verifies real signatures on testnet.
+//   ask         a requester asks, one simulated checker lies, a third decides (desktop)
+//   phone       an honest check at phone width, then sign out and sign back in
+//   checker     a PERSON is a checker: register, deposit, live photo through the
+//               camera (Chrome's fake camera device), seal, automatic reveal, paid
+//   missed      a person is picked and does not answer: charged, taken off duty by the
+//               contract, and back on duty by their own passkey signature
+//   hiddentest  two simulated checkers lie together and a hidden test catches them
 // and saves screenshots at phone (375 px) and desktop width to docs/screenshots/.
 //
-// Needs a running demo (npm run demo) and Google Chrome (set CHROME=/path to override).
-// The virtual authenticator is software: it proves the app's passkey code and the
-// contract's verification work together, not that a particular phone's fingerprint
-// sensor does.
+// Needs a running demo (./landed) and Google Chrome (set CHROME=/path to override).
+// The virtual authenticator and the fake camera are software: this proves the app's
+// passkey and camera code work with the contract, not that a particular phone's
+// fingerprint sensor or camera does.
 
-import { mkdirSync } from "node:fs";
-import { createServer } from "node:http";
-import { decodeFunctionData } from "viem";
-import { arcTestnet } from "viem/chains";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import { CCTP, DEPOSIT_FOR_BURN_WITH_HOOK_ABI, ERC20_APPROVE_ABI, REPO_ROOT, buildBurnCall } from "@landed/shared";
+import { REPO_ROOT } from "@landed/shared";
 
 const args = process.argv.slice(2);
 const url = (args.includes("--url") ? args[args.indexOf("--url") + 1] : undefined) ?? "http://localhost:4000";
@@ -50,314 +51,317 @@ async function waitText(page: Page, re: RegExp, timeoutS: number, what: string):
 
 async function click(page: Page, label: RegExp | string, what = String(label)): Promise<void> {
   const src = label instanceof RegExp ? label.source : label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const ok = await page.evaluate((source) => {
-    const re = new RegExp(source, "i");
-    const els = Array.from(document.querySelectorAll("button, [role=radio]")) as HTMLButtonElement[];
-    const el = els.find((e) => re.test(e.innerText) && !e.disabled);
-    if (!el) return false;
-    el.scrollIntoView({ block: "center" });
-    el.click();
-    return true;
-  }, src);
-  if (!ok) throw new Error(`no enabled button matching ${what}`);
+  const end = Date.now() + 15_000;
+  for (;;) {
+    const ok = await page.evaluate((source) => {
+      const re = new RegExp(source, "i");
+      const els = Array.from(document.querySelectorAll("button, [role=radio], a.btn, a.text-action")) as HTMLButtonElement[];
+      const el = els.find((e) => re.test(e.innerText.trim()) && !e.disabled);
+      if (!el) return false;
+      el.scrollIntoView({ block: "center" });
+      el.click();
+      return true;
+    }, src);
+    if (ok) return;
+    if (Date.now() > end) throw new Error(`no enabled button matching ${what}`);
+    await new Promise((r) => setTimeout(r, 500));
+  }
 }
 
 async function shot(page: Page, name: string): Promise<void> {
   // The phone top bar is sticky; pin it to the top so full-page captures do not repeat it mid-page.
-  await page.addStyleTag({ content: ".banner,.topbar{position:static !important}" });
+  await page.addStyleTag({ content: ".topbar,.lp-nav{position:static !important}" });
   await page.screenshot({ path: join(OUT, `${name}.png`) as `${string}.png`, fullPage: true });
   log(`screenshot ${name}.png`);
-}
-
-/** Create a sender account with a passkey (the virtual authenticator answers), from the Send page. */
-async function signUp(page: Page): Promise<string> {
-  await waitText(page, /Create account with a passkey/, 30, "the sign-in screen");
-  await click(page, /^create account with a passkey$/);
-  await page.waitForSelector("[data-testid=account-address]", { timeout: 180_000 });
-  const session = await page.evaluate(() => JSON.parse(localStorage.getItem("landed.session.v1") ?? "null") as { kind: string; account: string } | null);
-  return session && session.kind === "passkey" ? session.account : "";
-}
-
-async function fundWallet(page: Page): Promise<void> {
-  await click(page, /get test tokens/);
-  await waitText(page, /1000\.00 tUSDC|Added 1,000 test tokens|already has enough/i, 120, "test tokens");
 }
 
 async function launch(width: number, height: number, mobile: boolean): Promise<{ browser: Browser; page: Page }> {
   const browser = await puppeteer.launch({
     executablePath: process.env.CHROME ?? "/usr/bin/google-chrome",
     headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    // A fake camera device and no permission prompt, so the checker flow can take a "live photo".
+    args: ["--no-sandbox", "--disable-dev-shm-usage", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
     defaultViewport: { width, height, deviceScaleFactor: mobile ? 2 : 1, isMobile: mobile, hasTouch: mobile },
   });
   const page = await browser.newPage();
   page.setDefaultTimeout(30_000);
-  await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
-  return { browser, page };
-}
-
-async function addAuthenticator(page: Page): Promise<void> {
+  // A software authenticator, so passkeys are created and used for real.
   const cdp = await page.createCDPSession();
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   });
+  return { browser, page };
 }
+
+const sessionAccount = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem("landed.session.v1") ?? "null") as { kind: string; account: string } | null)?.account ?? "");
+
+/** Create an account with a passkey from whatever page asked for sign-in, and get test tokens. */
+async function signUp(page: Page): Promise<string> {
+  await waitText(page, /Create account with a passkey/, 30, "the sign-in screen");
+  await click(page, /^create account with a passkey$/);
+  await page.waitForSelector("[data-testid=account-address]", { timeout: 180_000 });
+  await click(page, /get test tokens/);
+  await waitText(page, /Added 1,000 test tokens|already has enough/i, 120, "test tokens");
+  return sessionAccount(page);
+}
+
+async function pickScenario(page: Page, label: RegExp): Promise<void> {
+  await page.waitForSelector("#question");
+  await click(page, label);
+  await page.$eval("#consent", (el) => (el as HTMLInputElement).click());
+}
+
+async function reviewAndAsk(page: Page): Promise<string> {
+  await click(page, /^review$/);
+  await waitText(page, /You lock this fee/i, 60, "the review");
+  await click(page, /lock the fee and ask/);
+  await page.waitForFunction(() => /^#\/check\/[0-9a-f]{64}$/.test(location.hash), { timeout: 180_000 });
+  return page.evaluate(() => location.hash.slice("#/check/".length));
+}
+
+const answer = (page: Page) => page.$eval("[data-testid=answer]", (e) => (e as HTMLElement).innerText.trim()).catch(() => "");
 
 // ---------------------------------------------------------------------------
 
-async function passkeyFlow(): Promise<void> {
-  log("--- 1. normal payout, recipient confirms with a PASSKEY (desktop) ---");
+async function askFlow(): Promise<void> {
+  log("--- 1. ask a question; one simulated checker lies; a third decides (desktop) ---");
   const { browser, page } = await launch(1100, 900, false);
   try {
-    await addAuthenticator(page);
-    const supported = await page.goto(`${url}/`).then(() => page.evaluate(() => !!window.PublicKeyCredential));
-    check("browser exposes WebAuthn", supported);
-    await waitText(page, /The payment didn't\./, 30, "landing page");
+    await page.goto(`${url}/`);
+    await waitText(page, /Did the cement/, 30, "landing page");
+    check("browser exposes WebAuthn", await page.evaluate(() => !!window.PublicKeyCredential));
     await shot(page, "00-landing-desktop");
-    await page.goto(`${url}/#/send`);
-    await shot(page, "00-signin-desktop");
+    await page.goto(`${url}/#/ask`);
+    await waitText(page, /Sign in to Landed/, 30, "sign-in screen");
+    check("signed out, the app shows no sidebar", (await page.$(".sidebar")) === null);
+    await shot(page, "01-signin-desktop");
     const account = await signUp(page);
-    check("sender created an account with a passkey (a C… smart account only the passkey controls)", /^C[A-Z2-7]{55}$/.test(account), account.slice(0, 10) + "…");
-    await page.waitForSelector("#amount");
-    await fundWallet(page);
-    await shot(page, "01-send-desktop");
+    check("requester created an account with a passkey (a C… smart account only the passkey controls)", /^C[A-Z2-7]{55}$/.test(account), account.slice(0, 10) + "…");
 
-    await click(page, /create a recipient passkey/);
-    await waitText(page, /The recipient, with a passkey/, 90, "passkey creation");
-    check("passkey created through navigator.credentials.create and a smart account deployed", true);
+    await pickScenario(page, /^one lies$/);
+    await shot(page, "02-ask-desktop");
+    await click(page, /^review$/);
+    await waitText(page, /You lock this fee/i, 60, "the review");
+    await shot(page, "03-review-desktop");
+    await click(page, /lock the fee and ask/);
+    await waitText(page, /on their way|One answer is sealed/, 180, "the live check");
+    check("fee locked with the requester's passkey signature (network fee sponsored)", true);
+    await shot(page, "04-check-live-desktop");
 
-    await click(page, /^get quote$/);
-    await waitText(page, /Your quote/, 60, "quote");
-    await shot(page, "02-quote-desktop");
-    await click(page, /^send payout$/);
-    await waitText(page, /paying the naira/, 120, "live payout");
-    check("payout locked with the sender's passkey signature (fee sponsored)", true);
-    await shot(page, "03-live-payout-desktop");
-
-    await waitText(page, /Confirm with your passkey/, 180, "proof, then the passkey confirm card");
-    await shot(page, "04-passkey-confirm-desktop");
-    await click(page, /confirm with passkey/);
-    await waitText(page, /Done\. The payment arrived|Done/, 120, "settlement after the passkey confirmation");
+    await waitText(page, /The answers differ\. One more checker is deciding|The answer is (yes|no)\./, 200, "the answers to differ");
+    if (/The answers differ/.test(await text(page))) await shot(page, "05-third-checker-desktop");
+    await waitText(page, /The answer is (yes|no)\./, 200, "the result");
+    await waitText(page, /answer lost\. It was charged/, 60, "the liar's penalty on the timeline");
     const t = await text(page);
-    check("recipient confirmed with the passkey (WebAuthn assertion verified on chain, fee sponsored)", /Receipt confirmed/i.test(t) || /Settled/i.test(t));
-    await shot(page, "05-settled-desktop");
+    // The first made-up place is plot 14, whose made-up truth is yes.
+    check("the answer on chain is the made-up truth (Yes), even though one checker lied", (await answer(page)) === "Yes");
+    check("the liar was charged and the two who were right were paid more", /answer lost\. It was charged 5\.00 tUSDC/.test(t) && /was paid 3\.40 tUSDC/.test(t));
+    await page.waitForFunction(() => document.querySelectorAll("[data-testid=slot] img").length >= 3, { timeout: 60_000 }).catch(() => undefined);
+    const photos = await page.$$eval("[data-testid=slot] img", (imgs) => imgs.filter((i) => (i as HTMLImageElement).naturalWidth > 0).length);
+    check("each checker's picture is shown beside its answer", photos >= 3, `${photos} pictures`);
+    await shot(page, "06-answer-desktop");
   } finally {
     await browser.close();
   }
 }
 
-async function failoverFlow(): Promise<void> {
-  log("--- 2. failover with the Kill button (phone width) ---");
+async function phoneFlow(): Promise<void> {
+  log("--- 2. an honest check at phone width, then sign out and back in ---");
   const { browser, page } = await launch(375, 812, true);
   try {
-    await addAuthenticator(page);
-    await page.goto(`${url}/#/send`);
+    await page.goto(`${url}/`);
+    await waitText(page, /Did the cement/, 30, "landing page");
+    await shot(page, "10-landing-phone");
+    check("no horizontal scroll at 375 px on the landing page", !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
+    await page.goto(`${url}/#/ask`);
     const account = await signUp(page);
-    await page.waitForSelector("#amount");
-    await fundWallet(page);
-    await shot(page, "10-send-phone");
-    await click(page, /^get quote$/);
-    await waitText(page, /Your quote/, 60, "quote");
-    await shot(page, "11-quote-phone");
-    await click(page, /^send payout$/);
-    await waitText(page, /paying the naira/, 120, "live payout");
-    await click(page, /kill provider a/);
-    await waitText(page, /Kill provider A: done/, 20, "kill acknowledged");
-    await shot(page, "12-live-countdown-phone");
-    await waitText(page, /taking over|Backup in progress/i, 150, "backup takes over");
-    await shot(page, "13-backup-takes-over-phone");
-    await waitText(page, /Confirm below|Did the recipient get the money/, 120, "backup proof");
-    await click(page, /yes, i got it/);
-    await waitText(page, /The first provider failed, but the payment still arrived/, 120, "settled after failover");
-    check("failover: provider A killed, provider B completed the payout; the sender confirmed with the passkey (phone UI)", true);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
-    check("no horizontal scroll at 375 px on the live payout page", !overflow);
-    await shot(page, "14-settled-after-failover-phone");
-    await page.goto(`${url}/#/providers`);
-    await waitText(page, /Inside the contract/, 30, "providers page");
-    await shot(page, "15-providers-phone");
+    await pickScenario(page, /^both go and look$/);
+    await shot(page, "11-ask-phone");
+    await reviewAndAsk(page);
+    await waitText(page, /The answer is (yes|no)\./, 200, "the result");
+    check("an honest check settles with the made-up truth (phone UI)", (await answer(page)) === "Yes");
+    check("both checkers were paid at once", ((await text(page)).match(/was paid 0\.90 tUSDC/g) ?? []).length === 2);
+    check("no horizontal scroll at 375 px on the live check page", !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
+    await shot(page, "12-answer-phone");
+    await page.goto(`${url}/#/network`);
+    await waitText(page, /Inside the contract/, 30, "network page");
+    await shot(page, "13-network-phone");
+
     // Sign out, then sign back in with the same passkey: the server checks the signature against the key held on chain.
     await page.evaluate(() => localStorage.removeItem("landed.session.v1"));
     await page.goto(`${url}/#/signin`);
     await page.reload();
     await click(page, /^sign in with a passkey$/);
-    await waitText(page, /You are signed in|Send money to a bank account/, 60, "sign-in");
-    const again = await page.evaluate(() => (JSON.parse(localStorage.getItem("landed.session.v1") ?? "null") as { account: string } | null)?.account ?? "");
+    await page.waitForFunction(() => !!localStorage.getItem("landed.session.v1"), { timeout: 60_000 });
+    const again = await sessionAccount(page);
     check("signing in again with the passkey opens the same account", again === account && account !== "", again.slice(0, 10) + "…");
   } finally {
     await browser.close();
-    // The Kill button left provider A stopped: revive it so the next flow can get a quote.
+  }
+}
+
+async function checkerFlow(): Promise<void> {
+  log("--- 3. a person is a checker: register, deposit, live photo, seal, automatic reveal (phone) ---");
+  const { browser, page } = await launch(375, 812, true);
+  try {
+    await page.goto(`${url}/#/checker`);
+    const account = await signUp(page);
+    await waitText(page, /Become a checker/, 60, "the join panel");
+    await shot(page, "20-checker-join-phone");
+    await click(page, /^become a checker$/);
+    await waitText(page, /Your checker account/, 180, "registration");
+    check("registered as a checker with the passkey (fee sponsored)", true, account.slice(0, 10) + "…");
+    await click(page, /^deposit$/);
+    await page.waitForFunction(() => /^20\.00/.test((document.querySelector("[data-testid=deposit]") as HTMLElement | null)?.innerText ?? ""), { timeout: 180_000 });
+    check("deposited 20 test tokens into the contract with the passkey", true);
+
+    await click(page, /ask a practice question/);
+    await waitText(page, /were both picked/, 180, "the practice check");
+    const hint = /will answer "(yes|no)"/.exec(await text(page))?.[1] ?? "yes";
+    await page.waitForSelector("[data-testid=job-code]", { timeout: 120_000 });
+    const code = await page.$eval("[data-testid=job-code]", (e) => (e as HTMLElement).innerText.trim());
+    check("the person was picked and sees a one-time code for this check", /^[A-HJ-NP-Z2-9]{6}$/.test(code), code);
+    await shot(page, "21-checker-job-phone");
+
+    await click(page, /open the camera/);
+    await page.waitForSelector("[data-testid=take-photo]", { timeout: 30_000 });
+    await page.waitForFunction(() => ((document.querySelector("video") as HTMLVideoElement | null)?.videoWidth ?? 0) > 0, { timeout: 30_000 });
+    await click(page, /take the photo/);
+    await page.waitForSelector("[data-testid=photo-preview]", { timeout: 30_000 });
+    check("a live photo was taken through the camera and stamped with the code (Chrome's fake camera device)", true);
+    await page.click(hint === "yes" ? "[data-testid=answer-yes]" : "[data-testid=answer-no]");
+    await shot(page, "22-checker-photo-phone");
+    await click(page, /seal my answer/);
+    await waitText(page, /Your answer is sealed|Opening yours|You answered/, 180, "the sealed answer");
+    check("the answer was sealed on chain with the passkey; the answer and photo stayed on the device", true);
+    // Both sealed: the page opens the answer by itself, with no second passkey prompt.
+    await waitText(page, /That is the result\. You were paid 0\.90 tUSDC/, 240, "the automatic reveal and the payment");
+    check("the page opened the sealed answer by itself, the answers matched and the person was paid", true);
+    await shot(page, "23-checker-paid-phone");
+
+    await click(page, /open this check/);
+    await waitText(page, /The answer is (yes|no)\./, 60, "the check page");
+    await page.waitForFunction(() => document.querySelectorAll("[data-testid=slot] img").length >= 2, { timeout: 60_000 }).catch(() => undefined);
+    const mine = await page.$$eval("[data-testid=slot]", (els) => els.map((e) => ({ t: (e as HTMLElement).innerText, src: (e.querySelector("img") as HTMLImageElement | null)?.src ?? "" })));
+    const person = mine.find((m) => !/simulated/i.test(m.t));
+    const type = person?.src ? await page.evaluate((src) => fetch(src).then((r) => r.headers.get("content-type")), person.src) : null;
+    check("the person's photo is stored as a JPEG and shown on the check", type === "image/jpeg", String(type));
+    await shot(page, "24-check-with-person-phone");
+
+    // Done for the day: off duty, so this account is not drawn for anyone else's check.
+    await page.goto(`${url}/#/checker`);
+    await leaveDuty(page);
+    check("the person went off duty with the passkey, and is no longer in the draw", true);
+  } finally {
+    await browser.close();
     await fetch(`${url}/demo/reset`, { method: "POST" }).catch(() => null);
   }
 }
 
-async function depositFlow(): Promise<void> {
-  log("--- 3. deposit address (phone width) ---");
+const duty = (page: Page, state: "on" | "off", timeoutS = 180) => page.waitForSelector(`[data-testid=duty][data-duty=${state}]`, { timeout: timeoutS * 1000 });
+
+async function leaveDuty(page: Page): Promise<void> {
+  await duty(page, "on", 60);
+  await click(page, /^go off duty$/);
+  await duty(page, "off");
+}
+
+async function missedFlow(): Promise<void> {
+  log("--- 4. a person is picked and does not answer: charged, taken off duty, back by their own choice (phone) ---");
   const { browser, page } = await launch(375, 812, true);
   try {
-    await addAuthenticator(page);
-    await page.goto(`${url}/#/send`);
+    await page.goto(`${url}/#/checker`);
     await signUp(page);
-    await page.waitForSelector("#amount");
-    await fundWallet(page);
-    await click(page, /from any wallet/);
-    await click(page, /^get quote$/);
-    await waitText(page, /Your quote/, 60, "quote");
-    await click(page, /create deposit address/);
-    await waitText(page, /Pay from any wallet/, 90, "deposit panel");
-    const addr = await page.$eval("[data-testid=deposit-address]", (e) => (e as HTMLElement).innerText.trim());
-    check("deposit address is a W… muxed contract address", /^W[A-Z2-7]{68,}$/.test(addr), addr.slice(0, 14) + "…");
-    await shot(page, "20-deposit-address-phone");
-    await click(page, /pay the exact amount/);
-    await waitText(page, /Deposit received/, 120, "funding after the deposit");
-    check("paying the address from the passkey account funded the payout", true);
-    await shot(page, "21-funded-phone");
+    await waitText(page, /Become a checker/, 60, "the join panel");
+    await click(page, /^become a checker$/);
+    await waitText(page, /Your checker account/, 180, "registration");
+    await click(page, /^deposit$/);
+    await page.waitForFunction(() => /^20\.00/.test((document.querySelector("[data-testid=deposit]") as HTMLElement | null)?.innerText ?? ""), { timeout: 180_000 });
+    await click(page, /ask a practice question/);
+    await waitText(page, /were both picked/, 180, "the practice check");
+    await page.waitForSelector("[data-testid=job-code]", { timeout: 120_000 });
+    log("the person does nothing; waiting out the time to seal (two minutes in the demo)");
+    // Nobody signs anything here: the deadline passes and the keeper moves the check on.
+    await duty(page, "off", 300);
+    await waitText(page, /so the contract took you off duty/, 60, "the reason on the checker's page");
+    // The list of checks is fetched after the account, so its card catches up a moment later.
+    await waitText(page, /You were charged 1\.00 tUSDC and taken off duty/, 60, "the missed check's card");
+    check("a person who did not answer was charged and taken off duty by the contract", true, "You were charged 1.00 tUSDC and taken off duty");
+    check("the deposit is down by the penalty", /^19\.00/.test(await page.$eval("[data-testid=deposit]", (e) => (e as HTMLElement).innerText.trim())));
+    await shot(page, "25-checker-missed-phone");
+
+    await click(page, /^go on duty$/);
+    await duty(page, "on");
+    check("going back on duty is the person's own step, signed with the passkey", !/so the contract took you off duty/.test(await text(page)));
+    await leaveDuty(page);
   } finally {
     await browser.close();
+    await fetch(`${url}/demo/reset`, { method: "POST" }).catch(() => null);
   }
 }
 
-async function ozFlow(): Promise<void> {
-  log("--- 4. recipient confirms with an OpenZeppelin smart account (Smart Account Kit, relayer pays) ---");
+async function hiddenTestFlow(): Promise<void> {
+  log("--- 5. a hidden test catches two checkers who lie together (desktop) ---");
   const { browser, page } = await launch(1100, 900, false);
   try {
-    await addAuthenticator(page);
-    await page.goto(`${url}/#/send`);
+    await page.goto(`${url}/#/ask`);
     await signUp(page);
-    await page.waitForSelector("#amount");
-    await fundWallet(page);
-    await click(page, /create an openzeppelin wallet/);
-    await waitText(page, /The recipient, with an OpenZeppelin wallet/, 240, "OpenZeppelin wallet creation (deployed through the relayer)");
-    check("OpenZeppelin smart account created through Smart Account Kit and deployed by the relayer", true);
-    await click(page, /^get quote$/);
-    await waitText(page, /Your quote/, 60, "quote");
-    await click(page, /^send payout$/);
-    await waitText(page, /paying the naira/, 120, "live payout");
-    await waitText(page, /Confirm with your OpenZeppelin wallet/, 180, "proof, then the OpenZeppelin confirm card");
-    await shot(page, "30-oz-confirm-desktop");
-    await click(page, /confirm with passkey/);
-    await waitText(page, /Done\. The payment arrived|Done/, 180, "settlement after the OpenZeppelin confirmation");
+    await click(page, /two checkers lie together/);
+    await page.waitForFunction(() => /^#\/check\/[0-9a-f]{64}$/.test(location.hash), { timeout: 120_000 });
+    await waitText(page, /The answer is (yes|no)\./, 200, "the wrong answer to win");
+    const before = await text(page);
+    check("before the examiner opens it, nothing on the page marks the check as a test", !/hidden test/i.test(before));
+    await waitText(page, /This was a hidden test/, 120, "the examiner to open the test");
     const t = await text(page);
-    check("recipient confirmed with the OpenZeppelin account (passkey signature verified on chain, relayer paid the fee)", /Receipt confirmed/i.test(t) || /Settled/i.test(t));
-    await shot(page, "31-oz-settled-desktop");
+    check("the hidden test caught both checkers", /2 failed/.test(t) && (t.match(/A hidden test proved .* wrong\. It lost 10\.00 tUSDC/g) ?? []).length === 2);
+    await shot(page, "30-hidden-test-desktop");
   } finally {
-    await browser.close();
-  }
-}
-
-/**
- * CCTP from the browser, with a STAND-IN EVM wallet (window.ethereum) and a FAKE of Circle's attestation
- * service. It proves the frontend asks the wallet for the right two Arc transactions and carries Circle's
- * answer to the API. It does not move real USDC: the final mint is refused by Circle's real forwarder on
- * testnet, because the fake message is not a real one, and the card must show that refusal.
- *
- * Needs the Circle-USDC instance, with the API started pointing at the fake attestation service:
- *   LANDED_STATE_DIR=$PWD/.landed-circle CCTP_IRIS_URL=http://127.0.0.1:4591 npm run demo
- *   LANDED_STATE_DIR=$PWD/.landed-circle npm run ui-tour -- --only cctp
- */
-async function cctpFlow(): Promise<void> {
-  log("--- 4b. CCTP from the browser (stand-in EVM wallet, fake attestation service) ---");
-  const info = (await (await fetch(`${url}/demo/info`)).json()) as { token: { mode: string } };
-  if (info.token.mode !== "circle") {
-    log("SKIP cctp: this demo uses the self-issued token. Start the Circle-USDC instance (see the comment above this flow).");
-    return;
-  }
-  const irisPort = Number(new URL(process.env.CCTP_IRIS_URL ?? "http://127.0.0.1:4591").port || 4591);
-  const iris = createServer((req, res) => {
-    res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ messages: [{ message: `0x${"ab".repeat(120)}`, attestation: `0x${"cd".repeat(65)}`, status: "complete" }] }));
-    void req;
-  }).listen(irisPort, "127.0.0.1");
-  const { browser, page } = await launch(1100, 900, false);
-  const EVM = "0x1111111111111111111111111111111111111111";
-  try {
-    // Injected as plain JavaScript text: functions passed to evaluateOnNewDocument get helper calls added
-    // by the TypeScript runner that do not exist inside the page.
-    await page.evaluateOnNewDocument(`
-      (function () {
-        var account = ${JSON.stringify(EVM)};
-        var chainIdHex = ${JSON.stringify(`0x${arcTestnet.id.toString(16)}`)};
-        var calls = [];
-        var n = 0;
-        window.__evm = { calls: calls };
-        function hash(i) { return "0x" + i.toString(16).padStart(64, "0"); }
-        window.ethereum = {
-          on: function () {},
-          removeListener: function () {},
-          request: async function (args) {
-            calls.push({ method: args.method, params: args.params });
-            switch (args.method) {
-              case "eth_requestAccounts":
-              case "eth_accounts": return [account];
-              case "eth_chainId": return chainIdHex;
-              case "wallet_switchEthereumChain": return null;
-              case "eth_sendTransaction": n += 1; return hash(n + 0xa000);
-              case "eth_getTransactionReceipt":
-                return { transactionHash: args.params[0], blockHash: hash(9), blockNumber: "0x10", from: account, to: account, status: "0x1", gasUsed: "0x5208", cumulativeGasUsed: "0x5208", effectiveGasPrice: "0x1", logs: [], logsBloom: "0x" + "00".repeat(256), transactionIndex: "0x0", type: "0x2", contractAddress: null };
-              case "eth_blockNumber": return "0x11";
-              default: return "0x1";
-            }
-          }
-        };
-      })();
-    `);
-    await addAuthenticator(page);
-    await page.goto(`${url}/#/send`);
-    const recipient = await signUp(page);
-    await page.waitForSelector("[data-testid=cctp-card]");
-    await page.$eval("#cctp-amount", (el) => ((el as HTMLInputElement).value = ""));
-    await page.type("#cctp-amount", "5");
-    await click(page, /bridge from arc/);
-    // Fake attestation arrives at once; the mint then goes to the REAL forwarder, which refuses the fake message.
-    const consoleErrors: string[] = [];
-    page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
-    page.on("pageerror", (e) => consoleErrors.push(String(e)));
-    try {
-      await waitText(page, /Circle's forwarder refused this message/, 120, "the mint step to be refused by Circle's forwarder");
-    } catch (e) {
-      const card = await page.$eval("[data-testid=cctp-card]", (el) => (el as HTMLElement).innerText).catch(() => "(card not found)");
-      log(`card shows:\n${card}\nconsole errors: ${consoleErrors.join(" | ") || "none"}`);
-      throw e;
-    }
-
-    const sent = await page.evaluate(() => ((window as unknown as { __evm: { calls: { method: string; params?: { to: string; data: string; from: string }[] }[] } }).__evm.calls.filter((c) => c.method === "eth_sendTransaction").map((c) => c.params![0]!)));
-    check("the wallet was asked for exactly two transactions (approve, then burn)", sent.length === 2, `${sent.length} sent`);
-    const want = buildBurnCall(5_000_000n, recipient);
-    const approve = decodeFunctionData({ abi: ERC20_APPROVE_ABI, data: sent[0]!.data as `0x${string}` });
-    check("approve: Arc USDC, spender is the Arc TokenMessenger, amount 5 USDC", sent[0]!.to.toLowerCase() === CCTP.arc.usdc.toLowerCase() && approve.args[0].toLowerCase() === CCTP.arc.tokenMessenger.toLowerCase() && approve.args[1] === 5_000_000n);
-    const burn = decodeFunctionData({ abi: DEPOSIT_FOR_BURN_WITH_HOOK_ABI, data: sent[1]!.data as `0x${string}` });
-    check("burn goes to the Arc TokenMessenger", sent[1]!.to.toLowerCase() === CCTP.arc.tokenMessenger.toLowerCase());
-    check("burn arguments are exactly the safe ones: Circle's forwarder as mintRecipient AND destinationCaller, this wallet only in the hook data", JSON.stringify(burn.args, (_k, v) => (typeof v === "bigint" ? v.toString() : v)) === JSON.stringify(want.burn.args, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
-    const calls = await page.evaluate(() => (window as unknown as { __evm: { calls: { method: string }[] } }).__evm.calls.map((c) => c.method));
-    check("the app asked the wallet for an account and to switch to Arc Testnet", calls.includes("eth_requestAccounts") && calls.includes("wallet_switchEthereumChain"));
-    const states = await page.$$eval("[data-testid=cctp-steps] li", (lis) => lis.map((l) => `${l.getAttribute("data-step")}:${l.getAttribute("data-state")}`));
-    check("every step before the mint shows as done", ["prepare", "wallet", "network", "approve", "burn", "attest"].every((k) => states.includes(`${k}:done`)), states.join(" "));
-    check("the failed mint step is not marked done and a Resume button is offered", !states.includes("mint:done") && (await page.$("[data-testid=cctp-resume]")) !== null);
-  } finally {
-    iris.close();
     await browser.close();
   }
 }
 
 async function main() {
-  const health = await fetch(`${url}/health`).then((r) => r.ok, () => false);
-  if (!health) throw new Error(`No demo at ${url}. Start it with: npm run demo`);
+  const health = await fetch(`${url}/health`).then((r) => r.json() as Promise<{ ok: boolean; product?: string }>).catch(() => null);
+  if (!health?.ok) throw new Error(`No demo at ${url}. Start it first with ./landed`);
+  const flows: [string, () => Promise<void>][] = [["ask", askFlow], ["phone", phoneFlow], ["checker", checkerFlow], ["missed", missedFlow], ["hiddentest", hiddenTestFlow]];
   const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : undefined;
-  for (const [name, fn] of [["passkey", passkeyFlow], ["failover", failoverFlow], ["deposit", depositFlow], ["oz", ozFlow], ["cctp", cctpFlow]] as const) {
+  for (const [name, flow] of flows) {
     if (only && only !== name) continue;
     try {
-      await fn();
+      await flow();
     } catch (e) {
-      check(`${name} flow`, false, e instanceof Error ? e.message : String(e));
+      check(`${name} flow completed`, false, e instanceof Error ? e.message : String(e));
     }
   }
   const failed = results.filter((r) => !r.ok).length;
   console.log(`\n[ui-tour] ${results.length - failed}/${results.length} checks passed. Screenshots in docs/screenshots/`);
+  // A run of every flow leaves a record. A partial run (--only) does not overwrite it.
+  if (!only) {
+    const info = await fetch(`${url}/v1/info`).then((r) => r.json() as Promise<{ contract_id?: string }>).catch(() => null);
+    const lines = [
+      "# Browser tour",
+      "",
+      `Generated ${new Date().toISOString()} by \`npm run ui-tour\`: headless Chrome driving the real web app at \`${url}\`${info?.contract_id ? `, against the testnet contract \`${info.contract_id}\`` : ""}.`,
+      "",
+      "Passkeys came from Chrome's software authenticator and the camera from Chrome's fake camera device. So this shows the app's own passkey and camera code working with the contract. It does not show a particular phone's fingerprint sensor or camera working.",
+      "",
+      `**${results.length - failed} of ${results.length} checks passed.**`,
+      "",
+      "| | Check | Note |",
+      "|---|---|---|",
+      ...results.map((r) => `| ${r.ok ? "passed" : "**FAILED**"} | ${r.name.replace(/\|/g, "/")} | ${(r.note ?? "").replace(/\|/g, "/")} |`),
+      "",
+      "Screenshots are in `docs/screenshots/`.",
+      "",
+    ];
+    writeFileSync(join(REPO_ROOT, "docs", "UI-TOUR.md"), lines.join("\n"));
+    log("record written to docs/UI-TOUR.md");
+  }
   process.exit(failed ? 1 : 0);
 }
 
 main().catch((e) => {
-  console.error(e);
+  console.error(`[ui-tour] ${e instanceof Error ? e.message : e}`);
   process.exit(1);
 });

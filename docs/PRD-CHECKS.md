@@ -28,7 +28,7 @@ Price feeds tell a contract what gold costs. Landed tells it whether the cement 
 4. **Reveal.** When both are sealed, each reveals. The contract checks the reveal against the seal.
 5. **Match.** If the two answers match, that is the result. Both checkers are paid at once.
 6. **Differ.** If they differ, the contract picks a third checker, who answers in the open. Two matching answers win. The checker who was wrong loses part of its stake.
-7. **Absent.** A checker who does not answer in time loses a smaller part of its stake and is replaced.
+7. **Absent.** A checker who does not answer in time loses a smaller part of its stake, is taken off duty and is replaced. It comes back on duty by its own choice.
 8. **No answer.** If the check runs out of checkers, the requester gets the fee back plus every penalty.
 
 **Hidden tests.** Some checks are tests with a known answer. They look the same on chain: every check carries a 32-byte `seal`, random for a real check and a commitment to the known answer for a test. After the check ends, the examiner reveals the known answer. Checkers who answered wrongly lose their stake for that job, even if they agreed with each other. A checker who was right but lost to a wrong majority is repaid from what the test collected.
@@ -52,6 +52,8 @@ Price feeds tell a contract what gold costs. Landed tells it whether the cement 
 | `Revealing`, one revealed | The one who hid pays the wrong-answer penalty. One more checker answers in the open. |
 | `Deciding` | The absent checker pays the no-show penalty. Another is picked. |
 
+Every checker penalised by `advance` is also taken off duty. The zone's list holds only checkers on duty, and the draw picks from that list.
+
 If a replacement is needed and no eligible checker is left, or the check has used `max_checkers`, the check is refunded.
 
 ## 3. Money rules
@@ -70,7 +72,7 @@ Chosen by the owner on 25 December 2026: **what a wrong or absent checker loses 
 | Failed hidden test | Loses 100% of the stake (10), to the insurance pool | `test_fail_bps` |
 | No answer reached | Requester gets the fee back plus all penalties | |
 | Stake release | 45 s after the answer (the hold period for hidden tests) | `hold_period` |
-| Suspension | After 3 failed hidden tests | `max_failed_tests` |
+| Suspension | After 3 failed hidden tests since the checker was last reinstated | `max_failed_tests` |
 
 Timing in the demo: 120 s to seal, 45 s to reveal, 90 s for an open answer, at most 5 checkers per check. A real deployment would use hours.
 
@@ -82,6 +84,7 @@ The pot at the end is: fee, less Landed's cut, plus every penalty taken on this 
 - A reveal needs no signature: it must match the seal, and the seal binds the check, the checker, the answer and the photo hash.
 - A checker can withdraw only the part of its deposit that is not reserved.
 - The requester is never picked for their own check, and no checker is picked twice for one check.
+- Only a checker on duty is picked. A checker who misses a check is off duty until it comes back by itself; a suspended one cannot come back until the owner lifts the suspension.
 - No owner function moves a fee, a stake or a deposit. The owner can pause new checks, change rules for new checks, name the examiner and upgrade the code after a public timelock.
 - Token accounting is exact: deposits + locked fees + held penalties + protocol fees + insurance + claimable always equals the contract's balance.
 
@@ -91,7 +94,7 @@ The pot at the end is: fee, less Landed's cut, plus every penalty taken on this 
 - **The random draw** uses Soroban's built-in randomness, which is fine for testnet only. A validator could influence it.
 - **Assignments are public** on chain. Sealed answers stop copying, not two checkers finding each other. Stakes and hidden tests make collusion costly, not impossible.
 - **Photos can be faked.** The contract stores only the photo's hash. People compare photos: the third checker, the requester and the examiner.
-- **One person could run many checker accounts.** Real money needs an identity check first.
+- **One person could run many checker accounts.** Real money needs an identity check first. A zone has 24 seats for checkers on duty, and accounts with too small a deposit to be picked can sit in them.
 - **A matched answer cannot be appealed** by the requester in this version.
 
 ## 6. Demo
@@ -102,14 +105,14 @@ The pot at the end is: fee, less Landed's cut, plus every penalty taken on this 
 |---|---|
 | Normal | Two answers match; both paid |
 | A lies | Third checker decides; the liar pays the two who were right |
-| A stays away | A pays the no-show penalty and is replaced |
+| A stays away | A pays the no-show penalty, is taken off duty and is replaced |
 | A hides its answer | Same penalty as lying; one more checker answers |
 | Hidden test, two liars | Both agree, both are paid, then both lose their stake |
 | No checkers left | Requester refunded with the penalties |
 
 ## 7. Scope
 
-**Built in this conversion:** the contract and its tests; shared client with golden hash vectors; API; simulated checkers; keeper; examiner; web app (ask, live check, checker phone page, network page, landing page); passkey sign-in with sponsored fees (kept); timelocked upgrade, ownership and pause (kept); testnet evidence; deployment (kept).
+**Built in this conversion:** the contract and its tests; an example escrow contract that pays on Landed's answer; shared client with golden hash vectors; API; simulated checkers; keeper; examiner; web app (ask, live check, checker phone page, network page, landing page); passkey sign-in with sponsored fees (kept); timelocked upgrade, ownership and pause (kept); testnet evidence; deployment (kept).
 
 **Not carried over from payouts:** providers, the simulated bank, attestors, quotes, deposit addresses, T-bill collateral, Paystack, CCTP, the Circle-USDC instance and the Smart Account Kit wallet. They remain at the tag `payouts-v4`.
 

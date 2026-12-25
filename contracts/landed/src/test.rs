@@ -400,6 +400,24 @@ impl F {
             assert_eq!(p.reserved, *reserved.get(&(i as u8)).unwrap_or(&0), "reserved does not match the stakes held");
         }
         assert_eq!(deposits, t.deposits, "deposits drifted");
+        // A zone's list is exactly its checkers who are on duty, and nobody suspended is on duty.
+        let mut on_duty: BTreeMap<u32, Vec<Address>> = BTreeMap::new();
+        for a in self.checkers.borrow().iter() {
+            let p = self.checker(a);
+            assert!(!(p.suspended && p.available), "a suspended checker is on duty");
+            let list = on_duty.entry(p.zone).or_default();
+            if p.available {
+                list.push(a.clone());
+            }
+        }
+        for (zone, expected) in on_duty.iter() {
+            let listed: Vec<Address> = self.c().get_zone(zone).iter().collect();
+            assert!(listed.len() as u32 <= ZONE_CAP, "a zone holds more than its seats");
+            assert_eq!(listed.len(), expected.len(), "zone {} does not list exactly the checkers on duty", zone);
+            for a in expected {
+                assert!(listed.contains(a), "a checker on duty is missing from its zone's list");
+            }
+        }
         // No token is created or lost anywhere.
         assert_eq!(
             wallets + self.bal(&self.requester) + self.bal(&self.owner) + self.bal(&self.contract),
@@ -570,6 +588,9 @@ fn a_checker_who_does_not_show_up_is_penalised_and_replaced() {
     assert_eq!((ck.status, ck.deadline, ck.held, ck.slots.len()), (Status::Sealing, T0 + 121 + 120, NO_SHOW, 3));
     let pb = f.checker(&b);
     assert_eq!((pb.deposit, pb.reserved, pb.no_shows), (DEPOSIT - NO_SHOW, 0, 1));
+    // Whoever missed a check is taken off duty, so it is not drawn for the next one either.
+    assert!(!pb.available);
+    assert!(!f.c().get_zone(&ZONE).contains(&b));
     let sb = f.slot(&id, &b);
     assert_eq!((sb.state, sb.lost, sb.stake_held), (SlotState::NoShow, NO_SHOW, false));
     // A's sealed answer stays sealed.
@@ -624,7 +645,7 @@ fn sealing_and_then_hiding_costs_the_same_as_being_wrong() {
     f.c().advance(&id);
 
     let pb = f.checker(&b);
-    assert_eq!((pb.deposit, pb.reserved, pb.no_shows), (DEPOSIT - WRONG, 0, 1));
+    assert_eq!((pb.deposit, pb.reserved, pb.no_shows, pb.available), (DEPOSIT - WRONG, 0, 1, false));
     let ck = f.check(&id);
     assert_eq!((ck.status, ck.held), (Status::Deciding, WRONG));
     // One answer is public, so the next opinion is given in the open.
@@ -698,7 +719,7 @@ fn an_extra_checker_who_stays_away_is_penalised_and_replaced() {
     f.adv(91);
     f.c().advance(&id);
     let p1 = f.checker(&e1);
-    assert_eq!((p1.deposit, p1.reserved, p1.no_shows), (DEPOSIT - NO_SHOW, 0, 1));
+    assert_eq!((p1.deposit, p1.reserved, p1.no_shows, p1.available), (DEPOSIT - NO_SHOW, 0, 1, false));
     let ck = f.check(&id);
     assert_eq!((ck.status, ck.held, ck.slots.len()), (Status::Deciding, NO_SHOW, 4));
     let e2 = f.extra(&id);
@@ -707,6 +728,75 @@ fn an_extra_checker_who_stays_away_is_penalised_and_replaced() {
     f.c().decide(&id, &e2, &true, &f.photo(&e2));
     let each = (FEE - CUT + NO_SHOW + WRONG) / 2;
     assert_eq!((f.bal(&a) - wa, f.bal(&e2) - w2), (each, each));
+    f.check_invariants(&[id]);
+}
+
+#[test]
+fn a_checker_who_misses_a_check_stays_off_duty_until_it_comes_back() {
+    let f = F::with(3);
+    let mut ids = Vec::new();
+    let id = f.ask();
+    let (a, b) = f.pair(&id);
+    f.seal(&id, &a, true);
+    f.adv(121);
+    f.c().advance(&id);
+    assert_eq!(f.env.auths().len(), 0, "the contract took it off duty: nobody signed for that");
+    assert!(!f.checker(&b).available);
+    assert_eq!(f.c().get_zone(&ZONE).len(), 2);
+    let (x, y) = f.pair(&id);
+    let third = if x == a { y } else { x };
+    f.seal(&id, &third, true);
+    f.reveal(&id, &a, true);
+    f.reveal(&id, &third, true);
+    f.adv(45);
+    f.c().release_stakes(&id);
+    ids.push(id);
+
+    // While it is away, every new check goes to the other two.
+    for _ in 0..6 {
+        let id = f.ask();
+        let (p, q) = f.pair(&id);
+        assert!(p != b && q != b, "a checker who is off duty was picked");
+        f.answer_both(&id, true, true);
+        f.adv(45);
+        f.c().release_stakes(&id);
+        ids.push(id);
+    }
+    assert_eq!(f.checker(&b).right, 0);
+
+    // It comes back by itself, and is picked again.
+    f.c().set_available(&b, &true);
+    assert!(f.checker(&b).available && f.c().get_zone(&ZONE).contains(&b));
+    f.c().set_available(&a, &false);
+    let id = f.ask();
+    let (p, q) = f.pair(&id);
+    assert!(p == b || q == b);
+    ids.push(id);
+    f.check_invariants(&ids);
+}
+
+#[test]
+fn going_off_duty_does_not_excuse_a_check_already_assigned() {
+    let f = F::new();
+    let id = f.ask();
+    let (a, b) = f.pair(&id);
+    // B is picked, then goes off duty by itself: the job still counts.
+    f.c().set_available(&b, &false);
+    assert_eq!(f.checker(&b).reserved, STAKE);
+    f.seal(&id, &a, true);
+    f.adv(121);
+    f.c().advance(&id);
+    let pb = f.checker(&b);
+    assert_eq!((pb.deposit, pb.reserved, pb.no_shows, pb.available), (DEPOSIT - NO_SHOW, 0, 1, false));
+    // And it can still answer a check it was picked for while off duty.
+    let (x, y) = f.pair(&id);
+    let c = if x == a { y } else { x };
+    f.c().set_available(&c, &false);
+    f.seal(&id, &c, true);
+    f.reveal(&id, &a, true);
+    f.reveal(&id, &c, true);
+    assert_eq!(f.check(&id).status, Status::Final);
+    assert_eq!(f.checker(&c).right, 1);
     f.check_invariants(&[id]);
 }
 
@@ -1152,6 +1242,10 @@ fn three_failed_tests_suspend_a_checker_until_the_owner_reinstates_it() {
     }
     assert!(f.checker(&b).suspended);
     assert_eq!(f.checker(&a).deposit, DEPOSIT - 3 * STAKE);
+    // Suspended means off duty: out of the zone's list, and it cannot put itself back.
+    assert!(!f.checker(&a).available && !f.checker(&b).available);
+    assert_eq!(f.c().get_zone(&ZONE).len(), 0);
+    assert_err!(f.c().try_set_available(&a, &true), Error::Suspended);
     // Suspended checkers are not picked.
     assert_err!(
         f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE),
@@ -1163,9 +1257,26 @@ fn three_failed_tests_suspend_a_checker_until_the_owner_reinstates_it() {
     f.c().reinstate_checker(&a);
     f.c().reinstate_checker(&b);
     assert_eq!(f.env.auths()[0].0, f.owner);
+    // The suspension is lifted and the count to the next one starts again, but the record of
+    // failed tests stays, and so does what it does to the reliability score.
     let pa = f.checker(&a);
-    assert_eq!((pa.suspended, pa.tests_failed), (false, 0));
-    f.ask();
+    assert_eq!((pa.suspended, pa.strikes, pa.tests_failed, pa.available), (false, 0, 3, false));
+    // right 3 (it was on the winning side each time), tests_failed 3: round(100 * 4 / (3 + 6 + 2)) = 36.
+    // Wiping the failed tests would have made that 80.
+    assert_eq!(f.c().get_reliability(&a).0, 36);
+    // Back on duty is the checker's own step.
+    assert_err!(
+        f.c().try_create_check(&f.requester, &f.id(), &ZONE, &f.b32(1), &f.b32(2), &FEE),
+        Error::NotEnoughCheckers
+    );
+    f.c().set_available(&a, &true);
+    f.c().set_available(&b, &true);
+    let (id, salt) = f.ask_test(false);
+    f.answer_both(&id, true, true);
+    f.c().reveal_test(&id, &false, &salt);
+    let pa = f.checker(&a);
+    assert_eq!((pa.suspended, pa.strikes, pa.tests_failed), (false, 1, 4));
+    f.check_invariants(&[id]);
 }
 
 // ---------------------------------------------------------------------------
@@ -1199,15 +1310,57 @@ fn checkers_register_deposit_and_withdraw() {
 }
 
 #[test]
-fn a_zone_holds_a_limited_number_of_checkers() {
+fn a_zone_has_a_limited_number_of_seats_and_only_checkers_on_duty_take_one() {
     let f = F::with(0);
     for _ in 0..ZONE_CAP {
-        f.c().register_checker(&Address::generate(&f.env), &3);
+        f.add_checker(3, 0);
     }
-    assert_err!(f.c().try_register_checker(&Address::generate(&f.env), &3), Error::ZoneFull);
+    let all: Vec<Address> = f.checkers.borrow().clone();
+    let late = Address::generate(&f.env);
+    assert_err!(f.c().try_register_checker(&late, &3), Error::ZoneFull);
     // Another zone is unaffected.
-    f.c().register_checker(&Address::generate(&f.env), &4);
+    f.add_checker(4, 0);
     assert_eq!(f.c().get_zone(&3).len(), ZONE_CAP);
+
+    // A seat frees when someone goes off duty, and a newcomer can take it.
+    f.c().set_available(&all[0], &false);
+    assert_eq!(f.c().get_zone(&3).len(), ZONE_CAP - 1);
+    f.c().register_checker(&late, &3);
+    f.checkers.borrow_mut().push(late.clone());
+    // The one who left cannot come back until a seat is free again.
+    assert_err!(f.c().try_set_available(&all[0], &true), Error::ZoneFull);
+    assert!(!f.checker(&all[0]).available);
+    f.c().set_available(&all[1], &false);
+    f.c().set_available(&all[0], &true);
+    assert!(f.checker(&all[0]).available);
+    // Going on duty twice takes one seat, and going off duty twice is harmless.
+    f.c().set_available(&all[0], &true);
+    f.c().set_available(&all[1], &false);
+    assert_eq!(f.c().get_zone(&3).len(), ZONE_CAP);
+    f.check_invariants(&[]);
+}
+
+#[test]
+fn a_no_show_frees_its_seat_for_someone_else() {
+    // The zone is full. One checker misses a check, and that alone makes room for a newcomer.
+    let f = F::with(0);
+    for _ in 0..ZONE_CAP {
+        f.add_checker(ZONE, DEPOSIT);
+    }
+    let late = Address::generate(&f.env);
+    assert_err!(f.c().try_register_checker(&late, &ZONE), Error::ZoneFull);
+    let id = f.ask();
+    let (a, b) = f.pair(&id);
+    f.seal(&id, &a, true);
+    f.adv(121);
+    f.c().advance(&id);
+    assert!(!f.checker(&b).available);
+    // One left the list and nobody new joined it: the replacement was already on duty.
+    assert_eq!(f.c().get_zone(&ZONE).len(), ZONE_CAP - 1);
+    f.c().register_checker(&late, &ZONE);
+    f.checkers.borrow_mut().push(late);
+    assert_err!(f.c().try_set_available(&b, &true), Error::ZoneFull);
+    f.check_invariants(&[id]);
 }
 
 #[test]
@@ -1566,7 +1719,7 @@ fn random_run(seed: u64, steps: usize, checkers: usize, rules: Rules) {
             .into_iter()
             .filter(|(_, ck)| matches!(ck.status, Status::Sealing | Status::Revealing | Status::Deciding))
             .collect();
-        match rng.below(14) {
+        match rng.below(15) {
             0 | 1 => {
                 // A few checks at a time, so each one gets enough attention to finish.
                 if live.len() >= 4 {
@@ -1654,12 +1807,22 @@ fn random_run(seed: u64, steps: usize, checkers: usize, rules: Rules) {
                     2 => {
                         let _ = f.c().try_withdraw(&who, &((1 + rng.below(30) as i128) * U));
                     }
-                    3 => f.c().set_available(&who, &rng.chance(80)),
+                    3 => {
+                        // Refused when a suspended checker tries to go on duty.
+                        let _ = f.c().try_set_available(&who, &rng.chance(80));
+                    }
                     _ => {
                         if f.checker(&who).suspended {
                             f.c().reinstate_checker(&who);
                         }
                     }
+                }
+            }
+            13 => {
+                // A checker the contract took off duty comes back when it is free again.
+                let who = f.checkers.borrow()[rng.below(checkers as u64) as usize].clone();
+                if !f.checker(&who).available {
+                    let _ = f.c().try_set_available(&who, &true);
                 }
             }
             _ => f.adv(rng.below(8)),

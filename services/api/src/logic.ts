@@ -46,8 +46,8 @@ export function describeEvent(e: IndexedEvent, nameOf: (addr: string) => string,
     case "no_show":
       return line(
         d.hid_answer
-          ? `${who} sealed an answer and never opened it. It was charged ${money(d.penalty, code)}, the same as a wrong answer.`
-          : `${who} did not show up. It was charged ${money(d.penalty, code)} and replaced.`,
+          ? `${who} sealed an answer and never opened it. It was charged ${money(d.penalty, code)}, the same as a wrong answer${d.off_duty ? ", and taken off duty" : ""}.`
+          : `${who} did not show up. It was charged ${money(d.penalty, code)}${d.off_duty ? ", taken off duty" : ""} and replaced.`,
         "warn",
       );
     case "slashed":
@@ -159,7 +159,7 @@ export type Scenario = "honest" | "one_lies" | "one_absent" | "one_hides" | "bot
 export const SCENARIOS: Record<Scenario, { label: string; note: string; first: Behaviour; second: Behaviour; extra: Behaviour }> = {
   honest: { label: "Both go and look", note: "The two answers match and both checkers are paid at once.", first: "honest", second: "honest", extra: "honest" },
   one_lies: { label: "One lies", note: "The answers differ, a third checker decides, and the liar pays the two who were right.", first: "lie", second: "honest", extra: "honest" },
-  one_absent: { label: "One stays away", note: "It is charged a no-show penalty and replaced when the time to seal runs out.", first: "absent", second: "honest", extra: "honest" },
+  one_absent: { label: "One stays away", note: "When the time to seal runs out it is charged a no-show penalty, taken off duty and replaced.", first: "absent", second: "honest", extra: "honest" },
   one_hides: { label: "One hides its answer", note: "It seals, then never opens. That costs the same as a wrong answer, and one more checker answers.", first: "hide", second: "honest", extra: "honest" },
   both_lie: { label: "Both lie the same way", note: "They match, so they are paid. Only a hidden test catches this: try it with a hidden test.", first: "lie", second: "lie", extra: "lie" },
   liar_wins: { label: "A liar wins the vote", note: "One honest checker loses to two liars. Only a hidden test puts it right, and repays the honest one.", first: "honest", second: "lie", extra: "lie" },

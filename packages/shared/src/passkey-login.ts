@@ -7,7 +7,7 @@
 //
 // Signing in is a WebAuthn assertion over a one-time challenge from the server. It is
 // checked against the public key the account holds ON CHAIN, so a passkey only opens the
-// account it controls. It moves no money by itself: every payout action is still signed
+// account it controls. It moves no money by itself: every action is still signed
 // with the passkey and checked by the account's __check_auth.
 
 import { createHash, createPublicKey, verify as nodeVerify } from "node:crypto";

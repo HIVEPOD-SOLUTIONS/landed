@@ -1,6 +1,16 @@
 // Typed client for the Landed API. Money is an integer string everywhere.
 
-export interface DemoInfo {
+import type { Rules } from "@landed/shared-browser";
+
+export interface Zone {
+  id: number;
+  name: string;
+  note: string;
+  checkers: number;
+  on_duty: number;
+}
+
+export interface Info {
   demo_mode: boolean;
   network: string;
   contract_id: string;
@@ -8,107 +18,170 @@ export interface DemoInfo {
   token: { id: string; code: string; issuer: string; mode: string };
   passphrase: string;
   rpc: string;
-  fee_payer?: string;
-  smart_account?: { account_wasm_hash: string; webauthn_verifier: string; relayer_url: string };
-  providers: { id: "A" | "B"; name: string; address: string }[];
+  fee_payer: string;
+  zones: Zone[];
+  /** Bigints arrive as integer strings. */
+  rules: { [K in keyof Rules]: Rules[K] extends bigint ? string : Rules[K] };
+  /** The demo's made-up places. */
+  places: { id: string; zone: number; place: string; question: string }[];
+  scenarios: { id: string; label: string; note: string }[];
+  simulated_checkers: { id: string; name: string; address: string; zone: number }[];
   labels: string[];
-  tbill?: { code: string; haircutBps: number } | null;
-  attestors?: { count: number; threshold: number };
 }
 
-export interface QuoteResponse {
-  quote_id: string;
-  expires_at: number;
-  amount: string;
+export interface Question {
+  v: 1;
+  zone: number;
+  place: string;
+  place_id?: string;
+  question: string;
+}
+
+export interface Draft {
+  check_id: string;
+  question: Question;
+  zone: number;
+  zone_name: string;
   fee: string;
-  fee_bps: number;
-  fee_reason: { provider: string; label: "New" | "Good" | "Fair" | "Poor"; score: number };
-  total_to_lock: string;
-  fiat_minor: string;
-  currency: "NGN";
-  primary: { id: string; name: string; address: string; offered_fiat_minor: string };
-  backup: { id: string; name: string; address: string; offered_fiat_minor: string };
-  excluded: { name: string; reason: string }[];
-  primary_window_seconds: string;
-  backup_window_seconds: string;
-  late_penalty_bps: number;
-  on_failure: string;
-  mode: "wallet" | "deposit";
-  confirmer?: string | null;
-  deposit_id?: string;
-  deposit_address?: string;
-  funding_window_seconds?: string;
+  stake: string;
+  cut: string;
+  each_if_match: string;
+  wrong_penalty: string;
+  no_show_penalty: string;
+  eligible_checkers: number;
+  seal_window_seconds: string;
+  reveal_window_seconds: string;
+  decide_window_seconds: string;
+  simulated_place: boolean;
+  scenario: string | null;
+  what_happens: string;
 }
 
-export type Status = "AwaitingFunds" | "Cancelled" | "Quoted" | "ActivePrimary" | "ActiveBackup" | "ProofSubmitted" | "Disputed" | "Settled" | "Refunded";
+export type CheckStatus = "Draft" | "Sealing" | "Revealing" | "Deciding" | "Final" | "Refunded";
+export type SlotState = "Assigned" | "Sealed" | "Revealed" | "NoShow";
+export type Answer = "yes" | "no" | null;
+
+export interface SnapSlot {
+  checker: string;
+  name: string;
+  simulated: boolean;
+  state: SlotState;
+  hid: boolean;
+  /** The contract took this checker off duty when it missed this check. */
+  off_duty: boolean;
+  sealed_round: boolean;
+  answer: Answer;
+  evidence_hash: string | null;
+  evidence_url: string | null;
+  code: string;
+  lost: string;
+  paid: string;
+  stake_held: boolean;
+}
 
 export interface TimelineItem {
   at: string;
-  kind: string;
   text: string;
+  name: string;
   txHash: string;
+  tone: "ok" | "warn" | "bad";
   explorerUrl: string;
 }
 
-export interface BankTransfer {
-  reference: string;
-  provider: string;
-  amountMinor: string;
-  status: "pending" | "success" | "failed" | "invalid_account";
-  createdAt: number;
-  finalAt: number | null;
-}
-
-export interface PayoutSnapshot {
+export interface Snapshot {
   id: string;
-  status: Status;
+  status: CheckStatus;
   headline: string;
-  amount: string;
+  question: Question | null;
+  simulated_place: boolean;
+  zone: number;
+  zone_name: string;
+  requester: string;
   fee: string;
-  fiat_minor: string;
-  sender?: string;
-  confirmer?: string | null;
-  primary: { address: string; name: string };
-  backup: { address: string; name: string };
-  active_provider?: { address: string; name: string };
-  attempt?: number;
-  reserve_bps?: { primary: number; backup: number } | null;
-  /** Who opened a dispute and their record (informational: it moves no money). */
-  dispute?: { by: string; record: { opened: number; rejected: number; upheld: number; flagged: boolean } | null } | null;
-  held_penalty?: string;
-  held_penalty_tbill?: string;
-  dispute_bond?: string;
-  bond_held?: string;
-  collateral?: { primary: string; backup: string };
-  deadline?: string;
+  stake?: string;
+  held?: string;
+  answer: Answer;
+  deadline?: string | null;
   deadline_label?: string;
-  proof_grace?: string;
+  window_seconds?: string;
   seconds_left?: number | null;
-  timeline: TimelineItem[];
-  transfers: BankTransfer[];
-  contract_url?: string;
-  deposit?: { id: string; address: string; total: string; funding_deadline: string } | null;
   server_time: number;
+  release_after?: string;
+  stakes_released?: boolean;
+  test?: { known: "yes" | "no"; failed: number; to_insurance: string } | null;
+  scenario?: string | null;
+  slots: SnapSlot[];
+  timeline: TimelineItem[];
+  contract_url: string;
 }
 
-export interface ProviderRow {
-  id: "A" | "B";
-  name: string;
-  address: string;
-  rate_kobo_per_usdc: string;
-  /** Reserve (basis points of a payout) this provider must hold for its next payout; 12000 for a Poor provider. */
-  reserve_bps?: number | null;
-  online: boolean;
-  reliability: { score: number; jobs: number; label: "New" | "Good" | "Fair" | "Poor" } | null;
-  agent_state: string;
-  onchain: { active: boolean; deposit: string; reserved: string; delivered: number; missed: number; disputesLost: number; tbillDeposit?: string; tbillReserved?: string } | null;
+export interface Reliability {
+  score: number;
+  jobs: number;
+  label: "New" | "Good" | "Fair" | "Poor";
 }
+
+export interface CheckerRow {
+  address: string;
+  name: string;
+  simulated: boolean;
+  simulated_id: string | null;
+  online: boolean | null;
+  zone: number;
+  zone_name: string;
+  deposit: string;
+  reserved: string;
+  free: string;
+  available: boolean;
+  suspended: boolean;
+  right: number;
+  wrong: number;
+  noShows: number;
+  testsPassed: number;
+  testsFailed: number;
+  /** Failed hidden tests since the last reinstatement. The rules' limit suspends. */
+  strikes: number;
+  reliability: Reliability;
+  /** The check this checker missed, if that is why the contract took it off duty. */
+  off_duty_after_missing: string | null;
+}
+
+export interface Job {
+  check_id: string;
+  status: CheckStatus;
+  todo: "seal" | "reveal" | "decide" | null;
+  question: Question | null;
+  zone_name: string;
+  fee: string;
+  stake: string;
+  deadline: string | null;
+  code: string;
+  my: { state: SlotState; sealed_round: boolean; answer: Answer; lost: string; stake_held: boolean; paid: string; evidence_stored: boolean; off_duty: boolean };
+  answer: Answer;
+  others: { name: string; answer: Answer; code: string; evidence_url: string | null }[];
+}
+
+export interface SponsoredPrep {
+  xdr: string;
+  valid_until: number;
+  signers: { index: number; payload: string }[];
+}
+
+/** One action by one account. Each maps to exactly one contract call, built by the API. */
+export type Action =
+  | { action: "create_check"; check_id: string }
+  | { action: "register_checker"; zone: number }
+  | { action: "deposit" | "withdraw"; amount: string }
+  | { action: "set_available"; available: boolean }
+  | { action: "seal"; check_id: string; commitment: string }
+  | { action: "decide"; check_id: string; yes: boolean; evidence_hash: string }
+  | { action: "claim" };
 
 export class ApiFailure extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly body: any,
+    readonly body: unknown,
   ) {
     super(message);
   }
@@ -119,51 +192,43 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   try {
     res = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
   } catch {
-    throw new ApiFailure("Cannot reach the Landed API. Is the demo running?", 0, null);
+    throw new ApiFailure("The Landed API is not reachable right now.", 0, null);
   }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiFailure(json?.message ?? json?.error ?? `Request failed (${res.status})`, res.status, json);
   return json as T;
 }
 
-export interface SponsoredPrep {
-  xdr: string;
-  valid_until: number;
-  signers: { index: number; payload: string }[];
-}
-
-export type SponsoredAction =
-  | { action: "create_payout"; quote_id: string; caller: string }
-  | { action: "confirm" | "dispute"; payout_id: string; caller: string }
-  | { action: "pay_deposit"; payout_id: string; caller: string; amount?: string };
+type Tx = { hash: string; explorer_url: string };
 
 export const api = {
-  info: () => req<DemoInfo>("GET", "/demo/info"),
-  providers: () => req<{ providers: ProviderRow[]; contract_id: string; contract_url: string; totals: Record<string, string> | null }>("GET", "/v1/providers"),
-  quote: (b: { amount: string; currency: "NGN"; sender: string; mode?: "deposit"; confirmer?: string; recipient: { name: string; bank_code: string; account_number: string } }) => req<QuoteResponse>("POST", "/v1/quotes", b),
-  createPayout: (quoteId: string) => req<{ payout_id: string; xdr: string; network_passphrase: string }>("POST", "/v1/payouts", { quote_id: quoteId }),
-  action: (id: string, action: "confirm" | "dispute", caller: string) => req<{ xdr: string; network_passphrase: string }>("POST", `/v1/payouts/${id}/actions`, { action, caller }),
-  submit: (xdr: string) => req<{ hash: string; explorer_url: string }>("POST", "/v1/transactions", { xdr }),
-  payout: (id: string) => req<PayoutSnapshot>("GET", `/v1/payouts/${id}`),
-  recent: (sender: string) => req<{ payouts: { id: string; amount: string; fiat_minor: string; created_at: number; status: string }[] }>("GET", `/v1/payouts?sender=${sender}`),
-  kill: (id: string) => req<unknown>("POST", `/demo/providers/${id}/kill`),
-  revive: (id: string) => req<unknown>("POST", `/demo/providers/${id}/revive`),
-  reset: () => req<unknown>("POST", "/demo/reset"),
-  walletPrepare: (pub: string) => req<{ needs_trustline: boolean; xdr?: string; network_passphrase?: string }>("POST", "/demo/wallet/prepare", { public: pub }),
-  walletFund: (pub: string) => req<{ funded: boolean; balance: string }>("POST", "/demo/wallet/fund", { public: pub }),
-  payDeposit: (pub: string, payoutId: string, amount?: string) => req<{ xdr: string; network_passphrase: string }>("POST", "/demo/wallet/pay-deposit", { public: pub, payout_id: payoutId, amount }),
-  passkeyAccount: (publicKeyHex: string, credentialId?: string) => req<{ account: string; explorer_url: string }>("POST", "/demo/passkey/account", { public_key: publicKeyHex, credential_id: credentialId }),
+  info: () => req<Info>("GET", "/v1/info"),
+  draft: (b: { requester: string; zone: number; place: string; place_id?: string; question: string; fee: string; consent: boolean; scenario?: string }) => req<Draft>("POST", "/v1/checks", b),
+  check: (id: string) => req<Snapshot>("GET", `/v1/checks/${id}`),
+  recent: (requester: string) => req<{ checks: { id: string; zone_name: string; place: string; question: string; fee: string; created_at: number; status: CheckStatus; answer: Answer }[] }>("GET", `/v1/checks?requester=${requester}`),
+  result: (id: string) => req<Record<string, unknown>>("GET", `/v1/results/${id}`),
+  checkers: () => req<{ checkers: CheckerRow[]; totals: Record<string, string> | null; rules: Info["rules"]; zones: Zone[]; contract_id: string; contract_url: string }>("GET", "/v1/checkers"),
+  checker: (addr: string) => req<CheckerRow & { balance: string; claimable: string }>("GET", `/v1/checkers/${addr}`),
+  jobs: (addr: string) => req<{ jobs: Job[]; server_time: number }>("GET", `/v1/checkers/${addr}/jobs`),
+  /** For a classic key that pays its own fee: an unsigned transaction to sign. */
+  actionTx: (b: Action & { caller: string }) => req<{ xdr: string; network_passphrase: string }>("POST", "/v1/actions/tx", b),
+  submit: (xdr: string) => req<Tx>("POST", "/v1/transactions", { xdr }),
+  /** For a passkey account: the sponsor pays, the passkey signs the authorisation. */
+  sponsoredPrepare: (b: Action & { caller: string }) => req<SponsoredPrep>("POST", "/v1/sponsored/prepare", b),
+  sponsoredSubmit: (xdr: string, validUntil: number, signatures: { index: number; signature_scval: string }[]) => req<Tx & { fee_paid_by: string }>("POST", "/v1/sponsored/submit", { xdr, valid_until: validUntil, signatures }),
+  /** Opening a sealed answer needs no signature: the salt is the proof. The photo goes with it. */
+  reveal: (id: string, b: { checker: string; yes: boolean; salt: string; evidence_hash: string; data?: string }) => req<Tx & { evidence_stored: boolean; evidence_note: string | null }>("POST", `/v1/checks/${id}/reveal`, b),
+  evidence: (b: { check_id: string; checker: string; data: string }) => req<{ hash: string; url: string }>("POST", "/v1/evidence", b),
   passkeyRegister: (credentialId: string, publicKeyHex: string) => req<{ account: string; created: boolean; explorer_url: string }>("POST", "/v1/passkeys/register", { credential_id: credentialId, public_key: publicKeyHex }),
   passkeyChallenge: () => req<{ challenge: string }>("POST", "/v1/passkeys/challenge", {}),
   passkeyLogin: (b: { credential_id: string; challenge: string; authenticator_data: string; client_data_json: string; signature: string }) => req<{ account: string; explorer_url: string }>("POST", "/v1/passkeys/login", b),
-  cctpPlan: (recipient: string) => req<{ applies: boolean; note: string | null; hook_data: string; steps: string[]; caveats: string[]; contracts: Record<string, string> }>("GET", `/v1/cctp/plan?recipient=${encodeURIComponent(recipient)}`),
-  cctpAttestation: (burnHash: string) => req<{ status: "pending" | "complete"; message?: string; attestation?: string }>("GET", `/v1/cctp/attestation?tx=${encodeURIComponent(burnHash)}`),
-  cctpMint: (message: string, attestation: string) => req<{ hash: string; explorer_url: string; fee_paid_by: string }>("POST", "/v1/cctp/mint", { message, attestation }),
-  relayedPrepare: (payoutId: string, caller: string) => req<{ func: string; auth: string[]; sign_indexes: number[]; valid_until: number; fee_payer: string }>("POST", "/v1/relayed/prepare", { payout_id: payoutId, caller }),
-  relayedSubmit: (func: string, auth: string[]) => req<{ hash: string; status: string | null; explorer_url: string; fee_paid_by: string }>("POST", "/v1/relayed/submit", { func, auth }),
-  sponsoredPrepare: (payoutId: string, caller: string) => req<SponsoredPrep>("POST", "/v1/sponsored/prepare", { payout_id: payoutId, caller }),
-  /** Any sender action, signed with a passkey and paid for by the sponsor. */
-  sponsoredAction: (b: SponsoredAction) => req<SponsoredPrep>("POST", "/v1/sponsored/prepare", b),
-  sponsoredSubmit: (xdr: string, validUntil: number, signatures: { index: number; signature_scval: string }[]) => req<{ hash: string; explorer_url: string; fee_paid_by: string }>("POST", "/v1/sponsored/submit", { xdr, valid_until: validUntil, signatures }),
+  // --- demo only ---
+  walletPrepare: (pub: string) => req<{ needs_trustline: boolean; xdr?: string; network_passphrase?: string }>("POST", "/demo/wallet/prepare", { public: pub }),
+  walletFund: (pub: string) => req<{ funded: boolean; balance: string }>("POST", "/demo/wallet/fund", { public: pub }),
   balance: (pub: string) => req<{ balance: string }>("GET", `/demo/balance/${pub}`),
+  plan: (id: string, checker: string, behave: "honest" | "lie" | "absent" | "hide") => req<{ ok: boolean; name: string; behave: string }>("POST", `/demo/checks/${id}/plan`, { checker, behave }),
+  hiddenTest: (b: { place_id?: string; scenario?: string }) => req<{ check_id: string }>("POST", "/demo/hidden-test", b),
+  duty: (b: { zone: number; mode?: "all"; keep?: number; hold?: boolean }) => req<{ ok: boolean; on_duty: string[]; off_duty: string[]; they_return: string | null }>("POST", "/demo/duty", b),
+  practice: (checker: string) => req<{ check_id: string; partner: string; place: string; question: string; hint: "yes" | "no" }>("POST", "/demo/practice", { checker }),
+  reset: () => req<{ ok: boolean; message: string }>("POST", "/demo/reset"),
 };

@@ -1,15 +1,28 @@
-# Interviews about failed payouts (OWNER to fill in)
+# Interviews (OWNER to fill in)
 
-The PRD's market-fit target is five conversations with people who send or receive cross-border payments, or who run payout/remittance products. These notes are the evidence behind the "market fit" judging criterion, so write down what people actually said, including the discouraging parts.
+The market-fit question for Landed is whether anyone would pay for a yes/no about a place that does not rest on one person's word. Five conversations are enough to start. Write down what people actually said, including the discouraging parts.
+
+Good people to ask: someone abroad who is building or renting in Nigeria; someone who runs an escrow, lending or payments product; someone in an aid or grant programme that monitors projects; a field agent or site inspector; someone who has been paid for errands through an app.
 
 ## Questions
 
-1. In the last year, did a payment you sent or received across a border fail, stall or arrive late? What happened, and how long until it was fixed?
-2. What did you do while waiting (support ticket, calling the provider, re-sending)? What did it cost you?
-3. If a payout were guaranteed to either arrive or come straight back (plus compensation), would that change which service you use? Would you pay for it? How much?
-4. (Providers / integrators) How often do your payouts fail or run late? What counts as "late"? Would you accept locking a deposit equal to the amount at risk? Would you accept a 2% penalty for missing a deadline?
-5. (Providers) Is 10 minutes a fair deadline for a bank transfer that may show as pending?
-6. What would you need to see before trusting a system like this with real money?
+**For people who need something checked**
+
+1. In the last year, did you need to know whether something was true at a place you could not get to? What was it, and how did you find out?
+2. Who went to look, and how did you decide to trust them? Did it ever turn out to be wrong, late or faked?
+3. What did it cost, in money and in days?
+4. If two strangers who did not know each other each went, and each stood to lose money for lying, would you trust their matching answer more than one person you know? Why or why not?
+5. Is yes/no enough, or do you need to see the photos, or a report? What would you pay for one check?
+
+**For people who might be checkers**
+
+6. Would you travel across your area to take a photo and answer one question? For how much? How far?
+7. Would you put down a deposit you lose part of if you lie or do not show up? How much is too much?
+8. What would make you worry about your safety or privacy doing this?
+
+**For both**
+
+9. What would you need to see before using this with real money?
 
 ## Notes
 
@@ -23,8 +36,9 @@ The PRD's market-fit target is five conversations with people who send or receiv
 
 ## Summary (after five)
 
-- How many had a failed payout in the last year:
-- Typical time to resolve:
-- Would pay for a guarantee (yes / no / depends), and how much:
-- Providers: accept the 100% reserve? the 2% penalty? the deadline?
+- How many needed a remote check in the last year, and for what:
+- What they pay today, and how long it takes:
+- Would trust two staked strangers (yes / no / depends):
+- Is yes/no enough:
+- Checkers: accept a deposit? how far would they go? for how much?
 - Biggest objection:

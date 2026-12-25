@@ -1,6 +1,6 @@
 //! A smart account controlled by one passkey (WebAuthn, ES256 / P-256).
 //!
-//! It lets a recipient confirm a payout with a fingerprint or face scan. A
+//! It lets a person act on Landed with a fingerprint or face scan and no seed phrase. A
 //! transaction names this contract as the authoriser, and `__check_auth` accepts
 //! it only if the passkey signed exactly that authorisation:
 //!

@@ -9,6 +9,7 @@ pub enum Error {
     CheckNotFound = 3,
     CheckerNotFound = 4,
     CheckerExists = 5,
+    /// The zone already has all the checkers it can hold ON DUTY.
     ZoneFull = 6,
     /// The zone has fewer than two eligible checkers for this check.
     NotEnoughCheckers = 7,
@@ -32,6 +33,8 @@ pub enum Error {
     InsufficientUnreserved = 22,
     NothingToRelease = 23,
     InvalidZone = 24,
+    /// A suspended checker cannot go on duty. Only the owner lifts a suspension.
+    Suspended = 25,
     NoUpgradePending = 42,
     UpgradeNotReady = 43,
     UpgradePending = 44,
@@ -98,7 +101,7 @@ pub struct Rules {
     pub hold_period: u64,
     /// Most checkers ever assigned to one check.
     pub max_checkers: u32,
-    /// A checker is suspended at this many failed hidden tests.
+    /// A checker is suspended at this many failed hidden tests (since it was last reinstated).
     pub max_failed_tests: u32,
 }
 
@@ -109,7 +112,8 @@ pub struct Checker {
     pub deposit: i128,
     /// Part of the deposit reserved as stake for live checks. Never more than the deposit.
     pub reserved: i128,
-    /// Off duty when false: not picked for new checks.
+    /// On duty when true: in the zone's list and so in the draw. A checker who misses a check is
+    /// taken off duty and has to come back by itself.
     pub available: bool,
     /// Set after too many failed hidden tests. Only the owner can lift it.
     pub suspended: bool,
@@ -117,7 +121,10 @@ pub struct Checker {
     pub wrong: u32,
     pub no_shows: u32,
     pub tests_passed: u32,
+    /// Every hidden test ever failed. Never reset: it is part of the public record.
     pub tests_failed: u32,
+    /// Hidden tests failed since the last reinstatement. Reaching `max_failed_tests` suspends.
+    pub strikes: u32,
 }
 
 #[contracttype]
@@ -216,7 +223,7 @@ pub enum DataKey {
     PendingUpgrade,
     Check(BytesN<32>),
     Checker(Address),
-    /// The checkers registered in a zone.
+    /// The checkers ON DUTY in a zone: the list the draw picks from.
     Zone(u32),
     Claimable(Address),
 }

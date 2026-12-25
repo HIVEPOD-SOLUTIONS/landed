@@ -52,12 +52,13 @@ case "$cmd" in
     : > "$LOGFILE"
     setsid npm run demo >>"$LOGFILE" 2>&1 < /dev/null &
     echo $! > "$PIDFILE"
-    echo "Starting Landed in the background (first run takes 2-3 minutes)..."
+    echo "Starting Landed in the background (the first run takes about four minutes)..."
     for _ in $(seq 1 360); do
       if curl -fs "$URL/health" >/dev/null 2>&1; then
         echo "Landed is live: $URL"
         echo "  ./landed status | ./landed logs | ./landed stop"
-        command -v xdg-open >/dev/null && xdg-open "$URL" >/dev/null 2>&1 || true
+        # LANDED_NO_OPEN=1 leaves the browser alone (scripts, servers).
+        [ -z "${LANDED_NO_OPEN:-}" ] && command -v xdg-open >/dev/null && xdg-open "$URL" >/dev/null 2>&1 || true
         exit 0
       fi
       alive || { echo "It stopped early. Last lines:"; tail -20 "$LOGFILE"; exit 1; }

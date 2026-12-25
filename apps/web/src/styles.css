@@ -3,7 +3,7 @@
   docs/design/mobile-design-system.html). Same tokens and components: dark only, DM Sans for reading,
   Space Mono for data and evidence, one blue accent, colour that carries meaning (sage done, amber
   attention, red stopped, gold for chain and simulated details), depth from surface and border, no shadows.
-  The Landed-only pieces (countdown, provider cards, timeline, demo panel) are at the end, on the same tokens.
+  The Landed-only pieces (countdown, answer, checker cards, photos, timeline, demo panel) are at the end, on the same tokens.
 */
 
 :root {
@@ -1096,7 +1096,7 @@ details[open] > summary .chev { transform: none; }
 
 /* ================= Landed-only pieces, on the same tokens ================= */
 
-/* Live payout: the countdown is the hero number. */
+/* Live check: the countdown is the hero number. */
 .countdown {
   font-family: var(--font-mono);
   font-size: 44px;
@@ -1108,26 +1108,117 @@ details[open] > summary .chev { transform: none; }
 
 .countdown.late { color: var(--amber); }
 
-/* Main and backup provider, side by side. */
-.prov {
-  border: 1px solid var(--bd);
-  border-radius: var(--r-xl);
-  background: var(--bg-2);
-  padding: 14px;
-  min-width: 0;
-  transition: border-color var(--dur-standard), background-color var(--dur-standard);
+/* The answer, once it is final: the one big word on the page. Sage for yes, text colour for no; the word carries the meaning. */
+.answer {
+  font-size: 56px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }
 
-.prov.active {
-  border-color: rgba(10, 10, 232, 0.5);
-  background: rgba(10, 10, 232, 0.12);
-}
+.answer-yes { color: var(--sage); }
+.answer-no { color: var(--tx-0); }
+
+.text-bad { color: var(--red-alert); }
 
 .prov-name {
   font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
+}
+
+/* One checker on a check: who, what it did, its code, and its picture. */
+.slots {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 14px;
+  align-items: start;
+  padding: 14px;
+  border: 1px solid var(--bd);
+  border-radius: var(--r-xl);
+  background: var(--bg-2);
+}
+
+.slot-won { border-color: var(--bd-sage); background: rgba(143, 174, 130, 0.07); }
+.slot-lost { border-color: rgba(224, 82, 82, 0.35); background: rgba(224, 82, 82, 0.06); }
+.slot-main { min-width: 0; }
+
+.slot-photo {
+  display: block;
+  width: 96px;
+  height: 72px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--bd);
+  background: var(--bg-0);
+  overflow: hidden;
+}
+
+.slot-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+.slot-photo-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--tx-2);
+}
+
+/* The checker's camera preview and the photo it took. */
+.photo {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--bd);
+  background: var(--bg-0);
+}
+
+/* The one-time code a checker must show: large enough to copy onto paper. */
+.code-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: var(--r-xl);
+  border: 1px solid var(--bd);
+  background: var(--bg-0);
+}
+
+.code-big {
+  font-family: var(--font-mono);
+  font-size: 34px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+}
+
+/* A checkbox with a sentence beside it (the safety rule on the Ask form). */
+.check-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  cursor: pointer;
+}
+
+.check-row input {
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--blue);
+}
+
+/* A panel that reports something stopped or refused. */
+.panel-bad {
+  border-color: rgba(224, 82, 82, 0.35);
+  background: linear-gradient(135deg, rgba(224, 82, 82, 0.08), var(--bg-1) 60%);
 }
 
 /* What happened: one line per on-chain step, each with its transaction. */
@@ -1165,10 +1256,17 @@ details[open] > summary .chev { transform: none; }
   color: var(--sage);
 }
 
-.timeline > li.wait .tl-dot {
+.timeline > li.wait .tl-dot,
+.timeline > li.warn .tl-dot {
   border-color: rgba(232, 168, 56, 0.35);
   background: rgba(232, 168, 56, 0.1);
   color: var(--amber);
+}
+
+.timeline > li.bad .tl-dot {
+  border-color: rgba(224, 82, 82, 0.35);
+  background: rgba(224, 82, 82, 0.1);
+  color: var(--red-alert);
 }
 
 .tl-text { font-size: 14px; line-height: 1.55; }
@@ -1190,25 +1288,3 @@ details[open] > summary .chev { transform: none; }
   border-color: var(--bd-gold);
   background: rgba(201, 168, 76, 0.06);
 }
-
-/* Bridge steps (Circle CCTP). */
-.steps > li {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  gap: 10px;
-  align-items: start;
-  padding: 6px 0;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--tx-1);
-}
-
-.steps > li[data-state="done"] { color: var(--tx-0); }
-.steps > li[data-state="done"] .step-mark { color: var(--sage); }
-.steps > li[data-state="running"] { color: var(--tx-0); }
-.steps > li[data-state="running"] .step-mark { color: var(--blue-light); }
-.step-mark { display: inline-flex; padding-top: 2px; color: var(--tx-2); }
-
-.list-plain > li { font-size: 13px; line-height: 1.5; color: var(--tx-1); padding: 3px 0; }
-ol.list-plain { list-style: decimal; padding-left: 20px; }
-ul.list-plain { list-style: disc; padding-left: 20px; }

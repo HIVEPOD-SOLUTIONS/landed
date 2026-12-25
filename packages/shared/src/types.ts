@@ -68,13 +68,17 @@ export interface CheckerView {
   zone: number;
   deposit: bigint;
   reserved: bigint;
+  /** On duty: in the zone's list and so in the draw. The contract takes a checker who misses a check off duty. */
   available: boolean;
   suspended: boolean;
   right: number;
   wrong: number;
   noShows: number;
   testsPassed: number;
+  /** Every hidden test ever failed. Never reset. */
   testsFailed: number;
+  /** Hidden tests failed since the last reinstatement. Reaching the rules' limit suspends. */
+  strikes: number;
 }
 
 /** Every token the contract holds is in exactly one of these. */

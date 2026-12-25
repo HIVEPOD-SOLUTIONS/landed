@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import { LandedChain, STATE_DIR, installCrashGuard, loadState, type QuestionRecord } from "@landed/shared";
+import { LandedChain, ONE, STATE_DIR, installCrashGuard, loadState, type QuestionRecord } from "@landed/shared";
 import { createChecker, type Behaviour } from "./agent.js";
 
 installCrashGuard("checker");
@@ -28,6 +28,8 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return body;
 }
 
+const depositTarget = BigInt(process.env.CHECKER_DEPOSIT ?? "100") * ONE;
+
 const agent = createChecker({
   id: me.id,
   name: me.name,
@@ -49,7 +51,19 @@ const agent = createChecker({
     await api("/v1/evidence", { method: "POST", body: JSON.stringify({ check_id: id, checker: me.account.public, data: Buffer.from(svg, "utf8").toString("base64") }) });
   },
   setAvailable: (on) => chain.setAvailable(me.account.secret, on),
-  isAvailable: async () => (await chain.getChecker(me.account.public))?.available ?? false,
+  profile: () => chain.getChecker(me.account.public),
+  askReinstate: async () => {
+    await api("/internal/reinstate", { method: "POST", body: JSON.stringify({ checker: me.account.public }) });
+  },
+  topUp: async (amount) => {
+    // The wallet is refilled by the demo faucet (a self-issued test token), then the deposit from the wallet.
+    if ((await chain.tokenBalance(s.tokenId, me.account.public)) < amount) await api("/demo/wallet/fund", { method: "POST", body: JSON.stringify({ public: me.account.public }) });
+    await chain.deposit(me.account.secret, amount);
+  },
+  // Deposits only ever shrink (penalties come out of them; earnings go to the wallet), so a demo
+  // that runs for days would run its simulated checkers dry. Refill at half.
+  depositTarget,
+  depositFloor: depositTarget / 2n,
   createdCount: async () => (await api<{ count: number }>("/internal/created-count")).count,
 });
 

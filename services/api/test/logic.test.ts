@@ -53,6 +53,9 @@ describe("plain-words timeline", () => {
   it("tells a no-show from a hidden answer, and a lost vote from a failed test", () => {
     expect(text("no_show", { checker: "GA", penalty: String(ONE), hid_answer: false })).toBe("Checker A (simulated) did not show up. It was charged 1.00 tUSDC and replaced.");
     expect(text("no_show", { checker: "GA", penalty: String(5n * ONE), hid_answer: true })).toContain("sealed an answer and never opened it. It was charged 5.00 tUSDC");
+    // The contract also took it off duty (it was on duty until then), and the timeline says so.
+    expect(text("no_show", { checker: "GA", penalty: String(ONE), hid_answer: false, off_duty: true })).toBe("Checker A (simulated) did not show up. It was charged 1.00 tUSDC, taken off duty and replaced.");
+    expect(text("no_show", { checker: "GA", penalty: String(5n * ONE), hid_answer: true, off_duty: true })).toMatch(/the same as a wrong answer, and taken off duty\.$/);
     expect(text("slashed", { checker: "GB", amount: String(5n * ONE), reason: 0 })).toBe("Checker B (simulated)'s answer lost. It was charged 5.00 tUSDC.");
     expect(text("slashed", { checker: "GB", amount: String(10n * ONE), reason: 1 })).toBe("A hidden test proved Checker B (simulated) wrong. It lost 10.00 tUSDC of its stake.");
     expect(describeEvent(ev("slashed", { checker: "GB", amount: "1", reason: 1 }), names, "tUSDC")!.tone).toBe("bad");

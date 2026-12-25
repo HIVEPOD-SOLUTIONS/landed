@@ -14,7 +14,7 @@ import {
   BASE_FEE,
 } from "@stellar/stellar-sdk";
 import { addr, bool, bytes, i128, structScVal, u32, u64, unhex, hex } from "./encoding.js";
-import { SubmitError, submitAndConfirm } from "./submit.js";
+import { SubmitError, prepareWithHeadroom, submitAndConfirm } from "./submit.js";
 import type { Answer, CheckView, CheckerView, Rules, SlotState, SlotView, Status, Tier, Totals } from "./types.js";
 
 export interface TxResult {
@@ -111,6 +111,7 @@ export function checkerFromNative(n: any): CheckerView {
     noShows: Number(n.no_shows),
     testsPassed: Number(n.tests_passed),
     testsFailed: Number(n.tests_failed),
+    strikes: Number(n.strikes ?? 0),
   };
 }
 
@@ -252,7 +253,7 @@ export class LandedChain {
       .addOperation(new Contract(contractId).call(method, ...args))
       .setTimeout(120)
       .build();
-    const prepared = await this.server.prepareTransaction(tx);
+    const prepared = await prepareWithHeadroom(this.server, tx);
     return prepared.toXDR();
   }
 
@@ -266,7 +267,7 @@ export class LandedChain {
       .build();
     let prepared;
     try {
-      prepared = await this.server.prepareTransaction(tx);
+      prepared = await prepareWithHeadroom(this.server, tx);
     } catch (e) {
       throw new ChainError(method, e instanceof Error ? e.message : String(e));
     }
@@ -447,6 +448,7 @@ export const ContractError = {
   InsufficientUnreserved: 22,
   NothingToRelease: 23,
   InvalidZone: 24,
+  Suspended: 25,
   NoUpgradePending: 42,
   UpgradeNotReady: 43,
   UpgradePending: 44,
@@ -462,7 +464,7 @@ export const CONTRACT_ERROR_TEXT: Record<number, string> = {
   3: "That check does not exist.",
   4: "That account is not registered as a checker.",
   5: "That account is already a checker.",
-  6: "That zone is full.",
+  6: "That zone has all the checkers on duty it can hold right now. Try again later, or pick another zone.",
   7: "This zone does not have two checkers free for this check right now. Try a smaller fee, another zone, or later.",
   8: "The fee is outside the allowed range.",
   9: "The check is not at that step.",
@@ -481,6 +483,7 @@ export const CONTRACT_ERROR_TEXT: Record<number, string> = {
   22: "That much of the deposit is not free: part of it is reserved for live checks.",
   23: "The stakes were already released.",
   24: "That zone is not valid.",
+  25: "This checker is suspended after failed hidden tests, so it cannot go on duty. Only the contract's owner can lift a suspension.",
   42: "No upgrade is announced.",
   43: "The upgrade's waiting time is not over.",
   44: "An upgrade is already announced.",
