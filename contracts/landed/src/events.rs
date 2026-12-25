@@ -1,104 +1,162 @@
-//! One event per state change. Events never carry personal data: only
-//! payout IDs, provider addresses, attempts and amounts.
+//! One event per state change. Events never carry personal data: only check
+//! IDs, addresses, answers, hashes and amounts. The question text is not here.
 
 use soroban_sdk::{contractevent, Address, BytesN};
 
 #[contractevent]
 pub struct Created {
     #[topic]
-    pub payout_id: BytesN<32>,
-    pub sender: Address,
-    pub primary: Address,
-    pub backup: Address,
-    pub amount: i128,
+    pub check_id: BytesN<32>,
+    pub requester: Address,
+    pub zone: u32,
     pub fee: i128,
+    pub stake: i128,
+    pub deadline: u64,
+}
+
+/// A checker was picked. `sealed_round` is false for an extra answer given in the open.
+#[contractevent]
+pub struct Assigned {
+    #[topic]
+    pub check_id: BytesN<32>,
+    pub checker: Address,
+    pub sealed_round: bool,
     pub deadline: u64,
 }
 
 #[contractevent]
-pub struct FailedOver {
+pub struct Sealed {
     #[topic]
-    pub payout_id: BytesN<32>,
-    pub provider: Address,
-    pub attempt: u32,
+    pub check_id: BytesN<32>,
+    pub checker: Address,
+}
+
+/// Both answers are sealed; reveals are open until `deadline`.
+#[contractevent]
+pub struct RevealOpen {
+    #[topic]
+    pub check_id: BytesN<32>,
+    pub deadline: u64,
+}
+
+#[contractevent]
+pub struct Revealed {
+    #[topic]
+    pub check_id: BytesN<32>,
+    pub checker: Address,
+    pub yes: bool,
+    pub evidence: BytesN<32>,
+    pub sealed_round: bool,
+}
+
+/// A checker did not answer in time. `hid_answer` is true when it sealed and never revealed.
+#[contractevent]
+pub struct NoShow {
+    #[topic]
+    pub check_id: BytesN<32>,
+    pub checker: Address,
     pub penalty: i128,
-    pub new_deadline: u64,
+    pub hid_answer: bool,
+}
+
+/// `reason`: 0 = its answer lost, 1 = a hidden test proved it wrong.
+#[contractevent]
+pub struct Slashed {
+    #[topic]
+    pub check_id: BytesN<32>,
+    pub checker: Address,
+    pub amount: i128,
+    pub reason: u32,
 }
 
 #[contractevent]
-pub struct Proof {
+pub struct Paid {
     #[topic]
-    pub payout_id: BytesN<32>,
-    pub provider: Address,
-    pub attempt: u32,
-    pub receipt_hash: BytesN<32>,
-    pub dispute_deadline: u64,
+    pub check_id: BytesN<32>,
+    pub checker: Address,
+    pub amount: i128,
 }
 
 #[contractevent]
-pub struct Confirmed {
+pub struct Final {
     #[topic]
-    pub payout_id: BytesN<32>,
-    pub provider: Address,
-    pub attempt: u32,
-    pub by: Address,
-}
-
-#[contractevent]
-pub struct Disputed {
-    #[topic]
-    pub payout_id: BytesN<32>,
-    pub provider: Address,
-    pub attempt: u32,
-    pub by: Address,
-    pub reason_hash: BytesN<32>,
-    pub arbiter_deadline: u64,
-}
-
-#[contractevent]
-pub struct Resolved {
-    #[topic]
-    pub payout_id: BytesN<32>,
-    pub provider: Address,
-    pub attempt: u32,
-    pub provider_wins: bool,
-}
-
-#[contractevent]
-pub struct Settled {
-    #[topic]
-    pub payout_id: BytesN<32>,
-    pub provider: Address,
-    pub attempt: u32,
-    pub to_provider: i128,
+    pub check_id: BytesN<32>,
+    pub yes: bool,
     pub protocol_fee: i128,
-    pub bonus: i128,
+    /// Penalties and slashes shared by the two who were right.
+    pub from_others: i128,
+    pub release_after: u64,
 }
 
 #[contractevent]
 pub struct Refunded {
     #[topic]
-    pub payout_id: BytesN<32>,
-    pub sender: Address,
-    pub attempt: u32,
-    pub to_sender: i128,
+    pub check_id: BytesN<32>,
+    pub requester: Address,
+    pub amount: i128,
     pub penalties_included: i128,
-    pub reason: u32,
 }
 
 #[contractevent]
-pub struct Penalized {
+pub struct StakesReleased {
     #[topic]
-    pub payout_id: BytesN<32>,
-    pub provider: Address,
-    pub attempt: u32,
-    pub amount: i128,
-    /// 0 = late penalty, 1 = fraud slash to the insurance pool.
-    pub kind: u32,
-    /// true when `amount` is in the T-bill token instead of the main token.
-    pub tbill: bool,
+    pub check_id: BytesN<32>,
 }
 
+#[contractevent]
+pub struct TestRevealed {
+    #[topic]
+    pub check_id: BytesN<32>,
+    pub yes: bool,
+    pub failed: u32,
+    pub to_insurance: i128,
+}
+
+/// A checker who was right, but lost to a wrong majority, got back what it lost.
+#[contractevent]
+pub struct Repaid {
+    #[topic]
+    pub check_id: BytesN<32>,
+    pub checker: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct CheckerRegistered {
+    #[topic]
+    pub checker: Address,
+    pub zone: u32,
+}
+
+#[contractevent]
+pub struct Deposited {
+    #[topic]
+    pub checker: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct Withdrawn {
+    #[topic]
+    pub checker: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct Availability {
+    #[topic]
+    pub checker: Address,
+    pub available: bool,
+}
+
+#[contractevent]
+pub struct Suspended {
+    #[topic]
+    pub checker: Address,
+    pub suspended: bool,
+}
+
+/// A payment could not be delivered and waits to be claimed.
 #[contractevent]
 pub struct Claimable {
     #[topic]
@@ -107,74 +165,17 @@ pub struct Claimable {
 }
 
 #[contractevent]
-pub struct DepositCreated {
-    #[topic]
-    pub payout_id: BytesN<32>,
-    pub deposit_id: u64,
-    pub sender: Address,
-    pub amount: i128,
-    pub fee: i128,
-    pub funding_deadline: u64,
-}
-
-#[contractevent]
-pub struct Funded {
-    #[topic]
-    pub payout_id: BytesN<32>,
-    pub deposit_id: u64,
-    pub tx_hash: BytesN<32>,
-    pub amount: i128,
-    pub deadline: u64,
-}
-
-#[contractevent]
-pub struct Cancelled {
-    #[topic]
-    pub payout_id: BytesN<32>,
-    pub deposit_id: u64,
-}
-
-#[contractevent]
-pub struct StrayRefunded {
-    #[topic]
-    pub tx_hash: BytesN<32>,
-    pub to: Address,
-    pub amount: i128,
-}
-
-#[contractevent]
-pub struct BondReleased {
-    #[topic]
-    pub payout_id: BytesN<32>,
-    pub to: Address,
-    pub amount: i128,
-    /// true = the dispute was rejected and the bond went to the provider.
-    pub forfeited: bool,
-}
-
-#[contractevent]
-pub struct TbillPaid {
-    #[topic]
-    pub payout_id: BytesN<32>,
-    pub to: Address,
-    pub amount: i128,
-}
-
-#[contractevent]
 pub struct UpgradeProposed {
-    #[topic]
     pub wasm_hash: BytesN<32>,
     pub executable_at: u64,
 }
 
 #[contractevent]
 pub struct UpgradeCancelled {
-    #[topic]
     pub wasm_hash: BytesN<32>,
 }
 
 #[contractevent]
 pub struct Upgraded {
-    #[topic]
     pub wasm_hash: BytesN<32>,
 }
