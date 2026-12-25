@@ -10,13 +10,15 @@
 //   4. deploys the Landed check contract, or reuses the one in the state folder. If the contract
 //      code changed, it is upgraded in place through its timelock, unless the new code stores its
 //      records differently: then a NEW contract is deployed with the same accounts and token
-//   5. registers four SIMULATED checkers in the demo zone and funds their deposits
+//   5. registers seven SIMULATED checkers in the demo zone, each with a (simulated) ID desk statement
+//      and a draw chain, and funds their deposits; sets the ID desk the contract trusts
 // Keys are throwaway testnet keys written to .landed-checks/state.json (gitignored).
 
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { Asset, Operation, hash } from "@stellar/stellar-sdk";
 import {
+  CHAIN_LENGTH,
   CHECKER_PORT_BASE,
   DEFAULT_PORTS,
   DEMO_RULES,
@@ -28,6 +30,11 @@ import {
   TESTNET_RPC,
   addr,
   dataLayout,
+  deskPublicBytes,
+  locateChain,
+  personIdentity,
+  signAttestation,
+  simulatedChain,
   deployContract,
   deployedDataLayout,
   ensureAssetContract,
@@ -54,6 +61,11 @@ import {
 
 const log = (m: string) => console.log(`[setup] ${m}`);
 const args = new Set(process.argv.slice(2));
+
+/** The simulated checkers. Seven, so that an appeal's panel of three can be drawn from checkers who answered nothing before. */
+const CHECKER_IDS = ["A", "B", "C", "D", "E", "F", "G"];
+/** The ID desk's statement about a simulated checker lasts this long; each start renews it when it runs low. */
+const SIMULATED_IDENTITY_SECONDS = 14n * 86_400n;
 
 /** What each simulated checker keeps on deposit. Enough for ten checks at the demo fee at once. */
 const CHECKER_DEPOSIT = BigInt(process.env.CHECKER_DEPOSIT ?? "100") * ONE;
@@ -142,7 +154,7 @@ export async function setup(opts: { fresh?: boolean; newContract?: boolean } = {
 
   // A new contract for an existing deployment reuses its funded accounts and its token.
   const accounts = keep
-    ? { admin: keep.admin, examiner: keep.examiner, keeper: keep.keeper, keeper2: keep.keeper2, sponsor: keep.sponsor, issuer: keep.issuer, requester: keep.requester, tester1: keep.testers[0]!, tester2: keep.testers[1]! }
+    ? { admin: keep.admin, examiner: keep.examiner, keeper: keep.keeper, keeper2: keep.keeper2, sponsor: keep.sponsor, issuer: keep.issuer, requester: keep.requester, tester1: keep.testers[0]!, tester2: keep.testers[1]!, gateway: keep.gateway ?? newKeyPair() }
     : {
         admin: newKeyPair(),
         examiner: newKeyPair(),
@@ -153,8 +165,12 @@ export async function setup(opts: { fresh?: boolean; newContract?: boolean } = {
         requester: newKeyPair(),
         tester1: newKeyPair(),
         tester2: newKeyPair(),
+        gateway: newKeyPair(),
       };
-  const checkerKeys = keep ? keep.checkers.map((c) => ({ id: c.id, kp: c.account })) : ["A", "B", "C", "D"].map((id) => ({ id, kp: newKeyPair() }));
+  // The ID desk only signs; it holds no funds, so it needs no account on the network.
+  const desk = keep?.desk ?? newKeyPair();
+  const deskSalt = keep?.deskSalt ?? randomBytes(16).toString("hex");
+  const checkerKeys = CHECKER_IDS.map((id) => ({ id, kp: keep?.checkers.find((c) => c.id === id)?.account ?? newKeyPair() }));
   // The upgrade timelock (seconds): short for the demo, days for real money. It can only be raised later.
   const upgradeDelaySeconds = Number(process.env.UPGRADE_DELAY_S ?? keep?.upgradeDelaySeconds ?? 60);
   const tokenCode = keep?.tokenCode ?? "tUSDC";
@@ -164,6 +180,19 @@ export async function setup(opts: { fresh?: boolean; newContract?: boolean } = {
   if (keep) {
     tokenId = keep.tokenId;
     log(`keeping the accounts and the token ${tokenCode} (${tokenId})`);
+    // Accounts this deployment did not have before: more simulated checkers, and the x402 gateway.
+    const known = new Set([keep.gateway?.public, ...keep.checkers.map((c) => c.account.public)]);
+    const fresh: [string, KeyPair, string][] = [
+      ...checkerKeys.filter((c) => !known.has(c.kp.public)).map((c) => [`checker ${c.id}`, c.kp, "1000"] as [string, KeyPair, string]),
+      ...(known.has(accounts.gateway.public) ? [] : ([["gateway", accounts.gateway, "2000"]] as [string, KeyPair, string][])),
+    ];
+    for (const [name, kp, amount] of fresh) {
+      await friendbot(kp.public, server);
+      await submitClassic(server, kp.secret, [Operation.changeTrust({ asset })], "trustline");
+      await submitClassic(server, accounts.issuer.secret, [Operation.payment({ destination: kp.public, asset, amount })], "mint");
+      log(`  funded the new account ${name} ${kp.public}`);
+      await sleep(300);
+    }
   } else {
     log("creating throwaway testnet accounts (friendbot)");
     for (const [name, kp] of [...Object.entries(accounts), ...checkerKeys.map((c) => [`checker ${c.id}`, c.kp] as [string, KeyPair])]) {
@@ -180,6 +209,7 @@ export async function setup(opts: { fresh?: boolean; newContract?: boolean } = {
       [accounts.requester, "5000"],
       [accounts.tester1, "1000"],
       [accounts.tester2, "1000"],
+      [accounts.gateway, "2000"],
       [accounts.admin, "0"],
     ];
     for (const [kp, amount] of holders) {
@@ -218,6 +248,9 @@ export async function setup(opts: { fresh?: boolean; newContract?: boolean } = {
     keeper2: accounts.keeper2,
     sponsor: accounts.sponsor,
     issuer: accounts.issuer,
+    desk,
+    deskSalt,
+    gateway: accounts.gateway,
     requester: accounts.requester,
     testers: [accounts.tester1, accounts.tester2],
     checkers,
@@ -304,12 +337,41 @@ export async function topUp(s: LandedState, chain: LandedChain): Promise<void> {
   const server = rpcServer();
   const asset = new Asset(s.tokenCode, s.tokenIssuer);
   const mint = (to: string, units: bigint) => submitClassic(server, s.issuer.secret, [Operation.payment({ destination: to, asset, amount: (units / ONE).toString() })], "mint");
+
+  // The contract trusts one ID desk key, set once by the owner. Every registration below needs it.
+  const deskKey = deskPublicBytes(s.desk);
+  if ((await chain.getAttester()) !== deskKey.toString("hex")) {
+    await chain.setAttester(s.admin.secret, deskKey);
+    log("the contract now trusts this deployment's ID desk (SIMULATED: it checks nothing)");
+  }
+  const now = BigInt(await chain.chainTime());
+
   for (const c of s.checkers) {
+    const secret = c.account.secret;
+    const identity = personIdentity(s.deskSalt, `simulated-checker-${c.id}`);
+    const proofFor = (expires: bigint) => {
+      const a = signAttestation(s.desk, s.contractId, c.account.public, identity, expires);
+      return { identity: a.identity, expiresAt: a.expiresAt, attestation: a.attestation };
+    };
     let view = await chain.getChecker(c.account.public);
     if (!view) {
-      await chain.registerChecker(c.account.secret, c.zone);
-      log(`registered ${c.name} in ${s.zones.find((z) => z.id === c.zone)?.name ?? `zone ${c.zone}`}`);
+      await chain.registerChecker(secret, c.zone, proofFor(now + SIMULATED_IDENTITY_SECONDS), simulatedChain(secret, 0).end);
+      log(`registered ${c.name} in ${s.zones.find((z) => z.id === c.zone)?.name ?? `zone ${c.zone}`}, with an ID desk statement and a draw chain`);
       view = (await chain.getChecker(c.account.public))!;
+    } else {
+      if (view.identityExpires < now + 2n * 86_400n) {
+        await chain.verifyIdentity(secret, proofFor(now + SIMULATED_IDENTITY_SECONDS));
+        log(`  ${c.name}: ID desk statement renewed`);
+      }
+      // A draw chain that is missing, unknown or nearly used up is replaced by the next generation:
+      // never by an old one, whose links are already public.
+      const anchor = view.chainEnd ? Buffer.from(view.chainEnd, "hex") : null;
+      const where = anchor ? locateChain(secret, anchor) : null;
+      if (!anchor || !where || where.used >= CHAIN_LENGTH - 5) {
+        const generation = where ? where.generation + 1 : 0;
+        await chain.setChain(secret, simulatedChain(secret, generation).end);
+        log(`  ${c.name}: draw chain ${anchor ? "replaced" : "set up"} (generation ${generation})`);
+      }
     }
     if (view.suspended) {
       // The demo's hidden tests can suspend a simulated checker; the owner lifts it for the next run.
@@ -325,7 +387,7 @@ export async function topUp(s: LandedState, chain: LandedChain): Promise<void> {
       log(`  ${c.name} deposit topped up by ${need / ONE} ${s.tokenCode}`);
     }
   }
-  for (const [who, min] of [[s.requester, 200n], ...s.testers.map((t) => [t, 50n] as [KeyPair, bigint])] as [KeyPair, bigint][]) {
+  for (const [who, min] of [[s.requester, 200n], [s.gateway, 300n], ...s.testers.map((t) => [t, 50n] as [KeyPair, bigint])] as [KeyPair, bigint][]) {
     if ((await chain.tokenBalance(s.tokenId, who.public)) < min * ONE) await mint(who.public, 1000n * ONE);
   }
 }

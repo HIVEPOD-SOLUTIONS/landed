@@ -7,6 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TransactionBuilder, Keypair } from "@stellar/stellar-sdk";
+import { wrapFetchWithPayment } from "@x402/fetch";
 import {
   DEMO_FEE,
   LandedChain,
@@ -20,6 +21,7 @@ import {
   demoPlace,
   deployWasm,
   formatUnits,
+  friendbot,
   handBackFromMultisig,
   i128,
   invokeAsMultisig,
@@ -32,6 +34,7 @@ import {
   type KeyPair,
   type LandedState,
 } from "@landed/shared";
+import { buildPayingClient } from "./agent.js";
 
 const EXPLORER = "https://stellar.expert/explorer/testnet/tx/";
 
@@ -50,6 +53,8 @@ export interface SnapSlot {
   lost: string;
   paid: string;
   stake_held: boolean;
+  reading: { lat: number; lon: number; accuracy_m: number; verdict: "near" | "far" | "vague" | "none"; distance_m: number | null } | null;
+  hid: boolean;
 }
 
 export interface Snapshot {
@@ -64,6 +69,13 @@ export interface Snapshot {
   timeline: { at: string; name: string; text: string; txHash: string; explorerUrl: string }[];
   test: { known: "yes" | "no"; failed: number; to_insurance: string } | null;
   stakes_released: boolean;
+  private_draw: boolean;
+  geo: { lat: number; lon: number; radius_m: number } | null;
+  settled: boolean;
+  can_appeal: boolean;
+  appeal_of: string | null;
+  appeal: { state: "Open" | "Upheld" | "Overturned" | "Unresolved"; bond: string; appeal_check: string } | null;
+  beneficiary: string;
 }
 
 export interface ScenarioResult {
@@ -140,7 +152,7 @@ export class Driver {
   waitEnd = (id: string, timeoutS: number) => this.waitFor(id, (s) => s.status === "Final" || s.status === "Refunded", timeoutS, "the check to end");
 
   /** Ask as a classic account: draft, build, sign, send. Only the last step moves money, and it is not retried. */
-  async ask(o: { place_id?: string; place?: string; question?: string; zone?: number; scenario?: string; fee?: bigint; requester?: KeyPair } = {}): Promise<{ id: string; createTx: string }> {
+  async ask(o: { place_id?: string; place?: string; question?: string; zone?: number; scenario?: string; fee?: bigint; requester?: KeyPair; private?: boolean; location?: { lat: number; lon: number; radius_m: number } } = {}): Promise<{ id: string; createTx: string }> {
     const who = o.requester ?? this.s.requester;
     const preset = demoPlace(o.place_id);
     const built = await retry("draft", async () => {
@@ -153,6 +165,8 @@ export class Driver {
         fee: (o.fee ?? DEMO_FEE).toString(),
         consent: true,
         ...(o.scenario ? { scenario: o.scenario } : {}),
+        ...(o.private ? { private: true } : {}),
+        ...(o.location ? { location: o.location } : {}),
       });
       const tx = await this.http("POST", "/v1/actions/tx", { action: "create_check", check_id: d.check_id, caller: who.public });
       return { id: d.check_id as string, xdr: tx.xdr as string };
@@ -189,8 +203,8 @@ export class Driver {
   reset = () => this.http("POST", "/demo/reset");
 }
 
-export type Scenario = "normal" | "liar" | "noshow" | "hide" | "refund" | "hiddentest" | "repaid" | "people" | "escrow" | "ownership" | "multisig" | "upgrade";
-export const ALL_SCENARIOS: Scenario[] = ["normal", "liar", "noshow", "hide", "refund", "hiddentest", "repaid", "people", "escrow", "ownership", "multisig", "upgrade"];
+export type Scenario = "normal" | "liar" | "noshow" | "hide" | "refund" | "hiddentest" | "repaid" | "people" | "escrow" | "ownership" | "multisig" | "upgrade" | "identity" | "private" | "location" | "appeal" | "x402";
+export const ALL_SCENARIOS: Scenario[] = ["normal", "liar", "noshow", "hide", "refund", "hiddentest", "repaid", "people", "escrow", "ownership", "multisig", "upgrade", "identity", "private", "location", "appeal", "x402"];
 
 /** A real, tiny PNG (1x1). A person's phone would send a camera photo here. */
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
@@ -418,7 +432,10 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
       for (const p of [p1, p2]) {
         let me = await d.chain.getChecker(p.account);
         if (!me) {
-          tx(`register_checker (${p.label}, passkey, fee sponsored)`, (await sponsored(p, { action: "register_checker", zone })).hash);
+          // The contract has an ID desk: a person needs its signed statement to join. (The demo's desk checks nothing.)
+          const att = await d.http("POST", "/v1/identity/attest", { account: p.account, document: `scenario-${p.label}` });
+          const proof = { identity: att.identity, expires_at: att.expires_at, attestation: att.attestation };
+          tx(`register_checker (${p.label}, passkey, with the ID desk's statement, fee sponsored)`, (await sponsored(p, { action: "register_checker", zone, proof })).hash);
           me = (await d.chain.getChecker(p.account))!;
         }
         if (me.deposit - me.reserved < stake) tx(`deposit (${p.label}, passkey, fee sponsored)`, (await sponsored(p, { action: "deposit", amount: (5n * stake).toString() })).hash);
@@ -490,6 +507,10 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
       await expectFail("settling the escrow while the checkers are still out", () => escrow.invoke(third.secret, "settle", bytes(Buffer.from(id, "hex"))));
       final = await d.waitEnd(id, 150);
       await checkResult(final, place.truth, fee - cut);
+      // The answer is final, but the buyer could still appeal it, so the escrow waits until it cannot change.
+      await expectFail("settling the escrow while an appeal could still replace the answer", () => escrow.invoke(third.secret, "settle", bytes(Buffer.from(id, "hex"))));
+      notes.push(`waiting out the ${rules.holdPeriod}s in which the buyer could still appeal`);
+      await d.waitFor(id, (s) => s.settled === true, Number(rules.holdPeriod) + 120, "the answer to be settled");
       // Anyone can settle: here the third account.
       tx("escrow.settle: the escrow reads Landed's answer and pays the seller", (await escrow.invoke(third.secret, "settle", bytes(Buffer.from(id, "hex")))).hash);
       const got = (await d.chain.tokenBalance(d.s.tokenId, seller.public)) - sellerBefore;
@@ -609,6 +630,183 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
       tx("create_check (requester), after the upgrade", a.createTx);
       final = await d.waitEnd(id, 150);
       await checkResult(final, place.truth, fee - cut);
+      break;
+    }
+    case "identity": {
+      // One person, one checker account. The contract trusts one key (the ID desk) to say which identity
+      // belongs to which account. The demo's desk is SIMULATED: it checks nothing, so what is shown here
+      // is what the CONTRACT enforces whoever the desk is.
+      const zone = d.s.zones[0]!.id;
+      const info = await d.http("GET", "/v1/identity");
+      check(info.required === true && info.desk.simulated === true, "the contract has an ID desk set (a simulated one), so joining needs its signed statement");
+      const fresh = async (label: string): Promise<Keypair> => {
+        const kp = Keypair.random();
+        await retry(`friendbot (${label})`, () => friendbot(kp.publicKey(), rpcServer()));
+        return kp;
+      };
+      const act = async (kp: Keypair, body: Record<string, unknown>) => {
+        const built = await d.http("POST", "/v1/actions/tx", { ...body, caller: kp.publicKey() });
+        return d.http<{ hash: string }>("POST", "/v1/transactions", { xdr: d.sign(built.xdr, kp.secret()) });
+      };
+      const person = await fresh("person");
+      const twin = await fresh("second account of the same person");
+      const number = `scenario-${randomBytes(5).toString("hex")}`;
+      notes.push(`two new testnet accounts: ${person.publicKey()} and ${twin.publicKey()}; the made-up ID number is hashed by the desk and never shown`);
+
+      await expectFail("joining without the ID desk's statement", () => act(person, { action: "register_checker", zone }));
+      const att = await d.http("POST", "/v1/identity/attest", { account: person.publicKey(), document: number });
+      check(/^[0-9a-f]{64}$/.test(att.identity) && !att.identity.includes(number), "the desk signed a hash of the ID number, not the number");
+      const proof = { identity: att.identity, expires_at: att.expires_at, attestation: att.attestation };
+      tx("register_checker (with the desk's signed statement)", (await act(person, { action: "register_checker", zone, proof })).hash);
+      const me = await d.chain.getChecker(person.publicKey());
+      check(me !== null && me.identity === att.identity && me.identityExpires > BigInt(Math.floor(Date.now() / 1000)), "the contract recorded the identity and when the statement runs out");
+
+      await expectFail("the desk signing the same ID number for a second account", () => d.http("POST", "/v1/identity/attest", { account: twin.publicKey(), document: number }));
+      await expectFail("the second account using the first account's signed statement", () => act(twin, { action: "register_checker", zone, proof }));
+      await expectFail("the first account joining a second time", () => act(person, { action: "register_checker", zone, proof }));
+
+      const rev = await fetch(`${d.apiUrl}/internal/identity/revoke`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${d.s.internalToken}` }, body: JSON.stringify({ identity: att.identity }) });
+      const revoked = (await rev.json()) as { hash?: string; message?: string };
+      check(rev.ok && Boolean(revoked.hash), `the desk withdrew the identity (${revoked.hash ? "signature relayed on chain" : revoked.message})`);
+      if (revoked.hash) tx("revoke_identity (the desk's signature, relayed by anyone)", revoked.hash);
+      const after = await d.chain.getChecker(person.publicKey());
+      check(after?.suspended === true && after.available === false, "the account holding it was suspended and taken off duty at once");
+      check(!(await d.chain.getZone(zone)).includes(person.publicKey()), "and it no longer holds a seat in the zone");
+      await expectFail("going back on duty after the identity was withdrawn", () => act(person, { action: "set_available", available: true }));
+      await expectFail("the contract's owner lifting a suspension that came from the desk", () => d.chain.invoke(d.s.admin.secret, "reinstate_checker", addr(person.publicKey())));
+      await expectFail("the desk signing the withdrawn ID number for a new account", () => d.http("POST", "/v1/identity/attest", { account: twin.publicKey(), document: number }));
+      break;
+    }
+    case "private": {
+      // A private draw: nobody is picked when the question is asked. Each checker works out, from a hash
+      // chain only it holds, whether it has a winning ticket. Those who do go, then take a seat and seal
+      // in one call, so nobody can know who will answer, the requester included.
+      const place = demoPlace("depot-3")!;
+      const a = await d.ask({ place_id: place.id, scenario: "honest", private: true });
+      id = a.id;
+      tx("create_check (requester), private draw", a.createTx);
+      const early = await d.snapshot(id);
+      check(early.private_draw === true && early.slots.length === 0, `right after it was asked nobody was picked: the check has no checker on it (${early.slots.length})`);
+      const onChain = await d.chain.getCheck(id);
+      check(Boolean(onChain) && onChain!.privateDraw && onChain!.pool >= 2 && !/^0+$/.test(onChain!.seed), `the contract recorded how many checkers could hold a ticket (${onChain?.pool}) and a seed nobody could know before (${onChain?.seed.slice(0, 8)}…)`);
+      final = await d.waitEnd(id, 260);
+      await checkResult(final, place.truth, fee - cut);
+      const claims = final.timeline.filter((t) => t.name === "claimed");
+      check(claims.length === 2, `exactly two checkers took a seat (${claims.length} claimed events), and only then did the check show who they were`);
+      check(final.slots.every((s) => s.sealed_round) && final.slots.every((s) => !s.off_duty), "every seat was a sealed-round seat; nobody was assigned by the contract");
+      break;
+    }
+    case "location": {
+      // A check can ask for the photo to be taken at the place. The contract refuses to open an answer whose
+      // location is missing, too vague or too far. A phone's location can be faked: this is evidence, not proof.
+      const place = demoPlace("plot-14")!;
+      const where = { lat: place.lat, lon: place.lon, radius_m: 150 };
+      const a = await d.ask({ place_id: place.id, scenario: "honest", location: where });
+      tx("create_check (requester), photo must be taken within 150 m of the place", a.createTx);
+      const first = await d.waitEnd(a.id, 200);
+      check(first.geo?.radius_m === 150 && Math.abs((first.geo?.lat ?? 0) - place.lat) < 1e-6, "the place and its radius are part of the check (and of the hash of the question)");
+      check(first.slots.filter((s) => s.state === "Revealed").every((s) => s.reading?.verdict === "near"), `both readings were near the place (${first.slots.map((s) => `${s.name}: ${s.reading ? `${s.reading.distance_m} m, good to ${s.reading.accuracy_m} m` : "none"}`).join("; ")})`);
+      notes.push(`first check ${a.id} (both near)`);
+
+      // Now one checker reports a location about six kilometres away.
+      const b = await d.ask({ place_id: place.id, scenario: "honest", location: where });
+      id = b.id;
+      tx("create_check (requester), second check", b.createTx);
+      const picked = await d.snapshot(id);
+      const wanderer = picked.slots[0]!;
+      await d.http("POST", `/demo/checks/${id}/plan`, { checker: wanderer.checker, behave: "far" });
+      notes.push(`${wanderer.name} was told to report a location far from the place`);
+      final = await d.waitEnd(id, Number(rules.sealWindow) + Number(rules.revealWindow) + Number(rules.decideWindow) + 200);
+      await checkResult(final, place.truth, fee - cut + wrong);
+      const refused = final.slots.find((s) => s.checker === wanderer.checker)!;
+      check(refused.state === "NoShow" && refused.hid && BigInt(refused.lost) === wrong, `${wanderer.name}'s answer could not be opened (the contract refused its faraway location), so it was charged ${u(wrong)}, the same as one who hid its answer`);
+      check(final.slots.filter((s) => s.state === "Revealed").every((s) => s.reading?.verdict === "near"), "the two answers that count both came from near the place");
+      break;
+    }
+    case "appeal": {
+      // The requester disputes an answer. Two liars agreed on a wrong answer, so they were paid. A panel of
+      // three fresh checkers puts it right, and the people who lied pay for it.
+      const place = demoPlace("depot-3")!; // the made-up truth is NO
+      const requester = d.s.requester;
+      const walletBefore = await d.chain.tokenBalance(d.s.tokenId, requester.public);
+      const a = await d.ask({ place_id: place.id, scenario: "both_lie" });
+      id = a.id;
+      tx("create_check (requester)", a.createTx);
+      const wrongFinal = await d.waitFor(id, (s) => s.status === "Final", 200, "the liars' answer to become final");
+      check(wrongFinal.answer === "yes", "two checkers lied the same way: the answer on chain is YES, which is wrong, and they were paid");
+      check(wrongFinal.can_appeal === true, "the requester is offered an appeal while the winners' stakes are held");
+      const liars = wrongFinal.slots.filter((s) => s.state === "Revealed").map((s) => s.checker);
+
+      await expectFail("an appeal by someone who did not ask", () => d.http("POST", "/v1/actions/tx", { action: "open_appeal", check_id: id, caller: d.s.testers[0]!.public }));
+      const built = await d.http("POST", "/v1/actions/tx", { action: "open_appeal", check_id: id, caller: requester.public });
+      const appealId = built.appeal_id as string;
+      const sub = await d.http<{ hash: string }>("POST", "/v1/transactions", { xdr: d.sign(built.xdr, requester.secret) });
+      tx(`open_appeal (the requester puts up the bond: ${u(fee * BigInt(rules.appealBondMultiple))})`, sub.hash);
+      const open = await d.snapshot(id);
+      check(open.appeal?.state === "Open" && open.appeal.appeal_check === appealId, "the appeal is open and points at its panel");
+      await expectFail("releasing the winners' stakes while the appeal is open", () => d.chain.invoke(d.s.testers[0]!.secret, "release_stakes", bytes(Buffer.from(id, "hex"))));
+      await expectFail("a second appeal of the same answer", () => d.http("POST", "/v1/actions/tx", { action: "open_appeal", check_id: id, caller: requester.public }));
+
+      const panel = await d.waitEnd(appealId, 300);
+      check(panel.status === "Final" && panel.answer === "no", `the panel of three said NO, the truth (status ${panel.status}, answer ${panel.answer})`);
+      check(panel.slots.filter((s) => s.sealed_round).length >= 3 && panel.slots.every((s) => !liars.includes(s.checker)), "the panel is three checkers who answered nothing before: neither of the liars is on it");
+      const settled = await d.waitFor(id, (s) => s.appeal?.state === "Overturned" && s.settled, 60, "the appeal to settle");
+      final = settled;
+      check(settled.answer === "no", "the answer on the first check was replaced by the panel's: NO");
+      check((await d.chain.view<boolean | null>("is_yes", bytes(Buffer.from(id, "hex")))) === false, "another contract reading is_yes() now gets NO");
+      const res = await d.http("GET", `/v1/results/${id}`);
+      check(res.settled === true && res.appeal?.state === "Overturned", "GET /v1/results says the answer is settled and was overturned");
+      const lost = settled.slots.filter((s) => liars.includes(s.checker)).map((s) => BigInt(s.lost));
+      check(lost.length === 2 && lost.every((l) => l === wrong), `each liar lost ${u(wrong)}, half its stake, the usual price of a wrong answer`);
+      // The panel's payouts are indexed a moment after its answer: wait for them rather than read them early.
+      const paidPanel = await d.waitFor(appealId, (x) => x.slots.filter((s) => s.state === "Revealed").every((s) => BigInt(s.paid) > 0n), 40, "the panel's payments to be indexed").catch(() => panel);
+      const earned = paidPanel.slots.filter((s) => s.state === "Revealed" && s.answer === "no").reduce((a2, s) => a2 + BigInt(s.paid), 0n);
+      check(earned === 2n * wrong, `the panel shared exactly what the liars lost: ${u(2n * wrong)} (${u(earned)})`);
+      const walletAfter = await d.chain.tokenBalance(d.s.tokenId, requester.public);
+      check(walletBefore - walletAfter === fee, `the bond came back: the requester is down only the ${u(fee)} fee for the first answer (down ${u(walletBefore - walletAfter)})`);
+      check(settled.stakes_released, "the stakes held for the first answer were released with the verdict");
+      break;
+    }
+    case "x402": {
+      // An agent buys a check with ONE web request, paying with x402 (the stock @x402 client) on testnet.
+      // Landed's gateway fronts the fee and creates the check with the agent named as beneficiary.
+      const place = demoPlace("plot-14")!;
+      const agent = Keypair.random();
+      const prep = await d.http("POST", "/demo/wallet/prepare", { public: agent.publicKey() });
+      if (prep.needs_trustline) await d.http("POST", "/v1/transactions", { xdr: d.sign(prep.xdr, agent.secret()) });
+      await d.http("POST", "/demo/wallet/fund", { public: agent.publicKey() });
+      const agentBefore = await d.chain.tokenBalance(d.s.tokenId, agent.publicKey());
+      const gatewayBefore = await d.chain.tokenBalance(d.s.tokenId, d.s.gateway.public);
+      notes.push(`a new testnet agent account ${agent.publicKey()} with ${u(agentBefore)}; the gateway is ${d.s.gateway.public}`);
+      const body = { question: place.question, place: place.place, zone: place.zone, place_id: place.id, consent: true, fee: fee.toString() };
+      const url = `${d.apiUrl}/v1/agent/checks`;
+      const post = (b: unknown, f: typeof fetch = fetch) => f(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+
+      const bad = await post({ ...body, consent: false });
+      check(bad.status === 400, "a request that cannot be served (no consent) is refused with 400 before any price is named");
+      const first = await post(body);
+      check(first.status === 402 && Boolean(first.headers.get("PAYMENT-REQUIRED")), "asking without paying is answered 402, with the price in the PAYMENT-REQUIRED header");
+      const required = JSON.parse(Buffer.from(first.headers.get("PAYMENT-REQUIRED")!, "base64").toString("utf8")) as { accepts: { scheme: string; network: string; asset: string; payTo: string; amount: string }[] };
+      const want = required.accepts[0]!;
+      check(want.scheme === "exact" && want.network === "stellar:testnet" && want.asset === d.s.tokenId && want.payTo === d.s.gateway.public && want.amount === fee.toString(), `the price is the stock x402 'exact' scheme: ${u(want.amount)} of the test token to the gateway account`);
+
+      const pay = wrapFetchWithPayment(fetch, buildPayingClient({ secret: agent.secret(), tokenId: d.s.tokenId, cap: 10n * ONE, rpcUrl: d.s.network.rpc }));
+      const paid = await post(body, pay);
+      const j = (await paid.json()) as { check_id?: string; explorer_url?: string; message?: string };
+      check(paid.status === 200 && Boolean(j.check_id), `the stock x402 client paid and got the check back in the same call (HTTP ${paid.status}${j.message ? `: ${j.message}` : ""})`);
+      id = j.check_id!;
+      const receipt = paid.headers.get("PAYMENT-RESPONSE") ? (JSON.parse(Buffer.from(paid.headers.get("PAYMENT-RESPONSE")!, "base64").toString("utf8")) as { success: boolean; transaction: string; payer: string }) : null;
+      check(receipt?.success === true && receipt.payer === agent.publicKey(), "the PAYMENT-RESPONSE header is a settlement receipt naming the agent as payer");
+      if (receipt?.transaction) tx("x402 settlement: the agent's payment of the fee to the gateway", receipt.transaction);
+      if (j.explorer_url) tx("create_check (signed by the gateway, which fronted the fee)", j.explorer_url.split("/").pop()!);
+      final = await d.waitEnd(id, 200);
+      await checkResult(final, place.truth, fee - cut);
+      const ck = await d.chain.getCheck(id);
+      check(ck?.requester === d.s.gateway.public && ck?.beneficiary === agent.publicKey(), "on chain the gateway signed as requester and the agent is named beneficiary, so refunds and appeals go to the agent");
+      const agentAfter = await d.chain.tokenBalance(d.s.tokenId, agent.publicKey());
+      const gatewayAfter = await d.chain.tokenBalance(d.s.tokenId, d.s.gateway.public);
+      check(agentBefore - agentAfter === fee, `the agent paid exactly the fee, ${u(fee)}, and nothing else (down ${u(agentBefore - agentAfter)})`);
+      check(gatewayAfter === gatewayBefore, `the gateway is back where it started: it fronted ${u(fee)} and was repaid it (${u(gatewayBefore)} then ${u(gatewayAfter)})`);
       break;
     }
   }

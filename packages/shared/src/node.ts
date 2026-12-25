@@ -79,6 +79,12 @@ export interface LandedState {
   /** Pays the fees of sponsored transactions, so passkey accounts never need XLM. */
   sponsor: KeyPair;
   issuer: KeyPair;
+  /** The SIMULATED ID desk's signing key. Its public key is what the contract trusts for identity statements. */
+  desk: KeyPair;
+  /** Secret mixed into every identity the desk issues, so an identity hash cannot be guessed from a document number. */
+  deskSalt: string;
+  /** Pays for the checks agents buy with x402, and holds the float it fronts them from. */
+  gateway: KeyPair;
   /** A plain requester account for smoke runs and the testnet evidence. */
   requester: KeyPair;
   /** Ordinary-looking accounts the examiner asks hidden tests from. */

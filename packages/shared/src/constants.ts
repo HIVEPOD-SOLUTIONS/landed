@@ -16,6 +16,7 @@ export const PRODUCTION_RULES: Rules = {
   holdPeriod: 24n * 3_600n,
   maxCheckers: 5,
   maxFailedTests: 3,
+  appealBondMultiple: 3,
 };
 
 /** Short windows so a whole check, even one with a replacement, fits in a few minutes. */
@@ -24,8 +25,12 @@ export const DEMO_RULES: Rules = {
   sealWindow: 120n,
   revealWindow: 45n,
   decideWindow: 90n,
-  holdPeriod: 45n,
+  // Also the time the requester has to appeal, so long enough to read the answer and decide.
+  holdPeriod: 90n,
 };
+
+/** Links in the hash chain a checker registers for the private draw. One link is used per claim. */
+export const CHAIN_LENGTH = 2000;
 
 /** The fee the demo suggests for one check. */
 export const DEMO_FEE = 2n * ONE;

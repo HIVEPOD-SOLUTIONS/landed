@@ -1,4 +1,4 @@
-// npm run ui-tour [-- --url http://localhost:4000] [-- --only ask|phone|checker|missed|hiddentest]
+// npm run ui-tour [-- --url http://localhost:4000] [-- --only ask|phone|checker|missed|hiddentest|appeal|private|claim|phonecheck]
 //
 // Drives the REAL web app in a real Chrome (headless) and checks the whole story.
 // Every flow creates an account with a passkey: a WebAuthn virtual authenticator
@@ -12,6 +12,13 @@
 //   missed      a person is picked and does not answer: charged, taken off duty by the
 //               contract, and back on duty by their own passkey signature
 //   hiddentest  two simulated checkers lie together and a hidden test catches them
+//   appeal      two liars agree on a wrong answer; the requester appeals with the passkey and
+//               a panel of three fresh checkers puts it right
+//   private     a private draw that asks for the photo to be taken at the place: nobody is
+//               picked until they answer, and every location reading is near the place
+//   claim       a PERSON holds a winning ticket in a private draw, takes the seat and seals in
+//               one step (with a location reading), and is paid
+//   phonecheck  the phone self-test page, at phone width, with a passkey test
 // and saves screenshots at phone (375 px) and desktop width to docs/screenshots/.
 //
 // Needs a running demo (./landed) and Google Chrome (set CHROME=/path to override).
@@ -122,6 +129,15 @@ async function reviewAndAsk(page: Page): Promise<string> {
 
 const answer = (page: Page) => page.$eval("[data-testid=answer]", (e) => (e as HTMLElement).innerText.trim()).catch(() => "");
 
+/** Join as a checker: the (simulated) ID desk wants an ID number, any made-up one, used once. */
+async function becomeChecker(page: Page): Promise<void> {
+  await waitText(page, /Become a checker/, 60, "the join panel");
+  const field = await page.$("#id-number");
+  if (field) await field.type(`NG-${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`);
+  await click(page, /^become a checker$/);
+  await waitText(page, /Your checker account/, 180, "registration");
+}
+
 // ---------------------------------------------------------------------------
 
 async function askFlow(): Promise<void> {
@@ -209,9 +225,10 @@ async function checkerFlow(): Promise<void> {
     const account = await signUp(page);
     await waitText(page, /Become a checker/, 60, "the join panel");
     await shot(page, "20-checker-join-phone");
-    await click(page, /^become a checker$/);
-    await waitText(page, /Your checker account/, 180, "registration");
-    check("registered as a checker with the passkey (fee sponsored)", true, account.slice(0, 10) + "…");
+    check("the join panel asks for an ID number from the simulated ID desk", (await page.$("#id-number")) !== null && /Simulated ID desk/i.test(await text(page)));
+    await becomeChecker(page);
+    check("registered as a checker with the passkey and the ID desk's statement (fee sponsored)", true, account.slice(0, 10) + "…");
+    check("the account shows it is ID-verified and has a private-draw key", /Verified until/.test(await text(page)) && /Ready: this device holds your key/.test(await text(page)));
     await click(page, /^deposit$/);
     await page.waitForFunction(() => /^20\.00/.test((document.querySelector("[data-testid=deposit]") as HTMLElement | null)?.innerText ?? ""), { timeout: 180_000 });
     check("deposited 20 test tokens into the contract with the passkey", true);
@@ -273,9 +290,7 @@ async function missedFlow(): Promise<void> {
   try {
     await page.goto(`${url}/#/checker`);
     await signUp(page);
-    await waitText(page, /Become a checker/, 60, "the join panel");
-    await click(page, /^become a checker$/);
-    await waitText(page, /Your checker account/, 180, "registration");
+    await becomeChecker(page);
     await click(page, /^deposit$/);
     await page.waitForFunction(() => /^20\.00/.test((document.querySelector("[data-testid=deposit]") as HTMLElement | null)?.innerText ?? ""), { timeout: 180_000 });
     await click(page, /ask a practice question/);
@@ -321,10 +336,137 @@ async function hiddenTestFlow(): Promise<void> {
   }
 }
 
+async function appealFlow(): Promise<void> {
+  log("--- 6. two liars agree on a wrong answer; the requester appeals with the passkey; a panel puts it right (desktop) ---");
+  const { browser, page } = await launch(1100, 900, false);
+  try {
+    await page.goto(`${url}/#/ask`);
+    await signUp(page);
+    await pickScenario(page, /^both lie the same way$/);
+    await reviewAndAsk(page);
+    await waitText(page, /The answer is (yes|no)\./, 240, "the liars' answer");
+    // The first made-up place is plot 14, whose made-up truth is yes: two liars say no, and it is final.
+    const wrong = await answer(page);
+    check("two checkers lied the same way and their wrong answer is final", wrong === "No", wrong);
+    await page.waitForSelector("[data-testid=appeal-offer]", { timeout: 30_000 });
+    const offer = await text(page);
+    check("the requester is offered an appeal, with its price and a countdown", /Appeal for 6\.00 tUSDC/.test(offer) && /left to appeal/.test(offer));
+    await shot(page, "40-appeal-offer-desktop");
+    const original = await page.evaluate(() => location.hash);
+    await click(page, /^appeal for 6\.00 tUSDC$/);
+    await page.waitForFunction((h) => location.hash !== h, { timeout: 120_000 }, original);
+    await page.waitForSelector("[data-testid=appeal-panel-note]", { timeout: 30_000 });
+    check("signing the appeal with the passkey opened a panel of fresh checkers", true);
+    await waitText(page, /The panel's answer is (yes|no)\./, 300, "the panel's answer");
+    check("the panel's answer is the made-up truth (Yes)", (await answer(page)) === "Yes");
+    await shot(page, "41-appeal-panel-desktop");
+    await page.evaluate((h) => {
+      location.hash = h;
+    }, original);
+    await page.waitForSelector("[data-testid=appeal-result][data-state=Overturned]", { timeout: 120_000 });
+    const t = await text(page);
+    check("the first check says a panel overturned its answer, and the answer is now Yes", /A panel overturned this answer/.test(t) && (await answer(page)) === "Yes");
+    check("the checkers who lied were charged, and the timeline tells the story", /gave the answer the appeal panel overturned\. It lost 5\.00 tUSDC/.test(t) && /The requester appealed/.test(t));
+    await shot(page, "42-appeal-overturned-desktop");
+  } finally {
+    await browser.close();
+  }
+}
+
+async function privateFlow(): Promise<void> {
+  log("--- 7. a private draw that asks for the photo to be taken at the place (desktop) ---");
+  const { browser, page } = await launch(1100, 900, false);
+  try {
+    await page.goto(`${url}/#/ask`);
+    await signUp(page);
+    await pickScenario(page, /^both go and look$/);
+    await page.$eval("#private-draw", (el) => (el as HTMLInputElement).click());
+    await page.$eval("#need-place", (el) => (el as HTMLInputElement).click());
+    await shot(page, "43-ask-options-desktop");
+    await click(page, /^review$/);
+    await waitText(page, /You lock this fee/i, 60, "the review");
+    const review = await text(page);
+    check("the review says the draw is private and the place is part of the question", /Private draw: nobody is picked until they answer/.test(review) && /Photo must be taken within\s*150 m/.test(review));
+    await click(page, /lock the fee and ask/);
+    await page.waitForFunction(() => /^#\/check\/[0-9a-f]{64}$/.test(location.hash), { timeout: 180_000 });
+    await page.waitForSelector("[data-testid=private-note]", { timeout: 60_000 });
+    check("the live page says nobody is picked yet", /Nobody is picked yet/.test(await text(page)));
+    await shot(page, "44-private-waiting-desktop");
+    await waitText(page, /The answer is (yes|no)\./, 300, "the result");
+    const t = await text(page);
+    check("two checkers took seats by holding winning tickets", (t.match(/held a winning ticket and took a seat/g) ?? []).length === 2);
+    const verdicts = await page.$$eval("[data-testid=reading]", (els) => els.map((e) => e.getAttribute("data-verdict")));
+    check("every checker's location reading is near the place", verdicts.length >= 2 && verdicts.every((v) => v === "near"), verdicts.join(", "));
+    await shot(page, "45-private-answer-desktop");
+  } finally {
+    await browser.close();
+  }
+}
+
+async function claimFlow(): Promise<void> {
+  log("--- 8. a person holds a winning ticket, takes the seat and seals in one step, with a location (phone) ---");
+  const { browser, page } = await launch(375, 812, true);
+  try {
+    // The phone's location is a fixed point near the made-up place (Chrome's emulated geolocation).
+    await browser.defaultBrowserContext().overridePermissions(url, ["geolocation"]);
+    await page.setGeolocation({ latitude: 6.4318, longitude: 3.4618, accuracy: 20 });
+    await page.goto(`${url}/#/checker`);
+    await signUp(page);
+    await becomeChecker(page);
+    await click(page, /^deposit$/);
+    await page.waitForFunction(() => /^20\.00/.test((document.querySelector("[data-testid=deposit]") as HTMLElement | null)?.innerText ?? ""), { timeout: 180_000 });
+    await page.waitForSelector("[data-testid=practice-private]", { timeout: 30_000 });
+    await click(page, /ask one as a private draw/);
+    await waitText(page, /you both hold a winning ticket/, 180, "the private practice check");
+    const hint = /will answer "(yes|no)"/.exec(await text(page))?.[1] ?? "yes";
+    await page.waitForSelector("[data-testid=claim]", { timeout: 180_000 });
+    check("a private check appears with a winning ticket that only this device could know about", /You hold a winning ticket/.test(await text(page)));
+    await shot(page, "50-private-claim-phone");
+    await click(page, /open the camera/);
+    await page.waitForSelector("[data-testid=take-photo]", { timeout: 30_000 });
+    await page.waitForFunction(() => ((document.querySelector("video") as HTMLVideoElement | null)?.videoWidth ?? 0) > 0, { timeout: 30_000 });
+    await click(page, /take the photo/);
+    await page.waitForSelector("[data-testid=photo-preview]", { timeout: 30_000 });
+    await click(page, /share my location/);
+    await page.waitForSelector("[data-testid=location-verdict][data-verdict=near]", { timeout: 30_000 });
+    check("the phone's location was read and shown as near the place", true);
+    await page.click(hint === "yes" ? "[data-testid=answer-yes]" : "[data-testid=answer-no]");
+    await shot(page, "51-private-claim-ready-phone");
+    await click(page, /take the seat and seal my answer/);
+    await waitText(page, /Your answer is sealed|Opening yours|You answered/, 180, "the seat and the sealed answer");
+    check("took the seat and sealed the answer in one step, signed with the passkey", true);
+    await waitText(page, /That is the result\. You were paid 0\.90 tUSDC/, 300, "the automatic reveal and the payment");
+    check("the page opened the sealed answer by itself, and the person was paid", true);
+    await shot(page, "52-private-claim-paid-phone");
+    await page.goto(`${url}/#/checker`);
+    await leaveDuty(page);
+  } finally {
+    await browser.close();
+    await fetch(`${url}/demo/reset`, { method: "POST" }).catch(() => null);
+  }
+}
+
+async function phoneCheckFlow(): Promise<void> {
+  log("--- 9. the phone self-test page, at phone width ---");
+  const { browser, page } = await launch(375, 812, true);
+  try {
+    await page.goto(`${url}/#/phone-check`);
+    await waitText(page, /Phone check/, 30, "the phone check page");
+    check("the page says nothing touches the chain or a server", /touches the chain|sends anything to a server/i.test(await text(page)));
+    check("no horizontal scroll at 375 px on the phone check page", !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
+    await click(page, /test passkey/);
+    await waitText(page, /signature (is )?valid|verifies|Passkey signature/i, 60, "the passkey test result");
+    check("the passkey test created a passkey, signed, and checked the signature in the browser", !/\b(fail|failed|error)\b/i.test(await page.evaluate(() => document.querySelector("#pc-passkey")?.parentElement?.innerText ?? "")));
+    await shot(page, "60-phone-check-phone");
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main() {
   const health = await fetch(`${url}/health`).then((r) => r.json() as Promise<{ ok: boolean; product?: string }>).catch(() => null);
   if (!health?.ok) throw new Error(`No demo at ${url}. Start it first with ./landed`);
-  const flows: [string, () => Promise<void>][] = [["ask", askFlow], ["phone", phoneFlow], ["checker", checkerFlow], ["missed", missedFlow], ["hiddentest", hiddenTestFlow]];
+  const flows: [string, () => Promise<void>][] = [["ask", askFlow], ["phone", phoneFlow], ["checker", checkerFlow], ["missed", missedFlow], ["hiddentest", hiddenTestFlow], ["appeal", appealFlow], ["private", privateFlow], ["claim", claimFlow], ["phonecheck", phoneCheckFlow]];
   const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : undefined;
   for (const [name, flow] of flows) {
     if (only && only !== name) continue;

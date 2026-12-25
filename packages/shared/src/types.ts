@@ -27,6 +27,28 @@ export interface Rules {
   holdPeriod: bigint;
   maxCheckers: number;
   maxFailedTests: number;
+  /** An appeal locks the check's fee x this as its bond. */
+  appealBondMultiple: number;
+}
+
+/** A place and how close the photo must be. Degrees are millionths of a degree. */
+export interface GeoView {
+  latE6: number;
+  lonE6: number;
+  radiusM: number;
+}
+
+export type AppealState = "Open" | "Upheld" | "Overturned" | "Unresolved";
+
+/** The appeal of a check (the check that was appealed is its key). */
+export interface AppealView {
+  /** The panel's own check. */
+  appealCheck: string;
+  appellant: string;
+  bond: bigint;
+  state: AppealState;
+  originalAnswer: Answer;
+  openedAt: bigint;
 }
 
 export interface SlotView {
@@ -41,11 +63,18 @@ export interface SlotView {
   evidence: string;
   lost: bigint;
   stakeHeld: boolean;
+  /** The reading sealed with the answer, in millionths of a degree. `accuracyM` 0: none was given. */
+  latE6: number;
+  lonE6: number;
+  accuracyM: number;
 }
 
 export interface CheckView {
   id: string;
+  /** Who locked the fee and signed for it. */
   requester: string;
+  /** Who is repaid, and may appeal: the requester unless another was named. */
+  beneficiary: string;
   zone: number;
   questionHash: string;
   seal: string;
@@ -62,6 +91,19 @@ export interface CheckView {
   releaseAfter: bigint;
   stakesReleased: boolean;
   testRevealed: boolean;
+  /** Nobody is picked at creation: checkers with a winning ticket claim the seats. */
+  privateDraw: boolean;
+  seed: string;
+  pool: number;
+  round: number;
+  epoch: number;
+  /** Where the photo has to be taken, if the requester asked for it. */
+  geo: GeoView | null;
+  /** Sealed answers wanted: 2, or 3 for an appeal panel. */
+  panel: number;
+  /** Set when this check is the panel of an appeal: the check that was appealed. */
+  appealOf: string | null;
+  barred: string[];
 }
 
 export interface CheckerView {
@@ -79,6 +121,14 @@ export interface CheckerView {
   testsFailed: number;
   /** Hidden tests failed since the last reinstatement. Reaching the rules' limit suspends. */
   strikes: number;
+  /** The identity the ID desk attested (hex), or null if none. */
+  identity: string | null;
+  /** The attestation is good until this unix time (0: none). */
+  identityExpires: bigint;
+  /** It set up a draw chain, so it can be picked in a private draw. */
+  hasChain: boolean;
+  /** The end of that chain (hex): the next link a claim reveals must hash to this. */
+  chainEnd: string | null;
 }
 
 /** Every token the contract holds is in exactly one of these. */
@@ -101,4 +151,6 @@ export interface QuestionRecord {
   place_id?: string;
   /** A yes/no question. */
   question: string;
+  /** Where the photo has to be taken (degrees, metres), when the requester asked for a location. */
+  geo?: { lat: number; lon: number; radius_m: number };
 }

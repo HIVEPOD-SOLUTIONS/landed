@@ -77,9 +77,9 @@ describe("plain-words timeline", () => {
   });
 });
 
-const RULES: Rules = { minFee: ONE, maxFee: 100n * ONE, stakeMultiple: 5, wrongBps: 5000, noShowBps: 1000, testFailBps: 10000, protocolFeeBps: 1000, sealWindow: 120n, revealWindow: 45n, decideWindow: 90n, holdPeriod: 45n, maxCheckers: 5, maxFailedTests: 3 };
-const slot = (o: Partial<SlotView>): SlotView => ({ checker: "GA", state: "Assigned", sealedRound: true, commitment: "0".repeat(64), answer: null, evidence: "0".repeat(64), lost: 0n, stakeHeld: true, ...o });
-const check = (o: Partial<CheckView>): CheckView => ({ id: "ab".repeat(32), requester: "GR", zone: 1, questionHash: "", seal: "", fee: 2n * ONE, stake: 10n * ONE, rules: RULES, status: "Sealing", deadline: 100n, slots: [slot({}), slot({ checker: "GB" })], answer: null, held: 0n, createdAt: 0n, decidedAt: 0n, releaseAfter: 0n, stakesReleased: false, testRevealed: false, ...o });
+const RULES: Rules = { minFee: ONE, maxFee: 100n * ONE, stakeMultiple: 5, wrongBps: 5000, noShowBps: 1000, testFailBps: 10000, protocolFeeBps: 1000, sealWindow: 120n, revealWindow: 45n, decideWindow: 90n, holdPeriod: 45n, maxCheckers: 5, maxFailedTests: 3, appealBondMultiple: 3 };
+const slot = (o: Partial<SlotView>): SlotView => ({ checker: "GA", state: "Assigned", sealedRound: true, commitment: "0".repeat(64), answer: null, evidence: "0".repeat(64), lost: 0n, stakeHeld: true, latE6: 0, lonE6: 0, accuracyM: 0, ...o });
+const check = (o: Partial<CheckView>): CheckView => ({ id: "ab".repeat(32), requester: "GR", zone: 1, questionHash: "", seal: "", fee: 2n * ONE, stake: 10n * ONE, rules: RULES, status: "Sealing", deadline: 100n, slots: [slot({}), slot({ checker: "GB" })], answer: null, held: 0n, createdAt: 0n, decidedAt: 0n, releaseAfter: 0n, stakesReleased: false, testRevealed: false, beneficiary: "GR", privateDraw: false, seed: "0".repeat(64), pool: 0, round: 0, epoch: 0, geo: null, panel: 2, appealOf: null, barred: [], ...o });
 
 describe("headline", () => {
   it("names the step in plain words", () => {
@@ -169,5 +169,55 @@ describe("which transactions the API will relay", () => {
     expect(transactionAllowed(txWith(Operation.changeTrust({ asset: new Asset("EVIL", issuer) })), args).ok).toBe(false);
     expect(transactionAllowed(txWith(Operation.payment({ destination: issuer, asset: Asset.native(), amount: "1" })), args).ok).toBe(false);
     expect(transactionAllowed("not xdr", args).ok).toBe(false);
+  });
+});
+
+describe("private draws, appeals and locations in plain words", () => {
+  it("tells a private check from a public one, and an appeal's panel from both", () => {
+    expect(text("created", { fee: String(2n * ONE), private_draw: true })).toContain("Nobody is picked yet");
+    expect(text("created", { fee: String(6n * ONE), appeal_of: "cd".repeat(32), panel: 3 })).toContain("appeal panel");
+    expect(text("created", { fee: String(2n * ONE) })).toContain("picked two checkers at random");
+  });
+  it("says who took a seat, and that the draw was widened", () => {
+    expect(text("claimed", { checker: "GA", sealed_round: true })).toBe("Checker A (simulated) held a winning ticket and took a seat. Its sealed answer is in.");
+    expect(text("claimed", { checker: "GB", sealed_round: false })).toContain("answer in the open");
+    expect(text("draw_widened", { round: 1 })).toContain("round 2");
+  });
+  it("a fresh claiming phase is news, the first one is not", () => {
+    expect(describeEvent(ev("claims_open", { epoch: 0, deciding: false }), names, "tUSDC")).toBeNull();
+    expect(text("claims_open", { epoch: 1, deciding: true })).toContain("open for one more checker");
+    expect(text("claims_open", { epoch: 2, deciding: false })).toContain("fresh pair");
+  });
+  it("tells how an appeal ended", () => {
+    expect(text("appeal_opened", { bond: String(6n * ONE) })).toContain("6.00 tUSDC");
+    expect(text("appeal_settled", { state: 1 })).toContain("stands");
+    const t = text("appeal_settled", { state: 2, answer: 2, to_panel: String(5n * ONE), repaid: String(5n * ONE) });
+    expect(t).toContain("overturned");
+    expect(t).toContain("now NO");
+    expect(t).toContain("5.00 tUSDC");
+    expect(t).toContain("bond was returned");
+    expect(text("appeal_settled", { state: 3 })).toContain("could not reach an answer");
+    expect(text("slashed", { checker: "GA", reason: 2, amount: String(5n * ONE) })).toContain("overturned");
+  });
+  it("mentions a location reading when there is one", () => {
+    expect(text("revealed", { checker: "GA", yes: true, sealed_round: true, accuracy_m: 12 })).toContain("good to 12 m");
+    expect(text("revealed", { checker: "GA", yes: true, sealed_round: true, accuracy_m: 0 })).not.toContain("location");
+  });
+  it("follows a private check's phases", () => {
+    expect(derivedStatus([ev("created"), ev("claims_open", { deciding: false, epoch: 0 }), ev("claimed"), ev("claimed"), ev("reveal_open")])).toBe("Revealing");
+    expect(derivedStatus([ev("created"), ev("reveal_open"), ev("claims_open", { deciding: true, epoch: 1 })])).toBe("Deciding");
+    expect(derivedStatus([ev("created"), ev("reveal_open"), ev("claims_open", { deciding: false, epoch: 1 })])).toBe("Sealing");
+  });
+  const base = (o: Partial<CheckView>) => check({ privateDraw: true, slots: [], ...o });
+  it("headlines: nobody picked, a panel, and what an appeal did to the answer", () => {
+    expect(headline(base({}))).toContain("Nobody is picked yet");
+    expect(headline(base({ appealOf: "cd".repeat(32), panel: 3 }))).toContain("appeal panel is open");
+    const final = check({ status: "Final", answer: "no" });
+    expect(headline(final)).toBe("The answer is no.");
+    const appeal = (state: "Open" | "Upheld" | "Overturned" | "Unresolved") => ({ appealCheck: "cd".repeat(32), appellant: "GR", bond: 6n * ONE, state, originalAnswer: "yes" as const, openedAt: 0n });
+    expect(headline(final, appeal("Open"))).toContain("requester appealed");
+    expect(headline(final, appeal("Overturned"))).toBe("A panel overturned the first answer. The answer is now no.");
+    expect(headline(final, appeal("Upheld"))).toContain("agreed");
+    expect(headline(check({ status: "Sealing", appealOf: "cd".repeat(32), panel: 3, slots: [slot({}), slot({}), slot({})] }))).toContain("panel of three");
   });
 });

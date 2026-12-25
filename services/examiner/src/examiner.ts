@@ -64,6 +64,10 @@ export function createExaminer(deps: ExaminerDeps) {
         question: place.question,
         fee: deps.fee.toString(),
         consent: true,
+        // A hidden test has to look like any check, so it sometimes draws privately and sometimes asks for a location.
+        // (One the demo scripts, with a scenario, stays public: who is "first" is then the draw's own order.)
+        ...(!opts.scenario && Math.random() < 0.4 ? { private: true } : {}),
+        ...(Math.random() < 0.3 ? { location: { lat: place.lat, lon: place.lon, radius_m: 150 } } : {}),
         check_id: id.toString("hex"),
         seal: seal.toString("hex"),
         ...(opts.scenario ? { scenario: opts.scenario } : {}),

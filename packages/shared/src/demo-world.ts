@@ -11,7 +11,7 @@ export interface DemoZone {
 }
 
 export const DEMO_ZONES: DemoZone[] = [
-  { id: 1, name: "Lagos · Lekki", note: "Four simulated checkers stand in for people here." },
+  { id: 1, name: "Lagos · Lekki", note: "Seven simulated checkers stand in for people here." },
   { id: 2, name: "Lagos · Yaba", note: "People only. A check needs at least two people registered here." },
 ];
 
@@ -20,6 +20,9 @@ export interface DemoPlace {
   zone: number;
   place: string;
   question: string;
+  /** Where the place is, in degrees. The streets are real, the buildings are made up. */
+  lat: number;
+  lon: number;
   /** The made-up truth a simulated checker "sees". */
   truth: boolean;
   /** What the made-up picture shows when the answer is yes, and when it is no. */
@@ -33,6 +36,8 @@ export const DEMO_PLACES: DemoPlace[] = [
     zone: 1,
     place: "Plot 14, Admiralty Way, Lekki (made up)",
     question: "Is the roof on the building?",
+    lat: 6.4318,
+    lon: 3.4618,
     truth: true,
     sceneYes: "A two-storey building with all its roof sheets on.",
     sceneNo: "A two-storey building with bare rafters and no roof sheets.",
@@ -42,6 +47,8 @@ export const DEMO_PLACES: DemoPlace[] = [
     zone: 1,
     place: "Depot 3, Free Zone road, Lekki (made up)",
     question: "Has the cement delivery arrived?",
+    lat: 6.4411,
+    lon: 3.5361,
     truth: false,
     sceneYes: "Pallets of cement bags stacked in the loading bay.",
     sceneNo: "An empty loading bay. No cement bags.",
@@ -51,6 +58,8 @@ export const DEMO_PLACES: DemoPlace[] = [
     zone: 1,
     place: "Clinic borehole, Ajah (made up)",
     question: "Is the borehole pumping water?",
+    lat: 6.4698,
+    lon: 3.5852,
     truth: true,
     sceneYes: "Water running from the borehole tap into a bucket.",
     sceneNo: "A dry tap and a silent pump.",

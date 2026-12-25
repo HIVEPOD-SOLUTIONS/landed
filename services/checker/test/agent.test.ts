@@ -4,19 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Keypair } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
-import { ONE, questionHash, sealHash, type CheckView, type QuestionRecord, type Rules, type SlotView } from "@landed/shared";
+import { ONE, questionHash, sealHash, type CheckView, type QuestionRecord, type Rules, type SlotView, DEMO_PLACES, distanceM, type Reading, holdsTicket } from "@landed/shared";
 import { createChecker, type Behaviour } from "../src/agent.js";
 
 const ME = Keypair.random().publicKey();
 const OTHER = Keypair.random().publicKey();
 const ID = "ab".repeat(32);
 const ZERO = "0".repeat(64);
-const RULES: Rules = { minFee: ONE, maxFee: 100n * ONE, stakeMultiple: 5, wrongBps: 5000, noShowBps: 1000, testFailBps: 10000, protocolFeeBps: 1000, sealWindow: 120n, revealWindow: 45n, decideWindow: 90n, holdPeriod: 45n, maxCheckers: 5, maxFailedTests: 3 };
+const RULES: Rules = { minFee: ONE, maxFee: 100n * ONE, stakeMultiple: 5, wrongBps: 5000, noShowBps: 1000, testFailBps: 10000, protocolFeeBps: 1000, sealWindow: 120n, revealWindow: 45n, decideWindow: 90n, holdPeriod: 45n, maxCheckers: 5, maxFailedTests: 3, appealBondMultiple: 3 };
 // A made-up place whose made-up truth is NO.
 const QUESTION: QuestionRecord = { v: 1, zone: 1, place: "Depot 3, Free Zone road, Lekki (made up)", place_id: "depot-3", question: "Has the cement delivery arrived?" };
 
-const slot = (o: Partial<SlotView>): SlotView => ({ checker: ME, state: "Assigned", sealedRound: true, commitment: ZERO, answer: null, evidence: ZERO, lost: 0n, stakeHeld: true, ...o });
-const check = (o: Partial<CheckView>): CheckView => ({ id: ID, requester: "GR", zone: 1, questionHash: questionHash(QUESTION).toString("hex"), seal: ZERO, fee: 2n * ONE, stake: 10n * ONE, rules: RULES, status: "Sealing", deadline: 1_000n, slots: [slot({}), slot({ checker: OTHER })], answer: null, held: 0n, createdAt: 0n, decidedAt: 0n, releaseAfter: 0n, stakesReleased: false, testRevealed: false, ...o });
+const slot = (o: Partial<SlotView>): SlotView => ({ checker: ME, state: "Assigned", sealedRound: true, commitment: ZERO, answer: null, evidence: ZERO, lost: 0n, stakeHeld: true, latE6: 0, lonE6: 0, accuracyM: 0, ...o });
+const check = (o: Partial<CheckView>): CheckView => ({ id: ID, requester: "GR", zone: 1, questionHash: questionHash(QUESTION).toString("hex"), seal: ZERO, fee: 2n * ONE, stake: 10n * ONE, rules: RULES, status: "Sealing", deadline: 1_000n, slots: [slot({}), slot({ checker: OTHER })], answer: null, held: 0n, createdAt: 0n, decidedAt: 0n, releaseAfter: 0n, stakesReleased: false, testRevealed: false, beneficiary: "GR", privateDraw: false, seed: "0".repeat(64), pool: 0, round: 0, epoch: 0, geo: null, panel: 2, appealOf: null, barred: [], ...o });
 
 function world(start: CheckView = check({})) {
   const w = {
@@ -34,9 +34,13 @@ function world(start: CheckView = check({})) {
     toppedUp: [] as bigint[],
     created: 3,
     sealed: [] as Buffer[],
-    revealed: [] as { yes: boolean; salt: Buffer; evidence: Buffer }[],
+    revealed: [] as { yes: boolean; salt: Buffer; evidence: Buffer; reading: Reading }[],
     decided: [] as { yes: boolean; evidence: Buffer }[],
     uploads: [] as string[],
+    /** Private draw: the next link of this checker's chain, and the claims it made. */
+    link: null as Buffer | null,
+    claimed: [] as { link: Buffer; commitment: Buffer }[],
+    claimedOpen: [] as { link: Buffer; yes: boolean }[],
     duty: [] as boolean[],
     failUpload: false,
     logs: [] as string[],
@@ -61,8 +65,8 @@ function world(start: CheckView = check({})) {
         w.check = { ...w.check!, slots: w.check!.slots.map((s) => (s.checker === ME ? { ...s, state: "Sealed" as const, commitment: commitment.toString("hex") } : s)) };
         return { hash: "1".repeat(64) };
       },
-      reveal: async (_id, yes, salt, evidence) => {
-        w.revealed.push({ yes, salt, evidence });
+      reveal: async (_id, yes, salt, evidence, reading) => {
+        w.revealed.push({ yes, salt, evidence, reading });
         w.check = { ...w.check!, slots: w.check!.slots.map((s) => (s.checker === ME ? { ...s, state: "Revealed" as const, answer: yes ? ("yes" as const) : ("no" as const), evidence: evidence.toString("hex") } : s)) };
         return { hash: "2".repeat(64) };
       },
@@ -74,6 +78,16 @@ function world(start: CheckView = check({})) {
       uploadEvidence: async (_id, svg) => {
         if (w.failUpload) throw new Error("api down");
         w.uploads.push(svg);
+      },
+      nextLink: async () => w.link,
+      claimSeal: async (_id, link, commitment) => {
+        w.claimed.push({ link, commitment });
+        w.check = { ...w.check!, slots: [...w.check!.slots, slot({ checker: ME, state: "Sealed", commitment: commitment.toString("hex") })] };
+        return { hash: "5".repeat(64) };
+      },
+      claimDecide: async (_id, link, yes) => {
+        w.claimedOpen.push({ link, yes });
+        return { hash: "6".repeat(64) };
       },
       setAvailable: async (on) => {
         if (on && w.suspended) throw new Error("Error(Contract, #25)");
@@ -129,7 +143,10 @@ describe("a simulated checker", () => {
     const r = t.w.revealed[0]!;
     expect(r.yes).toBe(false); // the cement has not arrived
     // What it revealed is exactly what it sealed.
-    expect(sealHash(Buffer.from(ID, "hex"), ME, r.yes, r.salt, r.evidence).equals(t.w.sealed[0]!)).toBe(true);
+    expect(sealHash(Buffer.from(ID, "hex"), ME, r.yes, r.salt, r.evidence, r.reading).equals(t.w.sealed[0]!)).toBe(true);
+    // The place is a made-up one with coordinates, so it gives a reading: near the place, never exactly on it, and sealed with the answer.
+    expect(r.reading.accuracyM).toBeGreaterThan(0);
+    expect(distanceM(DEMO_PLACES.find((p) => p.id === "depot-3")!.lat * 1e6, DEMO_PLACES.find((p) => p.id === "depot-3")!.lon * 1e6, r.reading.latE6, r.reading.lonE6)).toBeLessThanOrEqual(60);
     // And the picture it stored is the one the evidence hash commits to.
     expect(t.w.uploads).toHaveLength(1);
     expect(createHash("sha256").update(t.w.uploads[0]!, "utf8").digest().equals(r.evidence)).toBe(true);
@@ -165,7 +182,7 @@ describe("a simulated checker", () => {
     await again.tick();
     expect(t.w.revealed).toHaveLength(1);
     const r = t.w.revealed[0]!;
-    expect(sealHash(Buffer.from(ID, "hex"), ME, r.yes, r.salt, r.evidence).equals(t.w.sealed[0]!)).toBe(true);
+    expect(sealHash(Buffer.from(ID, "hex"), ME, r.yes, r.salt, r.evidence, r.reading).equals(t.w.sealed[0]!)).toBe(true);
   });
 
   it("sends the same seal again if the first attempt's outcome is unknown", async () => {
@@ -391,8 +408,8 @@ describe("staggering", () => {
         t.w.check = { ...t.w.check!, status: "Revealing", slots: t.w.check!.slots.map((s) => ({ ...s, state: "Sealed" as const })) };
         return { hash: "1".repeat(64) };
       },
-      reveal: async (_id, yes, salt, evidence) => {
-        t.w.revealed.push({ yes, salt, evidence });
+      reveal: async (_id, yes, salt, evidence, reading) => {
+        t.w.revealed.push({ yes, salt, evidence, reading });
         return { hash: "2".repeat(64) };
       },
       decide: async () => ({ hash: "3".repeat(64) }),
@@ -415,5 +432,99 @@ describe("staggering", () => {
     t.w.clock += 6_000; // it has waited long enough
     await agent.tick();
     expect(t.w.revealed).toHaveLength(1);
+  });
+});
+
+describe("a simulated checker in a private draw", () => {
+  /** A private check with nobody picked. `pool` decides how likely a ticket is: 1 means everybody wins. */
+  const open = (pool: number, round = 0) => check({ privateDraw: true, slots: [], pool, round, seed: "5".repeat(64), epoch: 0 });
+  const winning = (c: CheckView, wins: boolean): Buffer => {
+    for (let i = 0; ; i++) {
+      const link = createHash("sha256").update(`link-${i}`).digest();
+      if (holdsTicket(c, link) === wins) return link;
+    }
+  };
+
+  it("does nothing about a check it holds no winning ticket for, and leaves no trace of having looked", async () => {
+    const t = world();
+    t.w.check = open(1000);
+    t.w.link = winning(t.w.check, false);
+    await t.agent.tick();
+    t.w.clock += 60_000;
+    await t.agent.tick();
+    expect(t.w.claimed).toHaveLength(0);
+    expect(t.agent.db.prepare("SELECT COUNT(*) AS n FROM jobs").get()).toEqual({ n: 0 });
+  });
+
+  it("with a winning ticket it travels first, then takes a seat and seals in one call, bound to its location", async () => {
+    const t = world();
+    t.w.check = open(1);
+    t.w.link = winning(t.w.check, true);
+    await t.agent.tick(); // holds a ticket: starts travelling
+    expect(t.w.claimed).toHaveLength(0);
+    t.w.clock += 9_000;
+    await t.agent.tick();
+    expect(t.w.claimed).toHaveLength(0); // still on the way
+    t.w.clock += 1_000;
+    await t.agent.tick();
+    expect(t.w.claimed).toHaveLength(1);
+    const c = t.w.claimed[0]!;
+    expect(c.link.equals(t.w.link!)).toBe(true);
+    // Later it opens what it sealed, and the reading it opens with is the one it sealed.
+    t.w.check = { ...t.w.check!, status: "Revealing" };
+    await t.agent.tick();
+    expect(t.w.revealed).toHaveLength(1);
+    const r = t.w.revealed[0]!;
+    expect(sealHash(Buffer.from(ID, "hex"), ME, r.yes, r.salt, r.evidence, r.reading).equals(c.commitment)).toBe(true);
+  });
+
+  it("gives up if the ticket stops winning while it travels (the draw moved on)", async () => {
+    const t = world();
+    const c = open(30);
+    t.w.check = c;
+    t.w.link = winning(c, true);
+    await t.agent.tick();
+    t.w.clock += 10_000;
+    // Another epoch: tickets are new, and this link does not win in it.
+    const moved = { ...c, epoch: 7 };
+    t.w.link = winning(moved, false);
+    t.w.check = moved;
+    await t.agent.tick();
+    expect(t.w.claimed).toHaveLength(0);
+  });
+
+  it("never claims a seat on its own check or one it is barred from", async () => {
+    const t = world();
+    t.w.check = { ...open(1), barred: [ME] };
+    t.w.link = winning(t.w.check, true);
+    await t.agent.tick();
+    t.w.clock += 20_000;
+    await t.agent.tick();
+    expect(t.w.claimed).toHaveLength(0);
+  });
+
+  it("stays away on a demo plan and sends a far-away location on another", async () => {
+    const away = world();
+    away.w.check = open(1);
+    away.w.link = winning(away.w.check, true);
+    away.w.plan = "absent";
+    await away.agent.tick();
+    away.w.clock += 10_000;
+    await away.agent.tick();
+    expect(away.w.claimed).toHaveLength(0);
+
+    const far = world();
+    far.w.check = open(1);
+    far.w.link = winning(far.w.check, true);
+    far.w.plan = "far";
+    await far.agent.tick();
+    far.w.clock += 10_000;
+    await far.agent.tick();
+    expect(far.w.claimed).toHaveLength(1);
+    far.w.check = { ...far.w.check!, status: "Revealing" };
+    await far.agent.tick();
+    const place = DEMO_PLACES.find((p) => p.id === "depot-3")!;
+    const r = far.w.revealed[0]!;
+    expect(distanceM(place.lat * 1e6, place.lon * 1e6, r.reading.latE6, r.reading.lonE6)).toBeGreaterThan(5_000);
   });
 });

@@ -4,6 +4,7 @@
 #
 #   ./landed start           run it live in the background (then: status, logs, stop)
 #   ./landed                 start the demo in this terminal (Ctrl+C stops)
+#   ./landed phone [--yes]   an https address for a REAL phone, to the demo that is already running (Ctrl+C closes it)
 #   ./landed smoke [scenario] | ui-tour | test | contract-test | typecheck | unpause | multisig | evidence
 #   ./landed <any npm script> [-- args]
 set -euo pipefail
@@ -73,6 +74,12 @@ case "$cmd" in
     if curl -fs "$URL/health" >/dev/null 2>&1; then echo "Landed is live: $URL"; else echo "Landed is not running. Start it: ./landed start"; fi; exit 0 ;;
   logs)
     exec tail -n 60 -f "$LOGFILE" ;;
+  phone)
+    # A tunnel from the internet to the running demo, so a real phone can use passkeys and the camera (they need https).
+    # It starts nothing: the demo must be up already. See docs/PHONE-TEST.md.
+    if ! curl -fs "$URL/health" >/dev/null 2>&1; then echo "Landed is not running. Start it first: ./landed start"; exit 1; fi
+    rest=("${args[@]:1}")
+    if [ "${#rest[@]}" -gt 0 ]; then exec npm run phone -- "${rest[@]}"; else exec npm run phone; fi ;;
 esac
 rest=("${args[@]:1}")
 case "$cmd" in

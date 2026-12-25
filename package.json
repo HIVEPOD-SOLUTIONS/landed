@@ -26,12 +26,16 @@
     "unpause": "tsx scripts/unpause.ts",
     "multisig": "tsx scripts/multisig.ts",
     "smoke": "tsx scripts/smoke.ts",
+    "agent": "tsx scripts/agent.ts",
     "upgrade": "tsx scripts/upgrade.ts",
+    "phone": "tsx scripts/phone.ts",
     "ui-tour": "tsx scripts/ui-tour.ts"
   },
   "devDependencies": {
     "@types/node": "22.10.2",
+    "@x402/fetch": "2.34.0",
     "puppeteer-core": "^26.3.0",
+    "qrcode": "1.5.4",
     "tsx": "4.19.2",
     "typescript": "5.7.2",
     "vitest": "2.1.8"

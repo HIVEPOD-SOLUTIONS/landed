@@ -2,7 +2,7 @@
 // asserted by contracts/landed/src/test.rs (`golden_hashes_match_the_typescript_client`),
 // so the Rust and TypeScript sides cannot drift apart.
 import { describe, expect, it } from "vitest";
-import { canonicalJson, oneTimeCode, questionHash, sealHash, testSealHash } from "../src/index.js";
+import { canonicalJson, chainStep, oneTimeCode, questionHash, sealHash, testSealHash, ticketOf } from "../src/index.js";
 
 const id = Buffer.alloc(32, 0x11);
 const salt = Buffer.alloc(32, 0x22);
@@ -13,10 +13,22 @@ const CONTRACT = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 
 describe("golden hashes (Rust == TypeScript)", () => {
   it("sealed answers", () => {
-    expect(sealHash(id, ACCOUNT, true, salt, photo).toString("hex")).toBe("8d754bbae00a1d84fe540cb665f6c2a5bf2f98bc03e52460162d7fca239df89e");
-    expect(sealHash(id, ACCOUNT, false, salt, photo).toString("hex")).toBe("3dbd691a38f6266806f6a017bd8ddf7839cfad802bdfa9cad085d75132097576");
+    expect(sealHash(id, ACCOUNT, true, salt, photo).toString("hex")).toBe("cbe2fbc6e96f1aa9d9636396485db382bf45a397380fd7011e9918e0885f94d2");
+    expect(sealHash(id, ACCOUNT, false, salt, photo).toString("hex")).toBe("33402e6d20763df20b5b3f9d9f269a4b6191de8f898f47ca340d0dc4715afa6b");
     // A passkey account is a contract address: it hashes differently from an account with the same bytes.
-    expect(sealHash(id, CONTRACT, true, salt, photo).toString("hex")).toBe("0cc4b53736e672695bbfd9fc1d214abc70edc06fa358b97a995f5bc39c4b819c");
+    expect(sealHash(id, CONTRACT, true, salt, photo).toString("hex")).toBe("45cca45df87e039d6d7319bc6b12b98c2447b4e2357dbf8b4d5f2742f94ff501");
+  });
+  it("sealed answers that carry a location reading, with negative coordinates too", () => {
+    expect(sealHash(id, ACCOUNT, true, salt, photo, { latE6: 6_450_123, lonE6: 3_390_456, accuracyM: 25 }).toString("hex")).toBe(
+      "7d6b7c9c8426049dfbf3b5a6a0997190bf35764912a4fd9d89b54f0b187a27f7",
+    );
+    expect(sealHash(id, ACCOUNT, true, salt, photo, { latE6: -33_868_820, lonE6: 151_209_290, accuracyM: 7 }).toString("hex")).toBe(
+      "d4ce3d0c6a72c92b3589a8cbde1a27eb0040036a368fb0edc6a32c71d9f887de",
+    );
+  });
+  it("the private draw's chain step and ticket", () => {
+    expect(chainStep(Buffer.alloc(32, 0x44)).toString("hex")).toBe("b57c8da1dbfffe379b1aec515c3c4c809ab7f37b1d033a8baf7a7976dba44159");
+    expect(ticketOf(id, Buffer.alloc(32, 0x55), 3, Buffer.alloc(32, 0x66)).toString()).toBe("2252420769010936303");
   });
   it("hidden-test seals", () => {
     expect(testSealHash(id, true, salt).toString("hex")).toBe("e5b2d00cadd74b1657a33c1813c708c0e8086ed7e2ed60a8c35046acfe7b1980");
@@ -39,7 +51,7 @@ describe("a sealed answer hides the answer and binds the checker", () => {
       sealHash(Buffer.alloc(32, 0x12), ACCOUNT, true, salt, photo),
       sealHash(id, CONTRACT, true, salt, photo),
     ].map((b) => b.toString("hex"));
-    expect(new Set([base, ...others]).size).toBe(6);
+    expect(new Set([base, ...others, sealHash(id, ACCOUNT, true, salt, photo, { latE6: 1, lonE6: 0, accuracyM: 0 }).toString("hex")]).size).toBe(7);
   });
 });
 

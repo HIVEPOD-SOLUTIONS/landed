@@ -6,7 +6,7 @@
 // Running two keepers is safe: a call that has already been done by the other
 // one fails with a contract error that we treat as success.
 
-import { ChainError, isAlreadyDone, isLive, type CheckView } from "@landed/shared";
+import { ChainError, ContractError, isAlreadyDone, isLive, type CheckView } from "@landed/shared";
 
 export type KeeperAction = "advance" | "release_stakes";
 
@@ -70,6 +70,11 @@ export function createKeeper(deps: KeeperDeps) {
           // Another keeper (or anyone else) got there first. That is success.
           done.push({ action: "advance", id, hash: null });
           backoff.delete(id);
+          continue;
+        }
+        if (e instanceof ChainError && e.contractCode === ContractError.AppealOpen) {
+          // The stakes stay held while a panel decides. Look again in a little while; nothing is wrong.
+          backoff.set(id, { until: clock() + 5_000, failures: 0 });
           continue;
         }
         const failures = (backoff.get(id)?.failures ?? 0) + 1;

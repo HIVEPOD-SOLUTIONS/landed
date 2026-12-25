@@ -10,6 +10,9 @@ import type { QuestionRecord } from "./types.js";
 
 export const sym = (s: string): xdr.ScVal => xdr.ScVal.scvSymbol(s);
 export const u32 = (n: number): xdr.ScVal => xdr.ScVal.scvU32(n);
+export const i32 = (n: number): xdr.ScVal => xdr.ScVal.scvI32(n);
+/** `Option<T>`: void for none, the value itself for some. */
+export const option = (v: xdr.ScVal | null | undefined): xdr.ScVal => v ?? xdr.ScVal.scvVoid();
 export const u64 = (n: bigint): xdr.ScVal => nativeToScVal(n, { type: "u64" });
 export const i128 = (n: bigint): xdr.ScVal => nativeToScVal(n, { type: "i128" });
 export const bool = (b: boolean): xdr.ScVal => xdr.ScVal.scvBool(b);
@@ -41,19 +44,46 @@ const bytes32 = (b: Uint8Array, what: string): Buffer => {
 /** 1 = yes, 2 = no: the byte the contract hashes. */
 const answerByte = (yes: boolean): Buffer => Buffer.from([yes ? 1 : 2]);
 
+/** Where a checker was when it took the photo. `accuracyM` 0 means no reading was given. */
+export interface Reading {
+  latE6: number;
+  lonE6: number;
+  accuracyM: number;
+}
+
+export const NO_READING: Reading = { latE6: 0, lonE6: 0, accuracyM: 0 };
+
+const be32 = (n: number, signed: boolean): Buffer => {
+  const b = Buffer.alloc(4);
+  if (signed) b.writeInt32BE(n);
+  else b.writeUInt32BE(n);
+  return b;
+};
+
 /**
  * The sealed answer a checker sends: SHA-256 of a tag, the check, the checker (as the XDR of its
- * address value), the answer, a secret salt and the photo hash. It names the checker, so a seal
- * copied from someone else cannot be opened.
+ * address value), the answer, a secret salt, the photo hash and the location reading. It names the
+ * checker, so a seal copied from someone else cannot be opened, and it holds the reading, so the
+ * reading cannot be swapped after sealing.
  */
-export function sealHash(checkId: Uint8Array, checker: string, yes: boolean, salt: Uint8Array, evidence: Uint8Array): Buffer {
+export function sealHash(
+  checkId: Uint8Array,
+  checker: string,
+  yes: boolean,
+  salt: Uint8Array,
+  evidence: Uint8Array,
+  reading: Reading = NO_READING,
+): Buffer {
   return sha256(
-    Buffer.from("landed.seal.v1"),
+    Buffer.from("landed.seal.v2"),
     bytes32(checkId, "check id"),
     new Address(checker).toScVal().toXDR(),
     answerByte(yes),
     bytes32(salt, "salt"),
     bytes32(evidence, "evidence hash"),
+    be32(reading.latE6, true),
+    be32(reading.lonE6, true),
+    be32(reading.accuracyM, false),
   );
 }
 

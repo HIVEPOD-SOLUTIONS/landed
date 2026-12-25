@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { DEMO_PLACES, ONE, testSealHash, type CheckView, type Rules } from "@landed/shared";
 import { createExaminer } from "../src/examiner.js";
 
-const RULES: Rules = { minFee: ONE, maxFee: 100n * ONE, stakeMultiple: 5, wrongBps: 5000, noShowBps: 1000, testFailBps: 10000, protocolFeeBps: 1000, sealWindow: 120n, revealWindow: 45n, decideWindow: 90n, holdPeriod: 45n, maxCheckers: 5, maxFailedTests: 3 };
-const check = (id: string, o: Partial<CheckView>): CheckView => ({ id, requester: "GR", zone: 1, questionHash: "", seal: "", fee: 2n * ONE, stake: 10n * ONE, rules: RULES, status: "Sealing", deadline: 100n, slots: [], answer: null, held: 0n, createdAt: 0n, decidedAt: 0n, releaseAfter: 0n, stakesReleased: false, testRevealed: false, ...o });
+const RULES: Rules = { minFee: ONE, maxFee: 100n * ONE, stakeMultiple: 5, wrongBps: 5000, noShowBps: 1000, testFailBps: 10000, protocolFeeBps: 1000, sealWindow: 120n, revealWindow: 45n, decideWindow: 90n, holdPeriod: 45n, maxCheckers: 5, maxFailedTests: 3, appealBondMultiple: 3 };
+const check = (id: string, o: Partial<CheckView>): CheckView => ({ id, requester: "GR", zone: 1, questionHash: "", seal: "", fee: 2n * ONE, stake: 10n * ONE, rules: RULES, status: "Sealing", deadline: 100n, slots: [], answer: null, held: 0n, createdAt: 0n, decidedAt: 0n, releaseAfter: 0n, stakesReleased: false, testRevealed: false, beneficiary: "GR", privateDraw: false, seed: "0".repeat(64), pool: 0, round: 0, epoch: 0, geo: null, panel: 2, appealOf: null, barred: [], ...o });
 
 function world() {
   const w = {
@@ -57,7 +57,8 @@ describe("the examiner", () => {
     expect(d).toMatchObject({ requester: "GTESTER1", zone: 1, place_id: "depot-3", question: "Has the cement delivery arrived?", fee: String(2n * ONE), consent: true, check_id });
     expect(String(d.seal)).toMatch(/^[0-9a-f]{64}$/);
     // Nothing in the request says "test" or carries the answer.
-    expect(Object.keys(d).sort()).toEqual(["check_id", "consent", "fee", "place", "place_id", "question", "requester", "seal", "zone"]);
+    // (`private` and `location` are options any requester may choose, so a test sometimes has them too.)
+    expect(Object.keys(d).filter((k) => k !== "private" && k !== "location").sort()).toEqual(["check_id", "consent", "fee", "place", "place_id", "question", "requester", "seal", "zone"]);
     expect(t.w.submitted).toEqual([`signed-by-1:tx:${check_id.slice(0, 6)}:GTESTER1`]);
 
     // Once the check is final, it opens the seal with the truth it kept.

@@ -3,7 +3,7 @@
 // transactions the API will relay. No I/O here, so all of it is unit-tested.
 
 import { Address, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
-import { formatUnits, type CheckView, type Status, type Tier } from "@landed/shared";
+import { formatUnits, type AppealView, type CheckView, type Status, type Tier } from "@landed/shared";
 
 export interface IndexedEvent {
   name: string;
@@ -34,15 +34,37 @@ export function describeEvent(e: IndexedEvent, nameOf: (addr: string) => string,
   const line = (text: string, tone: TimelineItem["tone"] = "ok"): TimelineItem => ({ at: e.closedAt, text, name: e.name, txHash: e.txHash, tone });
   switch (e.name) {
     case "created":
+      if (d.appeal_of) {
+        return line(`An appeal panel was opened. The ${money(d.fee, code)} bond is locked in the contract, which picked ${Number(d.panel ?? 3)} fresh checkers at random.`);
+      }
+      if (d.private_draw) {
+        return line(`Check created. The ${money(d.fee, code)} fee is locked in the contract. Nobody is picked yet: checkers who hold a winning ticket take a seat after they have been to the place, so nobody can know in advance who will answer.`);
+      }
       return line(`Check created. The ${money(d.fee, code)} fee is locked in the contract, which picked two checkers at random.`);
     case "assigned":
       return line(d.sealed_round ? `${who} was picked, with its stake at risk.` : `${who} was picked to give one more answer, in the open.`);
+    case "claimed":
+      return line(d.sealed_round ? `${who} held a winning ticket and took a seat. Its sealed answer is in.` : `${who} held a winning ticket and took the seat to answer in the open.`);
+    case "claims_open":
+      return Number(d.epoch) === 0 ? null : line(d.deciding ? "The answers differ. A seat is open for one more checker to answer in the open." : "Nobody opened an answer in time, so the seats are open again for a fresh pair.", "warn");
+    case "draw_widened":
+      return line(`Too few checkers took a seat, so the draw was widened (round ${Number(d.round) + 1}): more tickets win now.`, "warn");
+    case "appeal_opened":
+      return line(`The requester appealed. A bond of ${money(d.bond, code)} is locked and a panel of fresh checkers will decide.`, "warn");
+    case "appeal_settled": {
+      const state = Number(d.state);
+      if (state === 1) return line("The panel agreed with the first answer, so it stands.");
+      if (state === 2) {
+        return line(`The panel overturned the answer: it is now ${yesNo(Number(d.answer) === 1)}. The checkers on the wrong side lost half their stake, ${money(d.to_panel, code)} of it went to the panel${BigInt(String(d.repaid ?? "0")) > 0n ? ` and ${money(d.repaid, code)} went back to a checker who had been penalised for being right` : ""}. The bond was returned.`, "bad");
+      }
+      return line("The panel could not reach an answer, so the first answer stands and the bond was returned.", "warn");
+    }
     case "sealed":
       return line(`${who} sent a sealed answer. Nobody can read it yet.`);
     case "reveal_open":
       return line("Both answers are sealed. The checkers can now open them.");
     case "revealed":
-      return line(`${who} answered ${yesNo(d.yes)}${d.sealed_round ? "" : " in the open"}.`);
+      return line(`${who} answered ${yesNo(d.yes)}${d.sealed_round ? "" : " in the open"}${Number(d.accuracy_m) > 0 ? `, with a location reading good to ${Number(d.accuracy_m)} m` : ""}.`);
     case "no_show":
       return line(
         d.hid_answer
@@ -52,7 +74,11 @@ export function describeEvent(e: IndexedEvent, nameOf: (addr: string) => string,
       );
     case "slashed":
       return line(
-        Number(d.reason) === 1 ? `A hidden test proved ${who} wrong. It lost ${money(d.amount, code)} of its stake.` : `${who}'s answer lost. It was charged ${money(d.amount, code)}.`,
+        Number(d.reason) === 1
+          ? `A hidden test proved ${who} wrong. It lost ${money(d.amount, code)} of its stake.`
+          : Number(d.reason) === 2
+            ? `${who} gave the answer the appeal panel overturned. It lost ${money(d.amount, code)} of its stake.`
+            : `${who}'s answer lost. It was charged ${money(d.amount, code)}.`,
         "bad",
       );
     case "paid":
@@ -79,18 +105,29 @@ export function describeEvent(e: IndexedEvent, nameOf: (addr: string) => string,
 }
 
 /** The one sentence at the top of a check's page. */
-export function headline(c: CheckView): string {
+export function headline(c: CheckView, appeal: AppealView | null = null): string {
   const sealed = c.slots.filter((s) => s.sealedRound && s.state === "Sealed").length;
   const revealed = c.slots.filter((s) => s.state === "Revealed").length;
+  const panel = c.appealOf !== null;
   switch (c.status) {
     case "Sealing":
+      if (c.privateDraw && c.slots.filter((s) => s.sealedRound && s.state !== "NoShow").length === 0) {
+        return panel ? "An appeal panel is open. Fresh checkers take their seats after they have been to the place." : "Nobody is picked yet. Checkers take a seat after they have been to the place.";
+      }
+      if (panel) return sealed === 0 ? "A panel of three fresh checkers is on its way." : `${sealed} of ${c.panel} panel answers are sealed.`;
       return sealed === 0 ? "Two checkers are on their way." : "One answer is sealed. Waiting for the other.";
     case "Revealing":
-      return "Both answers are sealed. Opening them.";
+      return panel ? "The panel's answers are sealed. Opening them." : "Both answers are sealed. Opening them.";
     case "Deciding":
       return revealed >= 2 ? "The answers differ. One more checker is deciding." : "One checker hid its answer. Another is answering in the open.";
-    case "Final":
-      return c.answer === "yes" ? "The answer is yes." : "The answer is no.";
+    case "Final": {
+      const word = c.answer === "yes" ? "yes" : "no";
+      if (appeal?.state === "Open") return `The answer is ${word}, but the requester appealed. A panel is deciding.`;
+      if (appeal?.state === "Overturned") return `A panel overturned the first answer. The answer is now ${word}.`;
+      if (appeal?.state === "Upheld") return `The answer is ${word}. A panel reviewed it and agreed.`;
+      if (panel) return `The panel's answer is ${word}.`;
+      return `The answer is ${word}.`;
+    }
     case "Refunded":
       return "No answer was reached. The requester was repaid.";
   }
@@ -117,6 +154,7 @@ export function derivedStatus(events: IndexedEvent[]): Status | null {
     if (e.name === "created") status = "Sealing";
     else if (e.name === "reveal_open") status = "Revealing";
     else if (e.name === "assigned") status = e.data.sealed_round ? "Sealing" : "Deciding";
+    else if (e.name === "claims_open") status = e.data.deciding ? "Deciding" : "Sealing";
     else if (e.name === "final") status = "Final";
     else if (e.name === "refunded") status = "Refunded";
   }
@@ -151,8 +189,8 @@ export function reliability(right: number, wrong: number, noShows: number, tests
 // default. The others exist so a person can watch the contract deal with a checker
 // who lies, stays away, or seals an answer and hides it.
 
-export type Behaviour = "honest" | "lie" | "absent" | "hide";
-export const BEHAVIOURS: Behaviour[] = ["honest", "lie", "absent", "hide"];
+export type Behaviour = "honest" | "lie" | "absent" | "hide" | "far";
+export const BEHAVIOURS: Behaviour[] = ["honest", "lie", "absent", "hide", "far"];
 
 /** Presets a requester can pick in the demo. `first` and `second` are the two sealed-round checkers in pick order; `extra` is anyone picked later. */
 export type Scenario = "honest" | "one_lies" | "one_absent" | "one_hides" | "both_lie" | "liar_wins";

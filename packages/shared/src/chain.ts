@@ -13,9 +13,11 @@ import {
   xdr,
   BASE_FEE,
 } from "@stellar/stellar-sdk";
-import { addr, bool, bytes, i128, structScVal, u32, u64, unhex, hex } from "./encoding.js";
+import { addr, bool, bytes, i128, i32, option, structScVal, u32, u64, unhex, hex } from "./encoding.js";
+import { NO_READING } from "./encoding.js";
+import type { Reading } from "./encoding.js";
 import { SubmitError, errorText, getAccountSteady, prepareWithHeadroom, submitAndConfirm } from "./submit.js";
-import type { Answer, CheckView, CheckerView, Rules, SlotState, SlotView, Status, Tier, Totals } from "./types.js";
+import type { Answer, AppealState, AppealView, CheckView, CheckerView, GeoView, Rules, SlotState, SlotView, Status, Tier, Totals } from "./types.js";
 
 export interface TxResult {
   hash: string;
@@ -37,7 +39,42 @@ export function rulesScVal(r: Rules): xdr.ScVal {
     hold_period: u64(r.holdPeriod),
     max_checkers: u32(r.maxCheckers),
     max_failed_tests: u32(r.maxFailedTests),
+    appeal_bond_multiple: u32(r.appealBondMultiple),
   });
+}
+
+/** What a requester chooses when asking, beyond the question and the fee. */
+export interface CreateOptions {
+  /** Nobody is picked at creation: checkers with a winning ticket claim the seats. */
+  private?: boolean;
+  /** Where the photo has to be taken. */
+  geo?: GeoView | null;
+  /** Who is repaid and may appeal, when it is not the account that signs. */
+  beneficiary?: string | null;
+}
+
+export function geoScVal(g: GeoView | null | undefined): xdr.ScVal {
+  return structScVal({ lat_e6: i32(g?.latE6 ?? 0), lon_e6: i32(g?.lonE6 ?? 0), radius_m: u32(g?.radiusM ?? 0) });
+}
+
+export function createOptionsScVal(o: CreateOptions = {}): xdr.ScVal {
+  return structScVal({
+    private_draw: bool(Boolean(o.private)),
+    geo: geoScVal(o.geo),
+    beneficiary: option(o.beneficiary ? addr(o.beneficiary) : null),
+  });
+}
+
+/** The ID desk's statement that an identity belongs to one account until a time. */
+export interface IdentityProofInput {
+  identity: Uint8Array;
+  expiresAt: bigint;
+  /** 64-byte ed25519 signature. */
+  attestation: Uint8Array;
+}
+
+export function identityProofScVal(p: IdentityProofInput): xdr.ScVal {
+  return structScVal({ identity: bytes(p.identity), expires_at: u64(p.expiresAt), attestation: bytes(p.attestation) });
 }
 
 const big = (v: unknown): bigint => BigInt(v as bigint | number | string);
@@ -60,6 +97,7 @@ export function rulesFromNative(n: any): Rules {
     holdPeriod: big(n.hold_period),
     maxCheckers: Number(n.max_checkers),
     maxFailedTests: Number(n.max_failed_tests),
+    appealBondMultiple: Number(n.appeal_bond_multiple ?? 0),
   };
 }
 
@@ -73,6 +111,26 @@ function slotFromNative(n: any): SlotView {
     evidence: hex(n.evidence),
     lost: big(n.lost),
     stakeHeld: Boolean(n.stake_held),
+    latE6: Number(n.lat_e6 ?? 0),
+    lonE6: Number(n.lon_e6 ?? 0),
+    accuracyM: Number(n.accuracy_m ?? 0),
+  };
+}
+
+const isZero = (b: Uint8Array | undefined | null): boolean => !b || b.every((x) => x === 0);
+
+function geoFromNative(g: any): GeoView | null {
+  return g && Number(g.radius_m) > 0 ? { latE6: Number(g.lat_e6), lonE6: Number(g.lon_e6), radiusM: Number(g.radius_m) } : null;
+}
+
+export function appealFromNative(n: any): AppealView {
+  return {
+    appealCheck: hex(n.appeal_check),
+    appellant: String(n.appellant),
+    bond: big(n.bond),
+    state: unit<AppealState>(n.state),
+    originalAnswer: answerOf(n.original_answer),
+    openedAt: big(n.opened_at),
   };
 }
 
@@ -80,6 +138,7 @@ export function checkFromNative(n: any): CheckView {
   return {
     id: hex(n.id),
     requester: String(n.requester),
+    beneficiary: String(n.beneficiary ?? n.requester),
     zone: Number(n.zone),
     questionHash: hex(n.question_hash),
     seal: hex(n.seal),
@@ -96,6 +155,15 @@ export function checkFromNative(n: any): CheckView {
     releaseAfter: big(n.release_after),
     stakesReleased: Boolean(n.stakes_released),
     testRevealed: Boolean(n.test_revealed),
+    privateDraw: Boolean(n.private_draw),
+    seed: hex(n.seed ?? new Uint8Array(32)),
+    pool: Number(n.pool ?? 0),
+    round: Number(n.round ?? 0),
+    epoch: Number(n.epoch ?? 0),
+    geo: geoFromNative(n.geo),
+    panel: Number(n.panel ?? 2),
+    appealOf: n.appeal_of ? hex(n.appeal_of) : null,
+    barred: ((n.barred as unknown[]) ?? []).map(String),
   };
 }
 
@@ -112,6 +180,10 @@ export function checkerFromNative(n: any): CheckerView {
     testsPassed: Number(n.tests_passed),
     testsFailed: Number(n.tests_failed),
     strikes: Number(n.strikes ?? 0),
+    identity: isZero(n.identity) ? null : hex(n.identity),
+    identityExpires: big(n.identity_expires ?? 0),
+    hasChain: !isZero(n.chain),
+    chainEnd: isZero(n.chain) ? null : hex(n.chain),
   };
 }
 
@@ -233,6 +305,23 @@ export class LandedChain {
     }
   }
 
+  async getAppeal(checkIdHex: string): Promise<AppealView | null> {
+    const n = await this.view<unknown>("get_appeal", bytes(unhex(checkIdHex)));
+    return n ? appealFromNative(n) : null;
+  }
+
+  /** Who holds an identity on chain, and whether the desk withdrew it. Null if it was never used or withdrawn. */
+  async getIdentity(identityHex: string): Promise<{ owner: string | null; revoked: boolean } | null> {
+    const n = await this.view<{ owner?: string; revoked?: boolean } | undefined>("get_identity", bytes(unhex(identityHex)));
+    return n ? { owner: n.owner ? String(n.owner) : null, revoked: Boolean(n.revoked) } : null;
+  }
+
+  /** The ID desk's public key (hex), or null while registration is open. */
+  async getAttester(): Promise<string | null> {
+    const n = await this.view<Uint8Array | undefined>("get_attester");
+    return n ? hex(n) : null;
+  }
+
   async getTotals(): Promise<Totals> {
     return totalsFromNative(await this.view("get_totals"));
   }
@@ -304,26 +393,68 @@ export class LandedChain {
 
   // ----- The arguments of each contract function, in order -----------------------
 
-  createCheckArgs(requester: string, checkId: Uint8Array, zone: number, questionHash: Uint8Array, seal: Uint8Array, fee: bigint): xdr.ScVal[] {
-    return [addr(requester), bytes(checkId), u32(zone), bytes(questionHash), bytes(seal), i128(fee)];
+  createCheckArgs(
+    requester: string,
+    checkId: Uint8Array,
+    zone: number,
+    questionHash: Uint8Array,
+    seal: Uint8Array,
+    fee: bigint,
+    opts: CreateOptions = {},
+  ): xdr.ScVal[] {
+    return [addr(requester), bytes(checkId), u32(zone), bytes(questionHash), bytes(seal), i128(fee), createOptionsScVal(opts)];
+  }
+  registerCheckerArgs(checker: string, zone: number, proof?: IdentityProofInput | null, chainEnd?: Uint8Array | null): xdr.ScVal[] {
+    return [addr(checker), u32(zone), option(proof ? identityProofScVal(proof) : null), option(chainEnd ? bytes(chainEnd) : null)];
+  }
+  verifyIdentityArgs(checker: string, proof: IdentityProofInput): xdr.ScVal[] {
+    return [addr(checker), identityProofScVal(proof)];
+  }
+  claimSealArgs(checkId: Uint8Array, checker: string, secret: Uint8Array, commitment: Uint8Array): xdr.ScVal[] {
+    return [bytes(checkId), addr(checker), bytes(secret), bytes(commitment)];
+  }
+  claimDecideArgs(checkId: Uint8Array, checker: string, secret: Uint8Array, yes: boolean, evidence: Uint8Array, r: Reading): xdr.ScVal[] {
+    return [bytes(checkId), addr(checker), bytes(secret), bool(yes), bytes(evidence), i32(r.latE6), i32(r.lonE6), u32(r.accuracyM)];
+  }
+  openAppealArgs(checkId: Uint8Array, requester: string, appealId: Uint8Array): xdr.ScVal[] {
+    return [bytes(checkId), addr(requester), bytes(appealId)];
   }
   sealAnswerArgs(checkId: Uint8Array, checker: string, commitment: Uint8Array): xdr.ScVal[] {
     return [bytes(checkId), addr(checker), bytes(commitment)];
   }
-  revealAnswerArgs(checkId: Uint8Array, checker: string, yes: boolean, salt: Uint8Array, evidence: Uint8Array): xdr.ScVal[] {
-    return [bytes(checkId), addr(checker), bool(yes), bytes(salt), bytes(evidence)];
+  revealAnswerArgs(checkId: Uint8Array, checker: string, yes: boolean, salt: Uint8Array, evidence: Uint8Array, r: Reading = NO_READING): xdr.ScVal[] {
+    return [bytes(checkId), addr(checker), bool(yes), bytes(salt), bytes(evidence), i32(r.latE6), i32(r.lonE6), u32(r.accuracyM)];
   }
-  decideArgs(checkId: Uint8Array, checker: string, yes: boolean, evidence: Uint8Array): xdr.ScVal[] {
-    return [bytes(checkId), addr(checker), bool(yes), bytes(evidence)];
+  decideArgs(checkId: Uint8Array, checker: string, yes: boolean, evidence: Uint8Array, r: Reading = NO_READING): xdr.ScVal[] {
+    return [bytes(checkId), addr(checker), bool(yes), bytes(evidence), i32(r.latE6), i32(r.lonE6), u32(r.accuracyM)];
   }
 
   // ----- Signed calls (for services that hold their own testnet key) ------------
 
-  createCheck(secret: string, checkId: Uint8Array, zone: number, questionHash: Uint8Array, seal: Uint8Array, fee: bigint) {
-    return this.invoke(secret, "create_check", ...this.createCheckArgs(Keypair.fromSecret(secret).publicKey(), checkId, zone, questionHash, seal, fee));
+  createCheck(secret: string, checkId: Uint8Array, zone: number, questionHash: Uint8Array, seal: Uint8Array, fee: bigint, opts: CreateOptions = {}) {
+    return this.invoke(secret, "create_check", ...this.createCheckArgs(Keypair.fromSecret(secret).publicKey(), checkId, zone, questionHash, seal, fee, opts));
   }
-  registerChecker(secret: string, zone: number) {
-    return this.invoke(secret, "register_checker", addr(Keypair.fromSecret(secret).publicKey()), u32(zone));
+  registerChecker(secret: string, zone: number, proof?: IdentityProofInput | null, chainEnd?: Uint8Array | null) {
+    return this.invoke(secret, "register_checker", ...this.registerCheckerArgs(Keypair.fromSecret(secret).publicKey(), zone, proof, chainEnd));
+  }
+  verifyIdentity(secret: string, proof: IdentityProofInput) {
+    return this.invoke(secret, "verify_identity", ...this.verifyIdentityArgs(Keypair.fromSecret(secret).publicKey(), proof));
+  }
+  setChain(secret: string, chainEnd: Uint8Array) {
+    return this.invoke(secret, "set_chain", addr(Keypair.fromSecret(secret).publicKey()), bytes(chainEnd));
+  }
+  claimSeal(secret: string, checkId: Uint8Array, link: Uint8Array, commitment: Uint8Array) {
+    return this.invoke(secret, "claim_seal", ...this.claimSealArgs(checkId, Keypair.fromSecret(secret).publicKey(), link, commitment));
+  }
+  claimDecide(secret: string, checkId: Uint8Array, link: Uint8Array, yes: boolean, evidence: Uint8Array, r: Reading = NO_READING) {
+    return this.invoke(secret, "claim_decide", ...this.claimDecideArgs(checkId, Keypair.fromSecret(secret).publicKey(), link, yes, evidence, r));
+  }
+  openAppeal(secret: string, checkId: Uint8Array, appealId: Uint8Array) {
+    return this.invoke(secret, "open_appeal", ...this.openAppealArgs(checkId, Keypair.fromSecret(secret).publicKey(), appealId));
+  }
+  /** Owner only. */
+  setAttester(ownerSecret: string, desk: Uint8Array) {
+    return this.invoke(ownerSecret, "set_attester", bytes(desk));
   }
   deposit(secret: string, amount: bigint) {
     return this.invoke(secret, "deposit", addr(Keypair.fromSecret(secret).publicKey()), i128(amount));
@@ -338,11 +469,11 @@ export class LandedChain {
     return this.invoke(secret, "seal_answer", ...this.sealAnswerArgs(checkId, Keypair.fromSecret(secret).publicKey(), commitment));
   }
   /** Needs no signature from the checker: `payerSecret` only pays the fee. */
-  revealAnswer(payerSecret: string, checkId: Uint8Array, checker: string, yes: boolean, salt: Uint8Array, evidence: Uint8Array) {
-    return this.invoke(payerSecret, "reveal_answer", ...this.revealAnswerArgs(checkId, checker, yes, salt, evidence));
+  revealAnswer(payerSecret: string, checkId: Uint8Array, checker: string, yes: boolean, salt: Uint8Array, evidence: Uint8Array, r: Reading = NO_READING) {
+    return this.invoke(payerSecret, "reveal_answer", ...this.revealAnswerArgs(checkId, checker, yes, salt, evidence, r));
   }
-  decide(secret: string, checkId: Uint8Array, yes: boolean, evidence: Uint8Array) {
-    return this.invoke(secret, "decide", ...this.decideArgs(checkId, Keypair.fromSecret(secret).publicKey(), yes, evidence));
+  decide(secret: string, checkId: Uint8Array, yes: boolean, evidence: Uint8Array, r: Reading = NO_READING) {
+    return this.invoke(secret, "decide", ...this.decideArgs(checkId, Keypair.fromSecret(secret).publicKey(), yes, evidence, r));
   }
   /** Time-based: anyone can call it after a deadline. */
   advance(payerSecret: string, checkId: Uint8Array) {
@@ -459,6 +590,20 @@ export const ContractError = {
   NothingToRelease: 23,
   InvalidZone: 24,
   Suspended: 25,
+  BadLocation: 26,
+  IdentityRequired: 27,
+  IdentityExpired: 28,
+  IdentityTaken: 29,
+  IdentityRevoked: 30,
+  NoAttester: 31,
+  AppealOpen: 32,
+  NotAppealable: 33,
+  AlreadyAppealed: 34,
+  NotEligible: 35,
+  SlotsTaken: 36,
+  BadChainSecret: 37,
+  NoDrawChain: 38,
+  NotPrivate: 39,
   NoUpgradePending: 42,
   UpgradeNotReady: 43,
   UpgradePending: 44,
@@ -493,7 +638,21 @@ export const CONTRACT_ERROR_TEXT: Record<number, string> = {
   22: "That much of the deposit is not free: part of it is reserved for live checks.",
   23: "The stakes were already released.",
   24: "That zone is not valid.",
-  25: "This checker is suspended after failed hidden tests, so it cannot go on duty. Only the contract's owner can lift a suspension.",
+  25: "This checker is suspended, so it cannot go on duty. A suspension comes from failed hidden tests (only the contract's owner can lift it) or from the ID desk withdrawing the identity (nobody can).",
+  26: "This check asked for a location, and the reading is missing, too vague or too far from the place.",
+  27: "This account needs a signed identity statement from the ID desk to join or go on duty.",
+  28: "The identity statement has run out. Get a new one from the ID desk.",
+  29: "Another account already holds this identity. One person, one checker account.",
+  30: "The ID desk withdrew this identity, so it cannot be used again.",
+  31: "No ID desk is set up on this contract.",
+  32: "An appeal is open on this check, so its stakes stay held until the panel decides.",
+  33: "Only the person who asked can appeal, once, and only while the winners' stakes are still held.",
+  34: "This answer was already appealed.",
+  35: "This checker did not hold a winning ticket for this check.",
+  36: "The seats of this round are already taken.",
+  37: "That secret is not the next link of this checker's draw chain.",
+  38: "This checker has not set up a draw chain, so it cannot be picked in a private draw.",
+  39: "This check does not use the private draw.",
   42: "No upgrade is announced.",
   43: "The upgrade's waiting time is not over.",
   44: "An upgrade is already announced.",

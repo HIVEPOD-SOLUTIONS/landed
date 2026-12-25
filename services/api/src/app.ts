@@ -30,11 +30,15 @@ import {
 import {
   CONTRACT_ERROR_TEXT,
   ChainError,
+  DEFAULT_GEO_RADIUS_M,
+  DEMO_FEE,
   DEMO_PLACES,
   DatabaseSync,
   EXPLORER_CONTRACT,
   EXPLORER_TX,
   LandedChain,
+  MAX_GEO_RADIUS_M,
+  MIN_GEO_RADIUS_M,
   ONE,
   addr,
   bool,
@@ -42,27 +46,39 @@ import {
   bytes,
   demoPlace,
   deployWasm,
+  distanceM,
   friendbot,
+  fromE6,
   i128,
   isLive,
+  locationVerdict,
+  normaliseDocument,
   oneTimeCode,
   parseIntString,
+  personIdentity,
   passkeyAccountAddress,
   passkeySalt,
   questionHash,
   errorText,
   getAccountSteady,
   prepareWithHeadroom,
+  signAttestation,
+  signRevocation,
   submitClassic,
   submitSoroban,
   toBase64Url,
+  toE6,
   u32,
   unhex,
   verifyLoginAssertion,
+  type AppealView,
   type CheckView,
   type CheckerView,
+  type CreateOptions,
+  type GeoView,
   type LandedState,
   type QuestionRecord,
+  type Reading,
 } from "@landed/shared";
 import {
   BEHAVIOURS,
@@ -81,6 +97,7 @@ import {
   type IndexedEvent,
   type Scenario,
 } from "./logic.js";
+import { X402Refusal, registerX402, X402_ROUTE } from "./x402.js";
 
 export interface ApiDeps {
   state: LandedState;
@@ -113,7 +130,18 @@ export function createApi(deps: ApiDeps) {
     CREATE TABLE IF NOT EXISTS evidence (
       hash TEXT PRIMARY KEY, check_id TEXT NOT NULL, checker TEXT NOT NULL, content_type TEXT NOT NULL, bytes BLOB NOT NULL, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS claim_order (check_id TEXT NOT NULL, checker TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (check_id, checker));
+    CREATE TABLE IF NOT EXISTS people (
+      identity TEXT PRIMARY KEY, account TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
   `);
+  // Columns added after the first version of this table.
+  for (const col of ["private INTEGER NOT NULL DEFAULT 0", "appeal_of TEXT", "beneficiary TEXT"]) {
+    try {
+      db.exec(`ALTER TABLE checks ADD COLUMN ${col}`);
+    } catch {
+      // already there
+    }
+  }
   const getMeta = (k: string) => (db.prepare("SELECT v FROM meta WHERE k = ?").get(k) as { v: string } | undefined)?.v;
   const setMeta = (k: string, v: string) => db.prepare("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(k, v);
 
@@ -173,7 +201,7 @@ export function createApi(deps: ApiDeps) {
 
   let lastCatchUp = 0;
   async function indexThrottled(): Promise<void> {
-    if (Date.now() - lastCatchUp < 700) return;
+    if (Date.now() - lastCatchUp < 1200) return;
     lastCatchUp = Date.now();
     await indexTick().catch(() => undefined);
   }
@@ -192,6 +220,20 @@ export function createApi(deps: ApiDeps) {
     if (checkCache.size > 500) for (const k of [...checkCache.keys()].slice(0, 100)) checkCache.delete(k);
     return v;
   }
+
+  const appealCache = new Map<string, { at: number; v: AppealView | null }>();
+  /** The appeal of a check, if it has one. Only a final check can have been appealed. */
+  async function appealCached(id: string, maxAgeMs = 800): Promise<AppealView | null> {
+    const c = appealCache.get(id);
+    if (c && Date.now() - c.at < maxAgeMs) return c.v;
+    const v = await chain.getAppeal(id);
+    appealCache.set(id, { at: Date.now(), v });
+    if (appealCache.size > 500) for (const k of [...appealCache.keys()].slice(0, 100)) appealCache.delete(k);
+    return v;
+  }
+
+  /** The place a check asks the photo to be taken, as the contract holds it. */
+  const geoOf = (q: QuestionRecord | null): GeoView | null => (q?.geo ? { latE6: toE6(q.geo.lat), lonE6: toE6(q.geo.lon), radiusM: q.geo.radius_m } : null);
 
   let rulesCache: { at: number; v: Awaited<ReturnType<LandedChain["getRules"]>> } | null = null;
   async function rules() {
@@ -281,6 +323,12 @@ export function createApi(deps: ApiDeps) {
       .filter((t): t is NonNullable<typeof t> => t !== null)
       .map((t) => ({ ...t, explorerUrl: `${EXPLORER_TX}${t.txHash}` }));
     const q = questionOf(row, c.questionHash);
+    const appeal = c.status === "Final" ? await appealCached(id).catch(() => null) : null;
+    const nowSec = BigInt(now);
+    // The requester (or whoever was named) can still dispute a final answer while the winners' stakes are held.
+    const canAppeal = c.status === "Final" && !appeal && c.appealOf === null && !c.stakesReleased && !c.testRevealed && nowSec < c.releaseAfter;
+    // A panel's own answer cannot be appealed, so it is settled the moment it is final.
+    const settled = c.status === "Final" && (c.appealOf !== null || (appeal?.state !== "Open" && (appeal !== null || nowSec >= c.releaseAfter)));
     const test = evs.find((e) => e.name === "test_revealed");
     const paid = new Map<string, bigint>();
     for (const e of evs) if (e.name === "paid") paid.set(String(e.data.checker), BigInt(String(e.data.amount)));
@@ -302,11 +350,36 @@ export function createApi(deps: ApiDeps) {
       lost: sl.lost,
       paid: paid.get(sl.checker) ?? 0n,
       stake_held: sl.stakeHeld,
+      // Where it said it was, sealed with its answer. A reading is shown as "near" or "far" from the place when there is one.
+      reading:
+        sl.accuracyM > 0
+          ? {
+              lat: fromE6(sl.latE6),
+              lon: fromE6(sl.lonE6),
+              accuracy_m: sl.accuracyM,
+              verdict: locationVerdict(c.geo, { latE6: sl.latE6, lonE6: sl.lonE6, accuracyM: sl.accuracyM }),
+              distance_m: c.geo ? distanceM(c.geo.latE6, c.geo.lonE6, sl.latE6, sl.lonE6) : null,
+            }
+          : null,
     }));
     return safe({
       id,
       status: c.status,
-      headline: headline(c),
+      headline: headline(c, appeal),
+      // Nobody is picked at creation: checkers who hold a winning ticket take a seat. Who, is public once they have.
+      private_draw: c.privateDraw,
+      draw: c.privateDraw ? { round: c.round, epoch: c.epoch, pool: c.pool } : null,
+      beneficiary: c.beneficiary,
+      panel: c.panel,
+      appeal_of: c.appealOf,
+      geo: c.geo ? { lat: fromE6(c.geo.latE6), lon: fromE6(c.geo.lonE6), radius_m: c.geo.radiusM } : null,
+      settled,
+      can_appeal: canAppeal,
+      appeal_bond: canAppeal ? c.fee * BigInt(c.rules.appealBondMultiple) : null,
+      appeal_until: canAppeal ? c.releaseAfter : null,
+      appeal: appeal
+        ? { state: appeal.state, bond: appeal.bond, appeal_check: appeal.appealCheck, appellant: appeal.appellant, original_answer: appeal.originalAnswer, opened_at: appeal.openedAt }
+        : null,
       question: q,
       // True when the place is one of the demo's made-up places, which simulated checkers "know".
       simulated_place: Boolean(q?.place_id && demoPlace(q.place_id)),
@@ -358,7 +431,14 @@ export function createApi(deps: ApiDeps) {
         places: deps.demoMode ? DEMO_PLACES.map(({ truth: _truth, sceneYes: _y, sceneNo: _n, ...p }) => p) : [],
         scenarios: deps.demoMode ? Object.entries(SCENARIOS).map(([id, v]) => ({ id, label: v.label, note: v.note })) : [],
         simulated_checkers: simulated.map(({ url: _url, ...x }) => x),
-        labels: ["Testnet", "Simulated checkers", "Test token"],
+        features: {
+          x402: { route: X402_ROUTE, network: "stellar:testnet", scheme: "exact", asset: s.tokenId, pay_to: s.gateway.public },
+          identity: (await chain.getAttester().catch(() => null)) !== null,
+          private_draw: true,
+          location: true,
+          appeals: { bond_multiple: r.appealBondMultiple, window_seconds: r.holdPeriod, panel: 3 },
+        },
+        labels: ["Testnet", "Simulated checkers", "Simulated ID desk", "Test token"],
       }),
     );
   };
@@ -367,68 +447,127 @@ export function createApi(deps: ApiDeps) {
 
   // --- Ask: a draft, then the requester signs ---------------------------------
 
-  app.post("/v1/checks", async (c) => {
-    const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!b) return c.json({ error: "bad_request", message: "JSON body required" }, 400);
-    if (!isAccount(b.requester)) return c.json({ error: "bad_request", message: "requester must be a Stellar account (G…) or a passkey account (C…)" }, 400);
+  type Draft = {
+    id: string;
+    record: QuestionRecord;
+    qHash: string;
+    seal: string;
+    fee: bigint;
+    zone: number;
+    private: boolean;
+    scenario: Scenario | null;
+    stake: bigint;
+    cut: bigint;
+    eligible: number;
+  };
+  type Refusal = { ok: false; status: 400 | 409; body: Record<string, unknown> };
+  const refuse = (status: 400 | 409, error: string, message: string, extra: Record<string, unknown> = {}): Refusal => ({ ok: false, status, body: { error, message, ...extra } });
+
+  /** Everything that must be true of a question before it is asked. Changes nothing. */
+  async function validateDraft(b: Record<string, unknown>, requester: string): Promise<{ ok: true; d: Draft } | Refusal> {
     const zone = Number(b.zone);
-    if (!Number.isInteger(zone) || !s.zones.some((z) => z.id === zone)) return c.json({ error: "bad_request", message: "Pick one of the zones this deployment covers." }, 400);
+    if (!Number.isInteger(zone) || !s.zones.some((z) => z.id === zone)) return refuse(400, "bad_request", "Pick one of the zones this deployment covers.");
     const place = cleanText(b.place);
     const question = cleanText(b.question);
-    if (!place || place.length > LIMITS.place) return c.json({ error: "bad_request", message: `Say where to go, in at most ${LIMITS.place} characters.` }, 400);
-    if (!question || question.length > LIMITS.question) return c.json({ error: "bad_request", message: `Ask one yes/no question, in at most ${LIMITS.question} characters.` }, 400);
+    if (!place || place.length > LIMITS.place) return refuse(400, "bad_request", `Say where to go, in at most ${LIMITS.place} characters.`);
+    if (!question || question.length > LIMITS.question) return refuse(400, "bad_request", `Ask one yes/no question, in at most ${LIMITS.question} characters.`);
     // The safety rule: a check is about a place the requester may ask about.
     if (b.consent !== true) {
-      return c.json({ error: "consent_required", message: "Confirm that this place is your own property, a business, a delivery or a public project, and not a private person's home without their signed consent." }, 400);
+      return refuse(400, "consent_required", "Confirm that this place is your own property, a business, a delivery or a public project, and not a private person's home without their signed consent.");
     }
     let fee: bigint;
     try {
       fee = parseIntString(b.fee, "fee");
     } catch {
-      return c.json({ error: "bad_request", message: "fee must be an integer string in base units" }, 400);
+      return refuse(400, "bad_request", "fee must be an integer string in base units");
     }
     const r = await rules();
-    if (fee < r.minFee || fee > r.maxFee) return c.json({ error: "fee_out_of_range", message: `The fee must be between ${r.minFee / ONE} and ${r.maxFee / ONE} ${s.tokenCode}.` }, 400);
-    if (b.check_id !== undefined && !(typeof b.check_id === "string" && HEX64.test(b.check_id))) return c.json({ error: "bad_request", message: "check_id must be 32 bytes of hex" }, 400);
-    if (b.seal !== undefined && !(typeof b.seal === "string" && HEX64.test(b.seal))) return c.json({ error: "bad_request", message: "seal must be 32 bytes of hex" }, 400);
+    if (fee < r.minFee || fee > r.maxFee) return refuse(400, "fee_out_of_range", `The fee must be between ${r.minFee / ONE} and ${r.maxFee / ONE} ${s.tokenCode}.`);
+    if (b.check_id !== undefined && !(typeof b.check_id === "string" && HEX64.test(b.check_id))) return refuse(400, "bad_request", "check_id must be 32 bytes of hex");
+    if (b.seal !== undefined && !(typeof b.seal === "string" && HEX64.test(b.seal))) return refuse(400, "bad_request", "seal must be 32 bytes of hex");
+    // A place on the map. It becomes part of the question's hash, and the contract checks every photo against it.
+    let geo: QuestionRecord["geo"];
+    if (b.location !== undefined && b.location !== null) {
+      const L = typeof b.location === "object" ? (b.location as Record<string, unknown>) : {};
+      const lat = Number(L.lat);
+      const lon = Number(L.lon);
+      const radius = L.radius_m === undefined ? DEFAULT_GEO_RADIUS_M : Number(L.radius_m);
+      if (![lat, lon, radius].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !Number.isInteger(radius) || radius < MIN_GEO_RADIUS_M || radius > MAX_GEO_RADIUS_M) {
+        return refuse(400, "bad_request", `location needs a latitude, a longitude and a radius_m of ${MIN_GEO_RADIUS_M} to ${MAX_GEO_RADIUS_M} metres.`);
+      }
+      // Rounded to the millionths of a degree the contract stores, so the text and the chain agree exactly.
+      geo = { lat: fromE6(toE6(lat)), lon: fromE6(toE6(lon)), radius_m: radius };
+    }
+    const isPrivate = b.private === true;
     const scenario = deps.demoMode && typeof b.scenario === "string" && b.scenario in SCENARIOS ? (b.scenario as Scenario) : null;
     // A made-up place id is kept only if the rest of the question really is that made-up place.
     const preset = typeof b.place_id === "string" ? demoPlace(b.place_id) : undefined;
-    const record: QuestionRecord = { v: 1, zone, place, question, ...(preset && preset.zone === zone && preset.place === place && preset.question === question ? { place_id: preset.id } : {}) };
+    const record: QuestionRecord = { v: 1, zone, place, question, ...(preset && preset.zone === zone && preset.place === place && preset.question === question ? { place_id: preset.id } : {}), ...(geo ? { geo } : {}) };
 
     const stake = fee * BigInt(r.stakeMultiple);
-    const eligible = (await members()).filter((m) => m.zone === zone && m.address !== b.requester && m.profile.available && !m.profile.suspended && m.profile.deposit - m.profile.reserved >= stake).length;
+    const eligible = (await members()).filter((m) => m.zone === zone && m.address !== requester && m.profile.available && !m.profile.suspended && m.profile.deposit - m.profile.reserved >= stake && (!isPrivate || m.profile.hasChain)).length;
     if (eligible < 2) {
-      return c.json({ error: "not_enough_checkers", message: `${zoneName(zone)} has ${eligible === 0 ? "no checker" : "only one checker"} free for a check with this fee right now. A check needs two.`, eligible }, 409);
+      return refuse(409, "not_enough_checkers", `${zoneName(zone)} has ${eligible === 0 ? "no checker" : "only one checker"} free for a check with this fee right now. A check needs two.`, { eligible });
     }
-
     const id = (b.check_id as string | undefined) ?? randomBytes(32).toString("hex");
-    if (checkRow(id)) return c.json({ error: "conflict", message: "That check id is already used." }, 409);
+    if (checkRow(id)) return refuse(409, "conflict", "That check id is already used.");
     // A real check's seal is random. A hidden test's seal commits to its known answer. They look the same.
     const seal = (b.seal as string | undefined) ?? randomBytes(32).toString("hex");
-    const qHash = questionHash(record).toString("hex");
-    db.prepare("INSERT INTO checks (check_id, requester, zone, question_json, question_hash, fee, seal, scenario, created_at) VALUES (?,?,?,?,?,?,?,?,?)").run(id, b.requester, zone, JSON.stringify(record), qHash, fee.toString(), seal, scenario, Math.floor(Date.now() / 1000));
-    const cut = bpsOf(fee, r.protocolFeeBps);
+    return { ok: true, d: { id, record, qHash: questionHash(record).toString("hex"), seal, fee, zone, private: isPrivate, scenario, stake, cut: bpsOf(fee, r.protocolFeeBps), eligible } };
+  }
+
+  /** Remember the public text of a question. `beneficiary` is who is repaid when it is not the requester. */
+  function insertDraft(d: Draft, requester: string, beneficiary: string | null): void {
+    db.prepare("INSERT INTO checks (check_id, requester, zone, question_json, question_hash, fee, seal, scenario, created_at, private, beneficiary) VALUES (?,?,?,?,?,?,?,?,?,?,?)").run(
+      d.id,
+      requester,
+      d.zone,
+      JSON.stringify(d.record),
+      d.qHash,
+      d.fee.toString(),
+      d.seal,
+      d.scenario,
+      Math.floor(Date.now() / 1000),
+      d.private ? 1 : 0,
+      beneficiary,
+    );
+  }
+
+  app.post("/v1/checks", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!b) return c.json({ error: "bad_request", message: "JSON body required" }, 400);
+    if (!isAccount(b.requester)) return c.json({ error: "bad_request", message: "requester must be a Stellar account (G…) or a passkey account (C…)" }, 400);
+    const v = await validateDraft(b, b.requester);
+    if (!v.ok) return c.json(v.body, v.status);
+    const d = v.d;
+    insertDraft(d, b.requester, null);
+    const r = await rules();
     return c.json(
       safe({
-        check_id: id,
-        question: record,
-        question_hash: qHash,
-        zone,
-        zone_name: zoneName(zone),
-        fee,
-        stake,
-        cut,
-        each_if_match: (fee - cut) / 2n,
-        wrong_penalty: bpsOf(stake, r.wrongBps),
-        no_show_penalty: bpsOf(stake, r.noShowBps),
-        eligible_checkers: eligible,
+        check_id: d.id,
+        question: d.record,
+        question_hash: d.qHash,
+        zone: d.zone,
+        zone_name: zoneName(d.zone),
+        fee: d.fee,
+        stake: d.stake,
+        cut: d.cut,
+        each_if_match: (d.fee - d.cut) / 2n,
+        wrong_penalty: bpsOf(d.stake, r.wrongBps),
+        no_show_penalty: bpsOf(d.stake, r.noShowBps),
+        eligible_checkers: d.eligible,
         seal_window_seconds: r.sealWindow,
         reveal_window_seconds: r.revealWindow,
         decide_window_seconds: r.decideWindow,
-        simulated_place: Boolean(record.place_id),
-        scenario,
-        what_happens: "Two checkers are picked at random and each sends a sealed answer. If they match, that is your answer. If they differ, a third checker decides and the one who was wrong pays the two who were right. If no answer can be reached, you get the fee back plus any penalties.",
+        hold_period_seconds: r.holdPeriod,
+        appeal_bond: d.fee * BigInt(r.appealBondMultiple),
+        simulated_place: Boolean(d.record.place_id),
+        scenario: d.scenario,
+        private: d.private,
+        geo: d.record.geo ?? null,
+        what_happens: d.private
+          ? "Nobody is picked yet. Checkers who hold a winning ticket take a seat after they have been to the place, so nobody can know in advance who will answer. Two sealed answers that match are your answer. If they differ, a third checker decides and the one who was wrong pays the two who were right. If no answer can be reached, you get the fee back plus any penalties."
+          : "Two checkers are picked at random and each sends a sealed answer. If they match, that is your answer. If they differ, a third checker decides and the one who was wrong pays the two who were right. If no answer can be reached, you get the fee back plus any penalties.",
       }),
       201,
     );
@@ -436,9 +575,68 @@ export function createApi(deps: ApiDeps) {
 
   // --- The one contract call each action stands for ----------------------------
 
-  type ActionBody = { action?: string; caller?: string; check_id?: string; zone?: number; amount?: string; available?: boolean; commitment?: string; yes?: boolean; evidence_hash?: string };
-  type Call = { fn: string; args: xdr.ScVal[] };
+  type ActionBody = {
+    action?: string;
+    caller?: string;
+    check_id?: string;
+    zone?: number;
+    amount?: string;
+    available?: boolean;
+    commitment?: string;
+    yes?: boolean;
+    evidence_hash?: string;
+    /** register_checker / verify_identity: what the ID desk signed. */
+    proof?: { identity?: string; expires_at?: string | number; attestation?: string };
+    /** register_checker / set_chain: the end of the checker's draw chain (hex). */
+    chain_end?: string;
+    /** claim_seal / claim_decide: the next link of the checker's draw chain (hex). */
+    secret?: string;
+    /** seal-with-location actions: the reading sealed or given with the answer. */
+    lat_e6?: number;
+    lon_e6?: number;
+    accuracy_m?: number;
+    /** open_appeal: filled in by the API when it prepares the appeal. */
+    appeal_id?: string;
+  };
+  type Call = { fn: string; args: xdr.ScVal[]; extra?: Record<string, unknown> };
   type CallError = { error: string; status: 400 | 404 | 409 };
+
+  const parseJson = (text: string): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  };
+
+  /** The options a draft was asked with, as the contract takes them. */
+  const optionsOf = (row: any): CreateOptions => ({ private: Boolean(row.private), geo: geoOf(parseJson(row.question_json) as QuestionRecord | null), beneficiary: row.beneficiary ?? null });
+
+  /** A location reading from a request body: all three numbers, or none (accuracy 0). */
+  function readingOf(b: ActionBody): Reading | CallError {
+    const lat = b.lat_e6 ?? 0;
+    const lon = b.lon_e6 ?? 0;
+    const acc = b.accuracy_m ?? 0;
+    const ok = (n: number, lo: number, hi: number) => Number.isInteger(n) && n >= lo && n <= hi;
+    if (!ok(lat, -2_147_483_648, 2_147_483_647) || !ok(lon, -2_147_483_648, 2_147_483_647) || !ok(acc, 0, 4_294_967_295)) return { error: "lat_e6 and lon_e6 are whole numbers (millionths of a degree) and accuracy_m is metres", status: 400 };
+    return { latE6: lat, lonE6: lon, accuracyM: acc };
+  }
+
+  const hex32 = (v: unknown): Buffer | null => (typeof v === "string" && HEX64.test(v) ? Buffer.from(v, "hex") : null);
+
+  /** What the ID desk signed, from a request body. */
+  function proofOf(p: ActionBody["proof"]): { identity: Buffer; expiresAt: bigint; attestation: Buffer } | CallError {
+    const identity = hex32(p?.identity);
+    const attestation = typeof p?.attestation === "string" && /^[0-9a-f]{128}$/.test(p.attestation) ? Buffer.from(p.attestation, "hex") : null;
+    let expires: bigint | null = null;
+    try {
+      expires = p?.expires_at === undefined ? null : BigInt(p.expires_at);
+    } catch {
+      expires = null;
+    }
+    if (!identity || !attestation || expires === null) return { error: "proof needs identity (32 bytes of hex), expires_at and attestation (64 bytes of hex): get it from POST /v1/identity/attest", status: 400 };
+    return { identity, expiresAt: expires, attestation };
+  }
 
   /** Builds the contract call for an action. Every action is the caller's own: nothing here acts for anyone else. */
   function callFor(b: ActionBody): Call | CallError {
@@ -452,6 +650,7 @@ export function createApi(deps: ApiDeps) {
         return { error: "amount must be an integer string in base units", status: 400 };
       }
     };
+    const isErr = (v: unknown): v is CallError => typeof v === "object" && v !== null && "error" in v;
     switch (b.action) {
       case "create_check": {
         const id = needCheck();
@@ -459,12 +658,26 @@ export function createApi(deps: ApiDeps) {
         const row = checkRow(id);
         if (!row) return { error: "Ask the question first (POST /v1/checks).", status: 404 };
         if (row.requester !== caller) return { error: "This check was asked by another account.", status: 400 };
-        return { fn: "create_check", args: chain.createCheckArgs(caller, unhex(id), row.zone, unhex(row.question_hash), unhex(row.seal), BigInt(row.fee)) };
+        return { fn: "create_check", args: chain.createCheckArgs(caller, unhex(id), row.zone, unhex(row.question_hash), unhex(row.seal), BigInt(row.fee), optionsOf(row)) };
       }
       case "register_checker": {
         const zone = Number(b.zone);
         if (!Number.isInteger(zone) || !s.zones.some((z) => z.id === zone)) return { error: "Pick one of the zones this deployment covers.", status: 400 };
-        return { fn: "register_checker", args: [addr(caller), u32(zone)] };
+        const proof = b.proof ? proofOf(b.proof) : null;
+        if (proof && isErr(proof)) return proof;
+        const end = b.chain_end === undefined ? null : hex32(b.chain_end);
+        if (b.chain_end !== undefined && !end) return { error: "chain_end must be 32 bytes of hex", status: 400 };
+        return { fn: "register_checker", args: chain.registerCheckerArgs(caller, zone, proof, end) };
+      }
+      case "verify_identity": {
+        const proof = proofOf(b.proof);
+        if (isErr(proof)) return proof;
+        return { fn: "verify_identity", args: chain.verifyIdentityArgs(caller, proof) };
+      }
+      case "set_chain": {
+        const end = hex32(b.chain_end);
+        if (!end) return { error: "chain_end must be 32 bytes of hex", status: 400 };
+        return { fn: "set_chain", args: [addr(caller), bytes(end)] };
       }
       case "deposit":
       case "withdraw": {
@@ -481,18 +694,75 @@ export function createApi(deps: ApiDeps) {
         if (typeof b.commitment !== "string" || !HEX64.test(b.commitment)) return { error: "commitment must be 32 bytes of hex", status: 400 };
         return { fn: "seal_answer", args: chain.sealAnswerArgs(unhex(id), caller, unhex(b.commitment)) };
       }
-      case "decide": {
+      case "claim_seal": {
+        const id = needCheck();
+        if (typeof id !== "string") return id;
+        const link = hex32(b.secret);
+        if (!link) return { error: "secret must be 32 bytes of hex", status: 400 };
+        if (typeof b.commitment !== "string" || !HEX64.test(b.commitment)) return { error: "commitment must be 32 bytes of hex", status: 400 };
+        return { fn: "claim_seal", args: chain.claimSealArgs(unhex(id), caller, link, unhex(b.commitment)) };
+      }
+      case "decide":
+      case "claim_decide": {
         const id = needCheck();
         if (typeof id !== "string") return id;
         if (typeof b.yes !== "boolean") return { error: "yes must be true or false", status: 400 };
         if (typeof b.evidence_hash !== "string" || !HEX64.test(b.evidence_hash)) return { error: "evidence_hash must be 32 bytes of hex", status: 400 };
-        return { fn: "decide", args: chain.decideArgs(unhex(id), caller, b.yes, unhex(b.evidence_hash)) };
+        const reading = readingOf(b);
+        if (isErr(reading)) return reading;
+        if (b.action === "decide") return { fn: "decide", args: chain.decideArgs(unhex(id), caller, b.yes, unhex(b.evidence_hash), reading) };
+        const link = hex32(b.secret);
+        if (!link) return { error: "secret must be 32 bytes of hex", status: 400 };
+        return { fn: "claim_decide", args: chain.claimDecideArgs(unhex(id), caller, link, b.yes, unhex(b.evidence_hash), reading) };
+      }
+      case "open_appeal": {
+        const id = needCheck();
+        if (typeof id !== "string") return id;
+        const appealId = hex32(b.appeal_id);
+        if (!appealId) return { error: "Prepare the appeal first.", status: 400 };
+        return { fn: "open_appeal", args: chain.openAppealArgs(unhex(id), caller, appealId), extra: { appeal_id: appealId.toString("hex") } };
       }
       case "claim":
         return { fn: "claim", args: [addr(caller)] };
       default:
-        return { error: "action must be create_check, register_checker, deposit, withdraw, set_available, seal, decide or claim", status: 400 };
+        return { error: "action must be create_check, register_checker, verify_identity, set_chain, deposit, withdraw, set_available, seal, claim_seal, decide, claim_decide, open_appeal or claim", status: 400 };
     }
+  }
+
+  /**
+   * Anything an action needs done before its call can be built. An appeal is a new check on chain,
+   * so it needs a draft of its own (the same question, asked again by a bigger panel): made here.
+   */
+  async function prepareAction(b: ActionBody): Promise<CallError | null> {
+    if (b.action !== "open_appeal") return null;
+    if (typeof b.check_id !== "string" || !HEX64.test(b.check_id)) return { error: "check_id required", status: 400 };
+    const ck = await chain.getCheck(b.check_id);
+    if (!ck) return { error: "That check does not exist.", status: 404 };
+    if (ck.status !== "Final") return { error: "Only a final answer can be appealed.", status: 409 };
+    if (ck.appealOf) return { error: "A panel's answer cannot itself be appealed.", status: 409 };
+    if (ck.beneficiary !== b.caller) return { error: "Only the person who asked can appeal.", status: 409 };
+    if (await chain.getAppeal(b.check_id)) return { error: "This answer was already appealed.", status: 409 };
+    if (ck.stakesReleased || ck.testRevealed || BigInt(Math.floor(Date.now() / 1000)) >= ck.releaseAfter) return { error: "The time to appeal has passed: the winners' stakes are no longer held.", status: 409 };
+    const row = checkRow(b.check_id);
+    if (!row) return { error: "The text of this question is not known here, so it cannot be put to a panel.", status: 409 };
+    const bond = ck.fee * BigInt((await rules()).appealBondMultiple);
+    const appealId = randomBytes(32).toString("hex");
+    db.prepare("INSERT INTO checks (check_id, requester, zone, question_json, question_hash, fee, seal, scenario, created_at, private, appeal_of, beneficiary) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").run(
+      appealId,
+      b.caller,
+      ck.zone,
+      row.question_json,
+      ck.questionHash,
+      bond.toString(),
+      randomBytes(32).toString("hex"),
+      null,
+      Math.floor(Date.now() / 1000),
+      ck.privateDraw ? 1 : 0,
+      b.check_id,
+      b.caller,
+    );
+    b.appeal_id = appealId;
+    return null;
   }
 
   const chainFail = (c: Context, e: unknown) => {
@@ -505,10 +775,12 @@ export function createApi(deps: ApiDeps) {
   app.post("/v1/actions/tx", async (c) => {
     const b = (await c.req.json().catch(() => null)) as ActionBody | null;
     if (!b || typeof b.caller !== "string" || !StrKey.isValidEd25519PublicKey(b.caller)) return c.json({ error: "bad_request", message: "caller must be a Stellar account (G…). A passkey account uses /v1/sponsored/prepare." }, 400);
+    const pre = await prepareAction(b);
+    if (pre) return c.json({ error: "bad_request", message: pre.error }, pre.status);
     const call = callFor(b);
     if ("error" in call) return c.json({ error: "bad_request", message: call.error }, call.status);
     try {
-      return c.json({ xdr: await chain.buildUnsigned(b.caller, call.fn, ...call.args), network_passphrase: s.network.passphrase, signer: b.caller });
+      return c.json({ xdr: await chain.buildUnsigned(b.caller, call.fn, ...call.args), network_passphrase: s.network.passphrase, signer: b.caller, ...(call.extra ?? {}) });
     } catch (e) {
       return chainFail(c, e);
     }
@@ -593,6 +865,7 @@ export function createApi(deps: ApiDeps) {
     const ck = await checkCached(id).catch(() => null);
     if (!ck) return c.json({ error: "not_found" }, 404);
     const final = eventsFor(id).find((e) => e.name === "final");
+    const appeal = ck.status === "Final" ? await appealCached(id).catch(() => null) : null;
     return c.json(
       safe({
         check_id: id,
@@ -600,6 +873,10 @@ export function createApi(deps: ApiDeps) {
         answer: ck.answer,
         decided_at: ck.status === "Final" || ck.status === "Refunded" ? ck.decidedAt : null,
         checkers_who_answered: ck.slots.filter((x) => x.state === "Revealed").length,
+        // An appeal can still replace a final answer until `settled`. Move money on `settled`, not on `final`.
+        settled: ck.status === "Final" && (ck.appealOf !== null || (appeal?.state !== "Open" && (appeal !== null || BigInt(Math.floor(Date.now() / 1000)) >= ck.releaseAfter))),
+        appeal: appeal ? { state: appeal.state, bond: appeal.bond, appeal_check: appeal.appealCheck } : null,
+        private_draw: ck.privateDraw,
         contract_id: s.contractId,
         proof: final ? { tx: final.txHash, explorer_url: `${EXPLORER_TX}${final.txHash}` } : null,
         check_url: `/#/check/${id}`,
@@ -661,12 +938,23 @@ export function createApi(deps: ApiDeps) {
   });
 
   /** The checks this checker has a part in: what to do now, and what happened on the recent ones. */
-  async function jobsFor(checker: string): Promise<Record<string, unknown>[]> {
+  async function jobsFor(checker: string, limit = 25, forProgram = false): Promise<Record<string, unknown>[]> {
     await indexThrottled();
-    const ids = (db.prepare("SELECT DISTINCT check_id FROM events WHERE subject = ? AND name = 'assigned' ORDER BY n DESC LIMIT 25").all(checker) as { check_id: string }[]).map((x) => x.check_id);
+    const ids = (db.prepare("SELECT DISTINCT check_id FROM events WHERE subject = ? AND name IN ('assigned', 'claimed') ORDER BY n DESC LIMIT ?").all(checker, limit) as { check_id: string }[]).map((x) => x.check_id);
     const out: Record<string, unknown>[] = [];
     for (const id of ids) {
-      const ck = await checkCached(id, 1500).catch(() => null);
+      const over = ((): boolean => {
+        const st = derivedStatus(eventsFor(id));
+        return st === "Final" || st === "Refunded";
+      })();
+      if (forProgram && over) {
+        // A program polling every few seconds needs nothing from a finished check, except to store the picture
+        // of an answer it opened (the event says which picture). The events are enough to know; no chain call.
+        const mine = eventsFor(id).find((e) => e.name === "revealed" && e.data.checker === checker);
+        if (!mine || typeof mine.data.evidence !== "string" || hasEvidence(mine.data.evidence)) continue;
+      }
+      // A finished check changes rarely (stakes released, an appeal), so it is read less often than a live one.
+      const ck = await checkCached(id, over ? 20_000 : 1500).catch(() => null);
       const mine = ck?.slots.find((x) => x.checker === checker);
       if (!ck || !mine) continue;
       const q = questionOf(checkRow(id), ck.questionHash);
@@ -676,6 +964,9 @@ export function createApi(deps: ApiDeps) {
         check_id: id,
         status: ck.status,
         todo,
+        private_draw: ck.privateDraw,
+        geo: ck.geo ? { lat: fromE6(ck.geo.latE6), lon: fromE6(ck.geo.lonE6), radius_m: ck.geo.radiusM } : null,
+        panel: ck.panel,
         question: q,
         zone_name: zoneName(ck.zone),
         fee: ck.fee,
@@ -707,6 +998,134 @@ export function createApi(deps: ApiDeps) {
     const a = c.req.param("addr");
     if (!isAccount(a)) return c.json({ error: "bad_request" }, 400);
     return c.json({ jobs: await jobsFor(a), server_time: Math.floor(Date.now() / 1000) });
+  });
+
+  /**
+   * Private checks in this checker's zone with a seat still open, in what a checker needs to work out
+   * whether it holds a winning ticket: the check's seed, phase, round and pool. The API cannot tell
+   * who holds one (only the checker has its hash chain), and neither can anybody else.
+   */
+  async function claimableFor(checker: string): Promise<Record<string, unknown>[]> {
+    await indexThrottled();
+    const rows = db.prepare("SELECT check_id, data FROM events WHERE name IN ('created', 'claims_open') ORDER BY n DESC LIMIT 80").all() as { check_id: string; data: string }[];
+    // Only a private check that the events say is still choosing its checkers can have a seat open: so most
+    // of the time there is nothing to ask the chain about, and no call is made.
+    const ids = [...new Set(rows.filter((r) => r.check_id && (JSON.parse(r.data) as { private_draw?: boolean }).private_draw !== false).map((r) => r.check_id))]
+      .filter((id) => {
+        const st = derivedStatus(eventsFor(id));
+        return st === "Sealing" || st === "Deciding";
+      })
+      .slice(0, 25);
+    if (ids.length === 0) return [];
+    const me = await chain.getChecker(checker).catch(() => null);
+    if (!me || !me.hasChain || !me.available || me.suspended) return [];
+    const out: Record<string, unknown>[] = [];
+    for (const id of ids) {
+      const ck = await checkCached(id, 1500).catch(() => null);
+      if (!ck || !ck.privateDraw || (ck.status !== "Sealing" && ck.status !== "Deciding") || ck.zone !== me.zone) continue;
+      if (ck.slots.some((x) => x.checker === checker) || ck.requester === checker || ck.beneficiary === checker || ck.barred.includes(checker)) continue;
+      if (me.deposit - me.reserved < ck.stake) continue;
+      const sealing = ck.status === "Sealing";
+      const taken = ck.slots.filter((x) => x.sealedRound === sealing && x.state !== "NoShow").length;
+      const seats = sealing ? ck.panel : 1;
+      if (taken >= seats || ck.slots.length >= ck.rules.maxCheckers) continue;
+      out.push({
+        check_id: id,
+        status: ck.status,
+        question: questionOf(checkRow(id), ck.questionHash),
+        zone_name: zoneName(ck.zone),
+        fee: ck.fee,
+        stake: ck.stake,
+        deadline: ck.deadline,
+        seed: ck.seed,
+        epoch: ck.epoch,
+        round: ck.round,
+        pool: ck.pool,
+        seats_left: seats - taken,
+        panel: ck.panel,
+        appeal_of: ck.appealOf,
+        geo: ck.geo ? { lat: fromE6(ck.geo.latE6), lon: fromE6(ck.geo.lonE6), radius_m: ck.geo.radiusM } : null,
+        code: oneTimeCode(id, checker),
+      });
+    }
+    return safe(out) as Record<string, unknown>[];
+  }
+
+  app.get("/v1/checkers/:addr/claimable", async (c) => {
+    const a = c.req.param("addr");
+    if (!isAccount(a)) return c.json({ error: "bad_request" }, 400);
+    return c.json({ checks: await claimableFor(a), server_time: Math.floor(Date.now() / 1000) });
+  });
+
+  // --- The ID desk ---------------------------------------------------------------
+  //
+  // SIMULATED. The contract trusts one key to say "this identity belongs to this account". Here that
+  // key belongs to a desk that checks NOTHING: it takes whatever ID number a person types, turns it
+  // into a salted hash (so the number itself is never stored or published), and signs. A real
+  // deployment puts a real identity provider behind the same signature; the contract cannot tell the
+  // difference. What the contract does enforce either way: one identity can hold one account, a
+  // statement runs out, and the desk can withdraw an identity for good.
+
+  const IDENTITY_SECONDS = 30 * 86_400;
+  const deskHex = Buffer.from(Keypair.fromSecret(s.desk.secret).rawPublicKey()).toString("hex");
+
+  app.get("/v1/identity", async (c) => {
+    const onchain = await chain.getAttester().catch(() => null);
+    return c.json({
+      required: onchain !== null,
+      desk: { simulated: true, public_key: onchain ?? deskHex, checks: "nothing: it accepts any ID number you type, once. Nothing is read, verified or stored except a salted hash." },
+      valid_for_seconds: IDENTITY_SECONDS,
+    });
+  });
+
+  /** The desk signs that an ID number belongs to this account, unless it already belongs to another account or was withdrawn. */
+  app.post("/v1/identity/attest", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { account?: unknown; document?: unknown } | null;
+    if (!b || !isAccount(b.account)) return c.json({ error: "bad_request", message: "account is required" }, 400);
+    const document = typeof b.document === "string" ? normaliseDocument(cleanText(b.document)) : "";
+    if (document.length < 4 || document.length > 40) return c.json({ error: "bad_request", message: "Type an ID number of 4 to 40 characters. For this demo make one up: nothing is checked." }, 400);
+    const identity = personIdentity(s.deskSalt, document);
+    const identityHex = identity.toString("hex");
+    try {
+      const held = await chain.getIdentity(identityHex);
+      if (held?.revoked) return c.json({ error: "identity_revoked", message: "The ID desk withdrew this ID number, so it cannot be used again." }, 403);
+      if (held?.owner && held.owner !== b.account) return c.json({ error: "identity_taken", message: "This ID number already belongs to another checker account. One person, one checker account." }, 409);
+      const mine = await chain.getChecker(b.account);
+      if (mine?.identity && mine.identity !== identityHex) return c.json({ error: "identity_taken", message: "This account is already tied to another ID number." }, 409);
+      const expiresAt = BigInt(await chain.chainTime()) + BigInt(IDENTITY_SECONDS);
+      const signed = signAttestation(s.desk, s.contractId, b.account, identity, expiresAt);
+      const now = Math.floor(Date.now() / 1000);
+      db.prepare("INSERT INTO people (identity, account, issued_at, expires_at) VALUES (?,?,?,?) ON CONFLICT(identity) DO UPDATE SET account = excluded.account, issued_at = excluded.issued_at, expires_at = excluded.expires_at").run(identityHex, b.account, now, Number(expiresAt));
+      return c.json(
+        safe({
+          identity: identityHex,
+          expires_at: expiresAt,
+          attestation: signed.attestation.toString("hex"),
+          desk: deskHex,
+          simulated: true,
+          note: "SIMULATED: this desk checked nothing. A real deployment would put a real identity check here.",
+        }),
+      );
+    } catch (e) {
+      return chainFail(c, e);
+    }
+  });
+
+  /** DEMO: the desk withdraws an identity for good (a banned person). Anyone could relay the signature; this does it. */
+  app.post("/internal/identity/revoke", async (c) => {
+    if (c.req.header("authorization") !== `Bearer ${s.internalToken}`) return c.json({ error: "forbidden" }, 403);
+    const b = (await c.req.json().catch(() => null)) as { document?: unknown; identity?: unknown } | null;
+    const identity = typeof b?.identity === "string" && HEX64.test(b.identity) ? Buffer.from(b.identity, "hex") : typeof b?.document === "string" ? personIdentity(s.deskSalt, b.document) : null;
+    if (!deps.demoMode || !identity) return c.json({ error: "bad_request", message: "Demo only. Needs a document or an identity." }, 400);
+    try {
+      const sig = signRevocation(s.desk, s.contractId, identity);
+      const r = await oneAtATime(() => chain.invoke(sponsor.secret, "revoke_identity", bytes(identity), bytes(sig)));
+      db.prepare("UPDATE people SET revoked = 1 WHERE identity = ?").run(identity.toString("hex"));
+      membersCache = null;
+      return c.json({ ok: true, identity: identity.toString("hex"), hash: r.hash, explorer_url: `${EXPLORER_TX}${r.hash}` });
+    } catch (e) {
+      return chainFail(c, e);
+    }
   });
 
   // --- Evidence -----------------------------------------------------------------
@@ -811,9 +1230,67 @@ export function createApi(deps: ApiDeps) {
     }
   }
 
+  // --- Agents: buy a check with one web request (x402) ---------------------------------
+  //
+  // An agent asks, is told the price (HTTP 402), signs a plain token transfer of that price to the
+  // GATEWAY account, and asks again with the signature. This API's own facilitator checks it, the
+  // gateway fronts the fee and creates the check with the agent named as BENEFICIARY (so a refund
+  // goes straight to the agent on chain and Landed never holds it), and only then does the
+  // payment settle. See docs/X402.md.
+
+  const gatewayRefusal = (e: unknown): never => {
+    // Anything the contract said before a transaction was sent is a plain refusal. Anything else
+    // (a transaction that was sent and failed or never confirmed) leaves it unknown whether the check exists.
+    if (e instanceof ChainError && e.contractCode !== null) throw new X402Refusal(409, "chain_refused", friendlyChainError(e));
+    if (e instanceof ChainError && /op_underfunded|insufficient|balance is not sufficient/i.test(e.message)) throw new X402Refusal(503, "gateway_float_low", "The gateway cannot front this fee right now. Try again later.");
+    throw e instanceof Error ? e : new Error(errorText(e));
+  };
+
+  registerX402(app, {
+    network: "stellar:testnet",
+    asset: s.tokenId,
+    tokenCode: s.tokenCode,
+    gateway: s.gateway.public,
+    facilitatorSecret: sponsor.secret,
+    rpcUrl: s.network.rpc,
+    publicBaseUrl: (req) => {
+      const u = new URL(req.url);
+      const proto = req.headers.get("x-forwarded-proto") ?? u.protocol.replace(":", "");
+      return process.env.PUBLIC_URL ?? `${proto}://${req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? u.host}`;
+    },
+    feeRange: async () => {
+      const r = await rules();
+      return { min: r.minFee, max: r.maxFee, default: DEMO_FEE < r.minFee ? r.minFee : DEMO_FEE > r.maxFee ? r.maxFee : DEMO_FEE };
+    },
+    validate: async (body) => {
+      const r = await rules();
+      const v = await validateDraft({ ...body, fee: body.fee ?? (DEMO_FEE < r.minFee ? r.minFee : DEMO_FEE).toString() }, s.gateway.public);
+      return v.ok ? { ok: true, fee: v.d.fee } : { ok: false, status: v.status, error: String(v.body.error), message: String(v.body.message) };
+    },
+    createCheck: async (body, payer, fee) => {
+      // Checked again now, with the payer excluded from the checkers who count: the payer may be a checker too.
+      const v = await validateDraft({ ...body, fee: fee.toString() }, payer);
+      if (!v.ok) throw new X402Refusal(v.status, String(v.body.error), String(v.body.message));
+      insertDraft(v.d, payer, payer);
+      try {
+        const r = await chain.createCheck(s.gateway.secret, unhex(v.d.id), v.d.zone, unhex(v.d.qHash), unhex(v.d.seal), fee, { private: v.d.private, geo: geoOf(v.d.record), beneficiary: payer });
+        membersCache = null;
+        indexTick().catch(() => undefined);
+        return { checkId: v.d.id, txHash: r.hash, ledger: r.ledger ?? 0, explorerUrl: `${EXPLORER_TX}${r.hash}` };
+      } catch (e) {
+        return gatewayRefusal(e);
+      }
+    },
+    gatewayBalance: () => chain.tokenBalance(s.tokenId, s.gateway.public),
+    log: (line) => console.log(line),
+    serialize: oneAtATime,
+  });
+
   app.post("/v1/sponsored/prepare", async (c) => {
     const b = (await c.req.json().catch(() => null)) as ActionBody | null;
     if (!b || !isAccount(b.caller)) return c.json({ error: "bad_request", message: "caller is required" }, 400);
+    const pre = await prepareAction(b);
+    if (pre) return c.json({ error: "bad_request", message: pre.error }, pre.status);
     const call = callFor(b);
     if ("error" in call) return c.json({ error: "bad_request", message: call.error }, call.status);
     const account = await getAccountSteady(chain.server, sponsor.public);
@@ -834,7 +1311,7 @@ export function createApi(deps: ApiDeps) {
     });
     if (signers.length === 0) return c.json({ error: "no_auth_needed", message: "That account does not need to sign this transaction." }, 409);
     remember(op.func);
-    return c.json({ xdr: assembled.toXDR(), valid_until: validUntil, signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase, action: b.action });
+    return c.json({ xdr: assembled.toXDR(), valid_until: validUntil, signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase, action: b.action, ...(call.extra ?? {}) });
   });
 
   app.post("/v1/sponsored/submit", async (c) => {
@@ -878,15 +1355,17 @@ export function createApi(deps: ApiDeps) {
    */
   app.post("/v1/checks/:id/reveal", async (c) => {
     const id = c.req.param("id");
-    const b = (await c.req.json().catch(() => null)) as { checker?: string; yes?: boolean; salt?: string; evidence_hash?: string; data?: string } | null;
+    const b = (await c.req.json().catch(() => null)) as { checker?: string; yes?: boolean; salt?: string; evidence_hash?: string; data?: string; lat_e6?: number; lon_e6?: number; accuracy_m?: number } | null;
     if (!HEX64.test(id) || !b || !isAccount(b.checker) || typeof b.yes !== "boolean" || typeof b.salt !== "string" || !HEX64.test(b.salt) || typeof b.evidence_hash !== "string" || !HEX64.test(b.evidence_hash)) {
       return c.json({ error: "bad_request", message: "checker, yes, salt and evidence_hash are required" }, 400);
     }
+    const reading = readingOf(b);
+    if ("error" in reading) return c.json({ error: "bad_request", message: reading.error }, 400);
     const photo = b.data === undefined ? null : decodeData(b.data);
     if (b.data !== undefined && (!photo || createHash("sha256").update(photo).digest("hex") !== b.evidence_hash)) return c.json({ error: "bad_request", message: "The photo does not match evidence_hash." }, 400);
     try {
       const fn = xdr.HostFunction.hostFunctionTypeInvokeContract(
-        new xdr.InvokeContractArgs({ contractAddress: Address.fromString(s.contractId).toScAddress(), functionName: "reveal_answer", args: chain.revealAnswerArgs(unhex(id), b.checker, b.yes, unhex(b.salt), unhex(b.evidence_hash)) }),
+        new xdr.InvokeContractArgs({ contractAddress: Address.fromString(s.contractId).toScAddress(), functionName: "reveal_answer", args: chain.revealAnswerArgs(unhex(id), b.checker, b.yes, unhex(b.salt), unhex(b.evidence_hash), reading) }),
       );
       const r = await sponsorSend(fn, []);
       checkCache.delete(id);
@@ -1049,8 +1528,11 @@ export function createApi(deps: ApiDeps) {
    * key is a throwaway testnet key that this demo holds; a real requester signs for themselves.
    */
   app.post("/demo/practice", demoOnly, async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { checker?: string } | null;
+    const b = (await c.req.json().catch(() => null)) as { checker?: string; private?: boolean } | null;
     if (!b || !isAccount(b.checker)) return c.json({ error: "bad_request", message: "checker is required" }, 400);
+    // A private practice: nobody is picked, so the other simulated checkers must stay away until a reset
+    // (they would otherwise come back and take the seats before a person could).
+    const isPrivate = b.private === true;
     const me = await chain.getChecker(b.checker);
     if (!me) return c.json({ error: "not_a_checker", message: "Register as a checker first." }, 409);
     const r = await rules();
@@ -1059,26 +1541,27 @@ export function createApi(deps: ApiDeps) {
     if (!me.available || me.suspended || me.deposit - me.reserved < stake) {
       return c.json({ error: "not_ready", message: `To be picked you must be on duty with at least ${stake / ONE} ${s.tokenCode} of free deposit.` }, 409);
     }
+    if (isPrivate && !me.hasChain) return c.json({ error: "not_ready", message: "A private draw needs a private-draw key, and this account has none." }, 409);
     const inZone = simulated.filter((x) => x.zone === me.zone);
     if (inZone.length === 0) return c.json({ error: "no_partner", message: "This zone has no simulated checker to pair you with. Ask a friend to register here and ask a question from another account." }, 409);
     // Keep one simulated checker on duty; the others come back by themselves once the check has started.
-    await Promise.all(inZone.map((x, i) => fetchJson(`${x.url}/control/duty`, internal({ method: "POST", body: JSON.stringify({ on: i === 0, until_next_check: i !== 0 }) }), 60_000).catch(() => null)));
+    await Promise.all(inZone.map((x, i) => fetchJson(`${x.url}/control/duty`, internal({ method: "POST", body: JSON.stringify({ on: i === 0, until_next_check: i !== 0 && !isPrivate }) }), 60_000).catch(() => null)));
     membersCache = null;
     const place = DEMO_PLACES.find((p) => p.zone === me.zone) ?? DEMO_PLACES[0]!;
     const record: QuestionRecord = { v: 1, zone: me.zone, place: place.place, place_id: place.id, question: place.question };
     const id = randomBytes(32);
     const seal = randomBytes(32);
     const qHash = questionHash(record);
-    db.prepare("INSERT INTO checks (check_id, requester, zone, question_json, question_hash, fee, seal, scenario, created_at) VALUES (?,?,?,?,?,?,?,?,?)").run(id.toString("hex"), s.requester.public, me.zone, JSON.stringify(record), qHash.toString("hex"), fee.toString(), seal.toString("hex"), "honest", Math.floor(Date.now() / 1000));
+    db.prepare("INSERT INTO checks (check_id, requester, zone, question_json, question_hash, fee, seal, scenario, created_at, private) VALUES (?,?,?,?,?,?,?,?,?,?)").run(id.toString("hex"), s.requester.public, me.zone, JSON.stringify(record), qHash.toString("hex"), fee.toString(), seal.toString("hex"), "honest", Math.floor(Date.now() / 1000), isPrivate ? 1 : 0);
     try {
       if ((await balanceOf(s.requester.public)) < fee) await submitClassic(chain.server, s.issuer.secret, [Operation.payment({ destination: s.requester.public, asset, amount: "1000" })], "demo faucet");
-      await chain.createCheck(s.requester.secret, id, me.zone, qHash, seal, fee);
+      await chain.createCheck(s.requester.secret, id, me.zone, qHash, seal, fee, { private: isPrivate });
     } catch (e) {
       return chainFail(c, e);
     }
     indexTick().catch(() => undefined);
     // `hint` is the made-up truth the simulated partner will answer. Demo only: a real check has no such hint.
-    return c.json({ check_id: id.toString("hex"), partner: inZone[0]!.name, place: place.place, question: place.question, hint: place.truth ? "yes" : "no" });
+    return c.json({ check_id: id.toString("hex"), partner: inZone[0]!.name, place: place.place, question: place.question, hint: place.truth ? "yes" : "no", private: isPrivate });
   });
 
   app.post("/demo/reset", demoOnly, async (c) => {
@@ -1098,8 +1581,12 @@ export function createApi(deps: ApiDeps) {
   /** The checks where this simulated checker still has something to do. */
   app.get("/internal/jobs", internalOnly, async (c) => {
     const checker = c.req.query("checker") ?? "";
-    const jobs = (await jobsFor(checker)).filter((j) => j.todo !== null || ((j.my as { state: string; evidence_stored: boolean }).state === "Revealed" && !(j.my as { evidence_stored: boolean }).evidence_stored));
-    return c.json({ jobs: jobs.map((j) => ({ check_id: j.check_id, todo: j.todo })) });
+    // A program that polls every few seconds only needs its newest checks, not its whole history.
+    const jobs = (await jobsFor(checker, 6, true)).filter((j) => j.todo !== null || ((j.my as { state: string; evidence_stored: boolean }).state === "Revealed" && !(j.my as { evidence_stored: boolean }).evidence_stored));
+    // A private check has nobody picked: a checker has to look at it to learn whether it holds a ticket.
+    const open = (await claimableFor(checker).catch(() => [])).map((j) => ({ check_id: j.check_id as string, todo: "claim" }));
+    const seen = new Set(jobs.map((j) => j.check_id));
+    return c.json({ jobs: [...jobs.map((j) => ({ check_id: j.check_id, todo: j.todo })), ...open.filter((j) => !seen.has(j.check_id))] });
   });
 
   /**
@@ -1137,7 +1624,20 @@ export function createApi(deps: ApiDeps) {
     const explicit = (db.prepare("SELECT behave FROM plans WHERE check_id = ? AND checker = ?").get(id, checker) as { behave: Behaviour } | undefined)?.behave ?? null;
     const scenario = (checkRow(id)?.scenario as Scenario | null | undefined) ?? null;
     const ck = await checkCached(id, 1500).catch(() => null);
-    const sealedOrder = ck ? ck.slots.filter((x) => x.sealedRound).findIndex((x) => x.checker === checker) : -1;
+    let sealedOrder = ck ? ck.slots.filter((x) => x.sealedRound).findIndex((x) => x.checker === checker) : -1;
+    // In a private draw nobody is picked yet when a checker asks what to do, so it has no place in the
+    // order. Give each one the next place the first time it asks (the server answers one at a time, so two
+    // checkers asking together get different places). A scenario then means the same in either kind of draw:
+    // "the first to take a seat lies" is the first to ask.
+    if (ck?.privateDraw && sealedOrder < 0 && ck.status === "Sealing") {
+      const had = db.prepare("SELECT n FROM claim_order WHERE check_id = ? AND checker = ?").get(id, checker) as { n: number } | undefined;
+      if (had) sealedOrder = had.n;
+      else {
+        const n = (db.prepare("SELECT COUNT(*) AS n FROM claim_order WHERE check_id = ?").get(id) as { n: number }).n;
+        db.prepare("INSERT INTO claim_order (check_id, checker, n) VALUES (?,?,?)").run(id, checker, n);
+        sealedOrder = n;
+      }
+    }
     return c.json({ behave: planFor(scenario, explicit, sealedOrder) });
   });
 

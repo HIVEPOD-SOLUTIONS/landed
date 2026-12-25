@@ -154,6 +154,11 @@ const SHOWS: Record<Scenario, string> = {
   ownership: "Pause stops only new checks. Ownership moves in two steps and cannot be renounced.",
   multisig: "A 2-of-3 multisig account owns the contract, pauses and unpauses it, and hands it back.",
   upgrade: "The upgrade timelock: announced in public, refused before the delay, cancelled, announced again and run after the delay. The code announced is the code already running, so nothing changes.",
+  identity: "One person, one checker account. The (simulated) ID desk signs a hash of an ID number; the contract refuses a second account, a copied statement and a withdrawn identity.",
+  private: "A private draw: nobody is picked when the question is asked. Checkers who hold a winning ticket take a seat after they have been, so nobody can know in advance who will answer.",
+  location: "A check that asks for the photo to be taken at the place. A checker who reports a faraway location cannot open its answer and is charged like one who hid it.",
+  appeal: "Two liars agree on a wrong answer and are paid. The requester appeals; a panel of three fresh checkers puts it right, the liars pay, the bond comes back.",
+  x402: "An agent buys a check with one web request, paying with the stock x402 client. The gateway fronts the fee and names the agent as beneficiary.",
 };
 
 /** The one transaction that best stands for a scenario: where its check was settled, else its first step. */
