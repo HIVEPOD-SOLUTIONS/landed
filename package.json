@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "A payout network where the money still arrives when a provider fails.",
+  "description": "A network of people who go and look. Ask a yes/no question about a place; two independent checkers with money at stake answer; the result is saved on Stellar.",
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22.12"
@@ -23,8 +23,6 @@
     "test": "npm run test:contract && npm run test:ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
     "build:web": "npm run build --workspace @landed/web",
-    "fake-paystack": "tsx scripts/fake-paystack.ts",
-    "cctp:in": "tsx scripts/cctp-in.ts",
     "unpause": "tsx scripts/unpause.ts",
     "multisig": "tsx scripts/multisig.ts",
     "smoke": "tsx scripts/smoke.ts",

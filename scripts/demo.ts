@@ -1,22 +1,22 @@
-// npm run demo
+// npm run demo   (or ./landed)
 //
 // One command. It: checks prerequisites, creates throwaway testnet accounts and
 // funds them (friendbot, no manual faucet), deploys or reuses the contract,
-// creates the self-issued test token, funds provider deposits, builds the web
-// app if needed, starts every service and prints the URL.
-// Testnet only. The bank and exchange rate are simulated.
+// creates the self-issued test token, registers four simulated checkers with
+// deposits, builds the web app if needed, starts every service and prints the URL.
+// Testnet only. The checkers are simulated: no person visits anywhere.
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { REPO_ROOT } from "@landed/shared";
+import { REPO_ROOT, STATE_DIR } from "@landed/shared";
 import { setup } from "./setup.js";
 import { startStack } from "./stack.js";
 
 const fresh = process.argv.includes("--fresh");
 
 async function main() {
-  console.log("\nLanded demo (Stellar TESTNET, simulated bank)\n");
+  console.log("\nLanded demo (Stellar TESTNET, simulated checkers)\n");
   const state = await setup({ fresh });
 
   if (!existsSync(join(REPO_ROOT, "apps", "web", "dist", "index.html"))) {
@@ -31,12 +31,13 @@ async function main() {
 ────────────────────────────────────────────────────────────
   Landed is running:   ${url}
 
-  1. Open the page, press "Get test tokens", then "Get quote".
-  2. Send the payout, then press "Kill provider A".
-  3. Watch Provider B take over once the deadline passes.
+  1. Open the page, create an account, press "Get test tokens".
+  2. Ask a question about one of the made-up places.
+  3. Pick "One lies" and watch a third checker decide and the liar pay.
 
   Contract: https://stellar.expert/explorer/testnet/contract/${state.contractId}
-  Logs:     .landed/logs/        Stop: Ctrl+C
+  Logs:     ${join(STATE_DIR, "logs")}
+  Stop:     Ctrl+C
 ────────────────────────────────────────────────────────────`);
 
   const shutdown = async () => {

@@ -4,8 +4,7 @@
 #
 #   ./landed start           run it live in the background (then: status, logs, stop)
 #   ./landed                 start the demo in this terminal (Ctrl+C stops)
-#   ./landed demo --circle   start the Circle-USDC instance (.landed-circle)
-#   ./landed smoke | ui-tour | test | typecheck | unpause | multisig | evidence ...
+#   ./landed smoke [scenario] | ui-tour | test | contract-test | typecheck | unpause | multisig | evidence
 #   ./landed <any npm script> [-- args]
 set -euo pipefail
 
@@ -36,18 +35,14 @@ pick_node
 
 [ -d node_modules ] || { echo "First run: installing dependencies..."; npm install; }
 
-# Normal runs always use the default state; --circle opts into the Circle instance.
+# Always the default state folder: a leftover LANDED_STATE_DIR from another shell must not redirect a run.
 unset LANDED_STATE_DIR
-args=(); circle=0
-for a in "$@"; do
-  if [ "$a" = "--circle" ]; then circle=1; else args+=("$a"); fi
-done
-[ "$circle" = 1 ] && export LANDED_STATE_DIR="$ROOT/.landed-circle"
+args=("$@")
 
 cmd="${args[0]:-demo}"
 
 # Background mode: start once, leave it running, no terminal to babysit.
-RUN_DIR="${LANDED_STATE_DIR:-$ROOT/.landed}"; PIDFILE="$RUN_DIR/landed.pid"; LOGFILE="$RUN_DIR/landed.out"
+RUN_DIR="${LANDED_STATE_DIR:-$ROOT/.landed-checks}"; PIDFILE="$RUN_DIR/landed.pid"; LOGFILE="$RUN_DIR/landed.out"
 URL="http://localhost:4000"
 alive() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
 case "$cmd" in

@@ -1,58 +1,83 @@
-// The Landed API. It collects signed quotes, builds UNSIGNED transactions, relays
-// signed ones, and indexes contract events. It cannot move funds: every money
-// movement is signed by the sender, a provider, or is a public time-based call.
+// The Landed API. It keeps the public text of each question, builds UNSIGNED
+// transactions, relays signed ones, pays fees for passkey accounts, stores the
+// photos checkers reveal, and indexes contract events into a timeline.
+// It cannot move anyone's money: every fee, stake and answer needs the requester's
+// or the checker's own signature, or is a public time-based call.
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
-import { Address, Asset, Contract, Keypair, Operation, StrKey, Transaction, TransactionBuilder, BASE_FEE, authorizeEntry, buildAuthorizationEntryPreimage, inspectAuthEntry, hash, rpc, xdr } from "@stellar/stellar-sdk";
 import {
+  Address,
+  Asset,
+  Contract,
+  Keypair,
+  Operation,
+  StrKey,
+  Transaction,
+  TransactionBuilder,
+  BASE_FEE,
+  authorizeEntry,
+  buildAuthorizationEntryPreimage,
+  inspectAuthEntry,
+  hash,
+  rpc,
+  xdr,
+} from "@stellar/stellar-sdk";
+import {
+  CONTRACT_ERROR_TEXT,
   ChainError,
+  DEMO_PLACES,
   DatabaseSync,
   EXPLORER_CONTRACT,
   EXPLORER_TX,
   LandedChain,
   ONE,
   addr,
-  bytes,
+  bool,
   bpsOf,
-  depositAddress,
-  newDepositId,
-  i128,
-  decryptJson,
+  bytes,
+  demoPlace,
   deployWasm,
-  encryptJson,
   friendbot,
-  newSalt,
+  i128,
+  isLive,
+  oneTimeCode,
   parseIntString,
-  quoteFromJson,
-  rpcServer,
-  submitClassic,
-  submitSoroban,
   passkeyAccountAddress,
   passkeySalt,
-  verifyLoginAssertion,
+  questionHash,
+  submitClassic,
+  submitSoroban,
   toBase64Url,
-  termsHash,
-  transferReference,
+  u32,
   unhex,
-  type BankTransfer,
+  verifyLoginAssertion,
+  type CheckView,
+  type CheckerView,
   type LandedState,
-  CCTP,
-  cctpPlan,
-  isForwardRecipient,
-  pollAttestation,
-  type PayoutView,
-  type QuoteJson,
-  type Recipient,
-  type TermsDetails,
+  type QuestionRecord,
 } from "@landed/shared";
-import { type Relayer, RelayerError } from "./relayer.js";
-import { SMART_ACCOUNT_TESTNET, type SmartAccountConfig } from "./smart-account.js";
-import { derivedStatus, describeEvent, feeBpsFor, feeFor, headline, isActiveStatus, reliability, transactionAllowed, type IndexedEvent } from "./logic.js";
+import {
+  BEHAVIOURS,
+  LIMITS,
+  SCENARIOS,
+  cleanText,
+  deadlineLabel,
+  derivedStatus,
+  describeEvent,
+  headline,
+  planFor,
+  reliability,
+  sniffImage,
+  transactionAllowed,
+  type Behaviour,
+  type IndexedEvent,
+  type Scenario,
+} from "./logic.js";
 
 export interface ApiDeps {
   state: LandedState;
@@ -61,72 +86,47 @@ export interface ApiDeps {
   demoMode: boolean;
   webDist?: string;
   fetchTimeoutMs?: number;
-  /** Optional fee relayer (OpenZeppelin Channels or a relayer proxy). Without one the API pays fees from its own sponsor account. */
-  relayer?: Relayer | null;
-  /** Smart Account Kit settings the browser needs (testnet defaults live in smart-account.ts). */
-  smartAccount?: SmartAccountConfig;
 }
 
-type Offer = { id: "A" | "B"; name: string; address: string; fiat_minor: bigint; url: string; score: number; label: "New" | "Good" | "Fair" | "Poor" };
+const HEX64 = /^[0-9a-f]{64}$/;
+const ZERO32 = "0".repeat(64);
+const isAccount = (v: unknown): v is string => typeof v === "string" && (StrKey.isValidEd25519PublicKey(v) || StrKey.isValidContract(v));
 
 export function createApi(deps: ApiDeps) {
   const s = deps.state;
   const chain = deps.chain;
-  const encKey = Buffer.from(s.encryptionKey, "hex");
   const db = new DatabaseSync(deps.dbPath);
   db.exec(`
-    CREATE TABLE IF NOT EXISTS quotes (
-      payout_id TEXT PRIMARY KEY, sender TEXT NOT NULL, amount TEXT NOT NULL, fee TEXT NOT NULL, fiat_minor TEXT NOT NULL,
-      currency TEXT NOT NULL, primary_addr TEXT NOT NULL, backup_addr TEXT NOT NULL, quotes_json TEXT NOT NULL,
-      terms_enc TEXT NOT NULL, terms_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, deposit_id TEXT, confirmer TEXT);
+    CREATE TABLE IF NOT EXISTS checks (
+      check_id TEXT PRIMARY KEY, requester TEXT NOT NULL, zone INTEGER NOT NULL, question_json TEXT NOT NULL,
+      question_hash TEXT NOT NULL, fee TEXT NOT NULL, seal TEXT NOT NULL, scenario TEXT, created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS checks_requester ON checks (requester, created_at);
     CREATE TABLE IF NOT EXISTS events (
-      n INTEGER PRIMARY KEY AUTOINCREMENT, dedupe TEXT UNIQUE NOT NULL, payout_id TEXT, name TEXT NOT NULL,
+      n INTEGER PRIMARY KEY AUTOINCREMENT, dedupe TEXT UNIQUE NOT NULL, check_id TEXT, subject TEXT, name TEXT NOT NULL,
       data TEXT NOT NULL, ledger INTEGER NOT NULL, tx_hash TEXT NOT NULL, closed_at TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS events_payout ON events (payout_id, n);
+    CREATE INDEX IF NOT EXISTS events_check ON events (check_id, n);
+    CREATE INDEX IF NOT EXISTS events_subject ON events (subject, name, n);
+    CREATE TABLE IF NOT EXISTS plans (check_id TEXT NOT NULL, checker TEXT NOT NULL, behave TEXT NOT NULL, PRIMARY KEY (check_id, checker));
+    CREATE TABLE IF NOT EXISTS evidence (
+      hash TEXT PRIMARY KEY, check_id TEXT NOT NULL, checker TEXT NOT NULL, content_type TEXT NOT NULL, bytes BLOB NOT NULL, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
   `);
-  try {
-    db.exec("ALTER TABLE quotes ADD COLUMN deposit_id TEXT"); // databases made before deposit addresses existed
-  } catch {
-    /* column already there */
-  }
-  try {
-    db.exec("ALTER TABLE quotes ADD COLUMN confirmer TEXT");
-  } catch {
-    /* column already there */
-  }
   const getMeta = (k: string) => (db.prepare("SELECT v FROM meta WHERE k = ?").get(k) as { v: string } | undefined)?.v;
   const setMeta = (k: string, v: string) => db.prepare("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(k, v);
 
-  /** Can this provider's free T-bill collateral cover `reserve` at the current oracle price and haircut? */
-  async function tbillCovers(onchain: { tbillDeposit: bigint; tbillReserved: bigint }, reserve: bigint): Promise<boolean> {
-    const cfg = s.tbill;
-    if (!cfg) return false;
-    try {
-      const { price, updated } = await chain.oraclePrice(cfg.oracleId);
-      if (BigInt(Math.floor(Date.now() / 1000)) > updated + BigInt(cfg.maxAge)) return false;
-      const free = onchain.tbillDeposit - onchain.tbillReserved;
-      return (free * price * BigInt(cfg.haircutBps)) / (ONE * 10_000n) >= reserve;
-    } catch {
-      return false;
-    }
-  }
-
-  const providers = (["A", "B"] as const).map((id) => ({
-    id,
-    name: s.providers[id].name,
-    address: s.providers[id].account.public,
-    url: `http://127.0.0.1:${s.providers[id].port}`,
-    rate: s.providers[id].rateKoboPerUsdc,
-  }));
-  const nameOf = (a: string): string => providers.find((p) => p.address === a)?.name ?? (a ? `${a.slice(0, 4)}…${a.slice(-4)}` : "unknown");
+  const simulated = s.checkers.map((c) => ({ id: c.id, name: c.name, address: c.account.public, zone: c.zone, url: `http://127.0.0.1:${c.port}` }));
+  const simulatedBy = new Map(simulated.map((c) => [c.address, c]));
+  const short = (a: string): string => (a ? `${a.slice(0, 4)}…${a.slice(-4)}` : "unknown");
+  const nameOf = (a: string): string => simulatedBy.get(a)?.name ?? `Checker ${short(a)}`;
+  const zoneName = (z: number): string => s.zones.find((x) => x.id === z)?.name ?? `Zone ${z}`;
   const asset = new Asset(s.tokenCode, s.tokenIssuer);
-  const timeoutMs = deps.fetchTimeoutMs ?? 3000;
-  const bankUrl = process.env.BANK_URL ?? `http://127.0.0.1:${s.ports.bank}`;
+  const timeoutMs = deps.fetchTimeoutMs ?? 4000;
+  const examinerUrl = process.env.EXAMINER_URL ?? `http://127.0.0.1:${s.ports.examiner}`;
+  const sponsor = s.sponsor;
 
-  async function fetchJson<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; body: T }> {
+  async function fetchJson<T>(url: string, init?: RequestInit, ms = timeoutMs): Promise<{ ok: boolean; status: number; body: T }> {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), timeoutMs);
+    const t = setTimeout(() => ctl.abort(), ms);
     try {
       const r = await fetch(url, { ...init, signal: ctl.signal });
       const body = (await r.json().catch(() => ({}))) as T;
@@ -135,6 +135,10 @@ export function createApi(deps: ApiDeps) {
       clearTimeout(t);
     }
   }
+  const internal = (init: RequestInit = {}): RequestInit => ({ ...init, headers: { "content-type": "application/json", authorization: `Bearer ${s.internalToken}`, ...(init.headers ?? {}) } });
+
+  const app = new Hono();
+  app.use("*", cors());
 
   const safe = (v: unknown) =>
     JSON.parse(
@@ -150,11 +154,14 @@ export function createApi(deps: ApiDeps) {
   async function indexTick(): Promise<number> {
     const cursor = Number(getMeta("cursor") ?? s.deployedLedger);
     const { events, latest } = await chain.events(cursor);
-    const ins = db.prepare("INSERT OR IGNORE INTO events (dedupe, payout_id, name, data, ledger, tx_hash, closed_at) VALUES (?,?,?,?,?,?,?)");
+    const ins = db.prepare("INSERT OR IGNORE INTO events (dedupe, check_id, subject, name, data, ledger, tx_hash, closed_at) VALUES (?,?,?,?,?,?,?,?)");
     let added = 0;
     for (const e of events) {
-      const data = JSON.stringify(safe(e.data));
-      const r = ins.run(`${e.txHash}|${e.name}|${e.payoutId}|${data}`, e.payoutId, e.name, data, e.ledger, e.txHash, e.closedAt);
+      const data = safe(e.data) as Record<string, unknown>;
+      const json = JSON.stringify(data);
+      // For a check's event, remember who it is about, so "which checks is this checker on?" is one lookup.
+      const subject = e.subject ?? (typeof data.checker === "string" ? data.checker : typeof data.requester === "string" ? data.requester : null);
+      const r = ins.run(`${e.txHash}|${e.name}|${e.checkId ?? e.subject}|${json}`, e.checkId, subject, e.name, json, e.ledger, e.txHash, e.closedAt);
       added += Number(r.changes);
     }
     setMeta("cursor", String(Math.max(cursor, latest - 1)));
@@ -168,265 +175,312 @@ export function createApi(deps: ApiDeps) {
     await indexTick().catch(() => undefined);
   }
 
-  const eventsFor = (id: string): IndexedEvent[] =>
-    (db.prepare("SELECT payout_id, name, data, ledger, tx_hash, closed_at FROM events WHERE payout_id = ? ORDER BY n").all(id) as any[]).map((r) => ({
-      name: r.name,
-      payoutId: r.payout_id,
-      data: JSON.parse(r.data),
-      ledger: r.ledger,
-      txHash: r.tx_hash,
-      closedAt: r.closed_at,
-    }));
+  const rowToEvent = (r: any): IndexedEvent => ({ name: r.name, checkId: r.check_id, subject: r.subject, data: JSON.parse(r.data), ledger: r.ledger, txHash: r.tx_hash, closedAt: r.closed_at });
+  const eventsFor = (id: string): IndexedEvent[] => (db.prepare("SELECT * FROM events WHERE check_id = ? ORDER BY n").all(id) as any[]).map(rowToEvent);
 
-  // ---------------------------------------------------------------- snapshots
+  // ---------------------------------------------------------------- chain reads (briefly cached)
 
-  const cache = new Map<string, { at: number; v: PayoutView | null }>();
-  async function payoutCached(id: string): Promise<PayoutView | null> {
-    const c = cache.get(id);
-    if (c && Date.now() - c.at < 800) return c.v;
-    const v = await chain.getPayout(id);
-    cache.set(id, { at: Date.now(), v });
+  const checkCache = new Map<string, { at: number; v: CheckView | null }>();
+  async function checkCached(id: string, maxAgeMs = 800): Promise<CheckView | null> {
+    const c = checkCache.get(id);
+    if (c && Date.now() - c.at < maxAgeMs) return c.v;
+    const v = await chain.getCheck(id);
+    checkCache.set(id, { at: Date.now(), v });
+    if (checkCache.size > 500) for (const k of [...checkCache.keys()].slice(0, 100)) checkCache.delete(k);
     return v;
   }
 
+  let rulesCache: { at: number; v: Awaited<ReturnType<LandedChain["getRules"]>> } | null = null;
+  async function rules() {
+    if (rulesCache && Date.now() - rulesCache.at < 30_000) return rulesCache.v;
+    rulesCache = { at: Date.now(), v: await chain.getRules() };
+    return rulesCache.v;
+  }
+
+  type Member = { address: string; zone: number; profile: CheckerView };
+  let membersCache: { at: number; v: Member[] } | null = null;
+  /** Every registered checker in the zones this deployment knows, with its on-chain record. */
+  async function members(maxAgeMs = 3000): Promise<Member[]> {
+    if (membersCache && Date.now() - membersCache.at < maxAgeMs) return membersCache.v;
+    const out: Member[] = [];
+    for (const z of s.zones) {
+      const addrs = await chain.getZone(z.id);
+      const profiles = await Promise.all(addrs.map((a) => chain.getChecker(a)));
+      addrs.forEach((a, i) => profiles[i] && out.push({ address: a, zone: z.id, profile: profiles[i]! }));
+    }
+    membersCache = { at: Date.now(), v: out };
+    return out;
+  }
+
+  const balanceOf = async (who: string): Promise<bigint> => {
+    try {
+      return await chain.tokenBalance(s.tokenId, who);
+    } catch {
+      return 0n;
+    }
+  };
+
+  // ---------------------------------------------------------------- snapshots
+
+  const checkRow = (id: string) => db.prepare("SELECT * FROM checks WHERE check_id = ?").get(id) as any;
+  const hasEvidence = (hashHex: string): boolean => Boolean(db.prepare("SELECT 1 FROM evidence WHERE hash = ?").get(hashHex));
+
+  /** The public question text, but only if it really is what the chain's hash commits to. */
+  function questionOf(row: any, onchainHash: string | null): QuestionRecord | null {
+    if (!row) return null;
+    try {
+      const q = JSON.parse(row.question_json) as QuestionRecord;
+      if (onchainHash && questionHash(q).toString("hex") !== onchainHash) return null;
+      return q;
+    } catch {
+      return null;
+    }
+  }
+
   async function snapshot(id: string): Promise<Record<string, unknown> | null> {
-    const q = db.prepare("SELECT * FROM quotes WHERE payout_id = ?").get(id) as any;
-    const p = await payoutCached(id);
-    if (!p && !q) return null;
-    // If the chain is ahead of what we have indexed, catch the index up first so
-    // the timeline never lags the status.
-    if (p && derivedStatus(eventsFor(id)) !== p.status) await indexThrottled();
+    const row = checkRow(id);
+    const c = await checkCached(id);
+    if (!c && !row) return null;
+    const now = Math.floor(Date.now() / 1000);
+    if (!c) {
+      // Asked for but not on chain yet (the requester has not signed, or the transaction is still in flight).
+      const q = questionOf(row, null);
+      return safe({ id, status: "Draft", headline: "Waiting for the requester to sign and lock the fee.", question: q, zone: row.zone, zone_name: zoneName(row.zone), requester: row.requester, fee: row.fee, slots: [], timeline: [], answer: null, server_time: now, contract_url: `${EXPLORER_CONTRACT}${s.contractId}`, simulated_place: Boolean(q?.place_id) });
+    }
+    // If the chain is ahead of what we have indexed, catch the index up first so the timeline never lags the status.
+    if (derivedStatus(eventsFor(id)) !== c.status) await indexThrottled();
     const evs = eventsFor(id);
-    const timeline = evs.map((e) => describeEvent(e, nameOf)).filter(Boolean);
-    const serverTime = Math.floor(Date.now() / 1000);
-    const transfers: BankTransfer[] = [];
-    for (const attempt of [0, 1]) {
-      try {
-        const r = await fetchJson<{ transfer: BankTransfer }>(`${bankUrl}/transfers/${encodeURIComponent(transferReference(id, attempt))}`);
-        if (r.ok) transfers.push(r.body.transfer);
-      } catch {
-        /* bank offline: show what we have */
-      }
-    }
-    if (!p) {
-      return safe({
-        id,
-        status: "Quoted",
-        headline: "Quote ready. Waiting for the sender to sign and send the payout.",
-        amount: q.amount,
-        fee: q.fee,
-        fiat_minor: q.fiat_minor,
-        currency: q.currency,
-        primary: { address: q.primary_addr, name: nameOf(q.primary_addr) },
-        backup: { address: q.backup_addr, name: nameOf(q.backup_addr) },
-        timeline,
-        transfers,
-        server_time: serverTime,
-      });
-    }
-    const active = p.attempt === 0 ? p.primary : p.backup;
-    const reserveBps = await chain.getPayoutReserveBps(id);
-    // Who opened a dispute, and their record (an informational flag for the arbiter; it moves no money).
-    const disputedBy = (evs.find((e) => e.name === "disputed")?.data as { by?: string } | undefined)?.by;
-    const claimant = disputedBy ? await chain.getClaimant(disputedBy) : null;
-    const live = p.status === "ActivePrimary" || p.status === "ActiveBackup";
-    const awaiting = p.status === "AwaitingFunds";
-    const deadline = awaiting ? (p.fundingDeadline < p.quotesValidUntil ? p.fundingDeadline : p.quotesValidUntil) : live ? p.currentDeadline : p.status === "ProofSubmitted" ? p.disputeDeadline : p.status === "Disputed" ? p.arbiterDeadline : 0n;
+    const timeline = evs
+      .map((e) => describeEvent(e, nameOf, s.tokenCode))
+      .filter((t): t is NonNullable<typeof t> => t !== null)
+      .map((t) => ({ ...t, explorerUrl: `${EXPLORER_TX}${t.txHash}` }));
+    const q = questionOf(row, c.questionHash);
+    const test = evs.find((e) => e.name === "test_revealed");
+    const paid = new Map<string, bigint>();
+    for (const e of evs) if (e.name === "paid") paid.set(String(e.data.checker), BigInt(String(e.data.amount)));
+    const slots = c.slots.map((sl) => ({
+      checker: sl.checker,
+      name: nameOf(sl.checker),
+      simulated: simulatedBy.has(sl.checker),
+      state: sl.state,
+      sealed_round: sl.sealedRound,
+      answer: sl.answer,
+      evidence_hash: sl.evidence === ZERO32 ? null : sl.evidence,
+      evidence_url: sl.evidence !== ZERO32 && hasEvidence(sl.evidence) ? `/v1/evidence/${sl.evidence}` : null,
+      // The code this checker's photo must show. Anyone can recompute it from the check id and the address.
+      code: oneTimeCode(id, sl.checker),
+      lost: sl.lost,
+      paid: paid.get(sl.checker) ?? 0n,
+      stake_held: sl.stakeHeld,
+    }));
     return safe({
       id,
-      status: p.status,
-      headline: headline(p.status, p.attempt, nameOf, active),
-      amount: p.amount,
-      fee: p.fee,
-      fiat_minor: p.fiatMinor,
-      currency: p.currency,
-      sender: p.sender,
-      confirmer: p.confirmer,
-      primary: { address: p.primary, name: nameOf(p.primary) },
-      backup: { address: p.backup, name: nameOf(p.backup) },
-      active_provider: { address: active, name: nameOf(active) },
-      attempt: p.attempt,
-      reserve_bps: reserveBps ? { primary: reserveBps[0], backup: reserveBps[1] } : null,
-      dispute: disputedBy ? { by: disputedBy, record: claimant } : null,
-      held_penalty: p.heldPenalty,
-      held_penalty_tbill: p.heldPenaltyT,
-      dispute_bond: bpsOf(p.amount, p.rules.disputeBondBps),
-      bond_held: p.bond,
-      collateral: { primary: p.primaryTbill ? s.tbill?.code ?? "mTBILL" : s.tokenCode, backup: p.backupTbill ? s.tbill?.code ?? "mTBILL" : s.tokenCode },
-      deadline,
-      deposit:
-        p.depositId > 0n
-          ? { id: p.depositId, address: depositAddress(s.contractId, p.depositId), total: p.amount + p.fee, funding_deadline: p.fundingDeadline }
-          : null,
-      deadline_label: awaiting ? "Deposit window ends" : live ? "Deadline for the active provider (plus a short proof grace)" : p.status === "ProofSubmitted" ? "Dispute window ends" : p.status === "Disputed" ? "Arbiter deadline" : "",
-      proof_grace: p.rules.proofGrace,
-      seconds_left: deadline > 0n ? Number(deadline) - serverTime : null,
+      status: c.status,
+      headline: headline(c),
+      question: q,
+      // True when the place is one of the demo's made-up places, which simulated checkers "know".
+      simulated_place: Boolean(q?.place_id && demoPlace(q.place_id)),
+      zone: c.zone,
+      zone_name: zoneName(c.zone),
+      requester: c.requester,
+      fee: c.fee,
+      stake: c.stake,
+      held: c.held,
+      answer: c.answer,
+      deadline: isLive(c.status) ? c.deadline : null,
+      deadline_label: deadlineLabel(c.status),
+      window_seconds: c.status === "Sealing" ? c.rules.sealWindow : c.status === "Revealing" ? c.rules.revealWindow : c.rules.decideWindow,
+      seconds_left: isLive(c.status) ? Number(c.deadline) - now : null,
+      server_time: now,
+      created_at: c.createdAt,
+      decided_at: c.decidedAt,
+      release_after: c.releaseAfter,
+      stakes_released: c.stakesReleased,
+      // Nothing marks a hidden test until the examiner opens it.
+      test: test ? { known: test.data.yes ? "yes" : "no", failed: Number(test.data.failed), to_insurance: String(test.data.to_insurance) } : null,
+      scenario: deps.demoMode ? row?.scenario ?? null : null,
+      slots,
       timeline,
-      transfers,
       contract_url: `${EXPLORER_CONTRACT}${s.contractId}`,
-      server_time: serverTime,
     });
   }
 
   // ---------------------------------------------------------------- routes
 
-  const app = new Hono();
-  app.use("*", cors());
+  app.get("/health", (c) => c.json({ ok: true, demoMode: deps.demoMode, product: "checks" }));
 
-  app.get("/health", (c) => c.json({ ok: true, demoMode: deps.demoMode }));
-
-  const internalOnly = async (c: Context, next: () => Promise<void>) => {
-    if (c.req.header("authorization") !== `Bearer ${s.internalToken}`) return c.json({ error: "forbidden" }, 403);
-    await next();
-  };
-
-  // --- Quotes -------------------------------------------------------------
-
-  app.post("/v1/quotes", async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { amount?: unknown; currency?: unknown; recipient?: Recipient; sender?: unknown; mode?: unknown; confirmer?: unknown } | null;
-    if (!b) return c.json({ error: "bad_request", message: "JSON body required" }, 400);
-    let amount: bigint;
-    try {
-      amount = parseIntString(b.amount, "amount");
-    } catch (e) {
-      return c.json({ error: "bad_request", message: (e as Error).message }, 400);
-    }
-    if (b.currency !== "NGN") return c.json({ error: "bad_request", message: "only NGN is supported" }, 400);
-    const r = b.recipient;
-    if (!r || typeof r.name !== "string" || r.name.trim().length < 1 || r.name.length > 80) return c.json({ error: "bad_request", message: "recipient.name is required (max 80 characters)" }, 400);
-    if (typeof r.bank_code !== "string" || !/^\d{3}$/.test(r.bank_code)) return c.json({ error: "bad_request", message: "recipient.bank_code must be 3 digits" }, 400);
-    if (typeof r.account_number !== "string" || !/^\d{10}$/.test(r.account_number)) return c.json({ error: "bad_request", message: "recipient.account_number must be 10 digits" }, 400);
-    if (typeof b.sender !== "string" || !(StrKey.isValidEd25519PublicKey(b.sender) || StrKey.isValidContract(b.sender))) return c.json({ error: "bad_request", message: "sender must be a Stellar account (G…) or a passkey account (C…)" }, 400);
-
-    const rules = await chain.getRules();
-    if (amount < rules.minAmount || amount > rules.maxAmount) {
-      return c.json({ error: "amount_out_of_range", message: `Amount must be between ${rules.minAmount / ONE} and ${rules.maxAmount / ONE} ${s.tokenCode}.` }, 400);
-    }
-
-    // Offers from every provider that is online, active and has enough deposit.
-    const excluded: { name: string; reason: string }[] = [];
-    const offers: Offer[] = [];
-    await Promise.all(
-      providers.map(async (p) => {
-        try {
-          const onchain = await chain.getProvider(p.address);
-          if (!onchain.active) return void excluded.push({ name: p.name, reason: "not active on chain" });
-          // A Poor provider must reserve more (version 4): ask the contract what THIS provider needs.
-          const reserve = bpsOf(amount, await chain.getReserveBps(p.address));
-          if (onchain.deposit - onchain.reserved < reserve && !(await tbillCovers(onchain, reserve))) return void excluded.push({ name: p.name, reason: "not enough free deposit for this amount" });
-          const o = await fetchJson<{ fiat_minor: string }>(`${p.url}/offer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ amount: amount.toString() }) });
-          if (!o.ok) return void excluded.push({ name: p.name, reason: "offline" });
-          offers.push({ id: p.id, name: p.name, address: p.address, fiat_minor: BigInt(o.body.fiat_minor), url: p.url, ...(({ score, label }) => ({ score, label }))(reliability(onchain.delivered, onchain.missed, onchain.disputesLost)) });
-        } catch {
-          excluded.push({ name: p.name, reason: "offline" });
-        }
-      }),
-    );
-    if (offers.length < 2) {
-      return c.json({ error: "not_enough_providers", message: "Landed needs a main provider and a backup, both online. Not enough are available right now.", excluded }, 503);
-    }
-
-    // Best naira amount is primary, next is backup. Both quotes pay the recipient
-    // the SAME naira amount: the lower offer. When two offers are equal the more
-    // reliable provider goes first (an off-chain choice; it moves no money differently).
-    offers.sort((x, y) => (x.fiat_minor === y.fiat_minor ? y.score - x.score || x.id.localeCompare(y.id) : x.fiat_minor > y.fiat_minor ? -1 : 1));
-    const primary = offers[0]!;
-    const backup = offers[1]!;
-    const fiatMinor = backup.fiat_minor;
-    // The sender fee follows the main provider's reliability (DECISIONS.md). Both quotes sign this same fee.
-    const fee = feeFor(amount, primary.label);
-    if (fiatMinor <= 0n) return c.json({ error: "bad_request", message: "amount is too small to deliver any naira" }, 400);
-
-    // Optional: a separate confirmer (for example the recipient's passkey account, C...).
-    if (b.confirmer !== undefined && !(typeof b.confirmer === "string" && (StrKey.isValidEd25519PublicKey(b.confirmer) || StrKey.isValidContract(b.confirmer)))) {
-      return c.json({ error: "bad_request", message: "confirmer must be a Stellar account (G...) or contract (C...)" }, 400);
-    }
-    const confirmer = typeof b.confirmer === "string" ? b.confirmer : null;
-    const depositMode = b.mode === "deposit";
-    const depositId = depositMode ? newDepositId() : null;
-    const payoutId = randomBytes(32).toString("hex");
-    const salt = newSalt();
-    const details: TermsDetails = { recipient: { name: r.name.trim(), bank_code: r.bank_code, account_number: r.account_number }, fiat_minor: fiatMinor.toString(), currency: "NGN" };
-    const tHash = termsHash(salt, details).toString("hex");
-
-    const signed: { attempt: number; quote: QuoteJson; signature: string }[] = [];
-    for (const [attempt, o] of [primary, backup].entries()) {
-      const res = await fetchJson<{ quote: QuoteJson; signature: string; message?: string }>(`${o.url}/quote`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ payout_id: payoutId, attempt, sender: b.sender, amount: amount.toString(), fee: fee.toString(), fiat_minor: fiatMinor.toString(), currency: "NGN", terms_hash: tHash }),
-      }).catch(() => null);
-      if (!res || !res.ok) return c.json({ error: "quote_declined", message: `${o.name} did not sign a quote${res?.body?.message ? `: ${res.body.message}` : ""}` }, 502);
-      signed.push({ attempt, quote: res.body.quote, signature: res.body.signature });
-    }
-
-    const expiresAt = Math.min(...signed.map((x) => Number(x.quote.expires_at)));
-    db.prepare(
-      "INSERT INTO quotes (payout_id, sender, amount, fee, fiat_minor, currency, primary_addr, backup_addr, quotes_json, terms_enc, terms_hash, expires_at, created_at, deposit_id, confirmer) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    ).run(
-      payoutId, b.sender, amount.toString(), fee.toString(), fiatMinor.toString(), "NGN", primary.address, backup.address,
-      JSON.stringify(signed), encryptJson(encKey, { salt: salt.toString("hex"), details }), tHash, expiresAt, Math.floor(Date.now() / 1000), depositId === null ? null : depositId.toString(), confirmer,
-    );
-
+  const info = async (c: Context) => {
+    const r = await rules();
+    const all = await members().catch(() => [] as Member[]);
     return c.json(
       safe({
-        quote_id: payoutId,
-        payout_id: payoutId,
-        expires_at: expiresAt,
-        amount,
+        demo_mode: deps.demoMode,
+        product: "checks",
+        network: "Stellar testnet",
+        contract_id: s.contractId,
+        contract_url: `${EXPLORER_CONTRACT}${s.contractId}`,
+        token: { id: s.tokenId, code: s.tokenCode, issuer: s.tokenIssuer, mode: s.tokenMode },
+        passphrase: s.network.passphrase,
+        rpc: s.network.rpc,
+        fee_payer: sponsor.public,
+        zones: s.zones.map((z) => ({ ...z, checkers: all.filter((m) => m.zone === z.id).length, on_duty: all.filter((m) => m.zone === z.id && m.profile.available && !m.profile.suspended).length })),
+        rules: r,
+        places: deps.demoMode ? DEMO_PLACES.map(({ truth: _truth, sceneYes: _y, sceneNo: _n, ...p }) => p) : [],
+        scenarios: deps.demoMode ? Object.entries(SCENARIOS).map(([id, v]) => ({ id, label: v.label, note: v.note })) : [],
+        simulated_checkers: simulated.map(({ url: _url, ...x }) => x),
+        labels: ["Testnet", "Simulated checkers", "Test token"],
+      }),
+    );
+  };
+  app.get("/v1/info", info);
+  app.get("/demo/info", info);
+
+  // --- Ask: a draft, then the requester signs ---------------------------------
+
+  app.post("/v1/checks", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!b) return c.json({ error: "bad_request", message: "JSON body required" }, 400);
+    if (!isAccount(b.requester)) return c.json({ error: "bad_request", message: "requester must be a Stellar account (G…) or a passkey account (C…)" }, 400);
+    const zone = Number(b.zone);
+    if (!Number.isInteger(zone) || !s.zones.some((z) => z.id === zone)) return c.json({ error: "bad_request", message: "Pick one of the zones this deployment covers." }, 400);
+    const place = cleanText(b.place);
+    const question = cleanText(b.question);
+    if (!place || place.length > LIMITS.place) return c.json({ error: "bad_request", message: `Say where to go, in at most ${LIMITS.place} characters.` }, 400);
+    if (!question || question.length > LIMITS.question) return c.json({ error: "bad_request", message: `Ask one yes/no question, in at most ${LIMITS.question} characters.` }, 400);
+    // The safety rule: a check is about a place the requester may ask about.
+    if (b.consent !== true) {
+      return c.json({ error: "consent_required", message: "Confirm that this place is your own property, a business, a delivery or a public project, and not a private person's home without their signed consent." }, 400);
+    }
+    let fee: bigint;
+    try {
+      fee = parseIntString(b.fee, "fee");
+    } catch {
+      return c.json({ error: "bad_request", message: "fee must be an integer string in base units" }, 400);
+    }
+    const r = await rules();
+    if (fee < r.minFee || fee > r.maxFee) return c.json({ error: "fee_out_of_range", message: `The fee must be between ${r.minFee / ONE} and ${r.maxFee / ONE} ${s.tokenCode}.` }, 400);
+    if (b.check_id !== undefined && !(typeof b.check_id === "string" && HEX64.test(b.check_id))) return c.json({ error: "bad_request", message: "check_id must be 32 bytes of hex" }, 400);
+    if (b.seal !== undefined && !(typeof b.seal === "string" && HEX64.test(b.seal))) return c.json({ error: "bad_request", message: "seal must be 32 bytes of hex" }, 400);
+    const scenario = deps.demoMode && typeof b.scenario === "string" && b.scenario in SCENARIOS ? (b.scenario as Scenario) : null;
+    // A made-up place id is kept only if the rest of the question really is that made-up place.
+    const preset = typeof b.place_id === "string" ? demoPlace(b.place_id) : undefined;
+    const record: QuestionRecord = { v: 1, zone, place, question, ...(preset && preset.zone === zone && preset.place === place && preset.question === question ? { place_id: preset.id } : {}) };
+
+    const stake = fee * BigInt(r.stakeMultiple);
+    const eligible = (await members()).filter((m) => m.zone === zone && m.address !== b.requester && m.profile.available && !m.profile.suspended && m.profile.deposit - m.profile.reserved >= stake).length;
+    if (eligible < 2) {
+      return c.json({ error: "not_enough_checkers", message: `${zoneName(zone)} has ${eligible === 0 ? "no checker" : "only one checker"} free for a check with this fee right now. A check needs two.`, eligible }, 409);
+    }
+
+    const id = (b.check_id as string | undefined) ?? randomBytes(32).toString("hex");
+    if (checkRow(id)) return c.json({ error: "conflict", message: "That check id is already used." }, 409);
+    // A real check's seal is random. A hidden test's seal commits to its known answer. They look the same.
+    const seal = (b.seal as string | undefined) ?? randomBytes(32).toString("hex");
+    const qHash = questionHash(record).toString("hex");
+    db.prepare("INSERT INTO checks (check_id, requester, zone, question_json, question_hash, fee, seal, scenario, created_at) VALUES (?,?,?,?,?,?,?,?,?)").run(id, b.requester, zone, JSON.stringify(record), qHash, fee.toString(), seal, scenario, Math.floor(Date.now() / 1000));
+    const cut = bpsOf(fee, r.protocolFeeBps);
+    return c.json(
+      safe({
+        check_id: id,
+        question: record,
+        question_hash: qHash,
+        zone,
+        zone_name: zoneName(zone),
         fee,
-        fee_bps: feeBpsFor(primary.label),
-        fee_reason: { provider: primary.name, label: primary.label, score: primary.score },
-        total_to_lock: amount + fee,
-        fiat_minor: fiatMinor,
-        currency: "NGN",
-        primary: { id: primary.id, name: primary.name, address: primary.address, offered_fiat_minor: primary.fiat_minor },
-        backup: { id: backup.id, name: backup.name, address: backup.address, offered_fiat_minor: backup.fiat_minor },
-        excluded,
-        mode: depositMode ? "deposit" : "wallet",
-        confirmer,
-        ...(depositId === null ? {} : { deposit_id: depositId, deposit_address: depositAddress(s.contractId, depositId), funding_window_seconds: rules.fundingWindow }),
-        primary_window_seconds: rules.primaryWindow,
-        backup_window_seconds: rules.backupWindow,
-        late_penalty_bps: rules.latePenaltyBps,
-        on_failure: `If ${primary.name} has not paid by the deadline, ${backup.name} takes over automatically and ${primary.name} is charged a ${rules.latePenaltyBps / 100}% penalty that is paid to ${backup.name}. If both fail, you get everything back plus both penalties.`,
+        stake,
+        cut,
+        each_if_match: (fee - cut) / 2n,
+        wrong_penalty: bpsOf(stake, r.wrongBps),
+        no_show_penalty: bpsOf(stake, r.noShowBps),
+        eligible_checkers: eligible,
+        seal_window_seconds: r.sealWindow,
+        reveal_window_seconds: r.revealWindow,
+        decide_window_seconds: r.decideWindow,
+        simulated_place: Boolean(record.place_id),
+        scenario,
+        what_happens: "Two checkers are picked at random and each sends a sealed answer. If they match, that is your answer. If they differ, a third checker decides and the one who was wrong pays the two who were right. If no answer can be reached, you get the fee back plus any penalties.",
       }),
       201,
     );
   });
 
-  // --- Unsigned transactions ---------------------------------------------
+  // --- The one contract call each action stands for ----------------------------
 
-  app.post("/v1/payouts", async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { quote_id?: string } | null;
-    if (!b || typeof b.quote_id !== "string" || !/^[0-9a-f]{64}$/.test(b.quote_id)) return c.json({ error: "bad_request", message: "quote_id required" }, 400);
-    const q = db.prepare("SELECT * FROM quotes WHERE payout_id = ?").get(b.quote_id) as any;
-    if (!q) return c.json({ error: "not_found", message: "unknown quote" }, 404);
-    if (q.expires_at - 30 < Math.floor(Date.now() / 1000)) return c.json({ error: "quote_expired", message: "This quote has expired. Ask for a new one." }, 410);
-    const signed = JSON.parse(q.quotes_json) as { attempt: number; quote: QuoteJson; signature: string }[];
-    const pq = quoteFromJson(signed[0]!.quote);
-    const bq = quoteFromJson(signed[1]!.quote);
-    const request = { id: unhex(q.payout_id), confirmer: (q.confirmer as string | null) ?? null, primary: q.primary_addr, backup: q.backup_addr, amount: BigInt(q.amount), fee: BigInt(q.fee), fiatMinor: BigInt(q.fiat_minor), currency: "NGN", termsHash: unhex(q.terms_hash) };
-    const psig = Buffer.from(signed[0]!.signature, "hex");
-    const bsig = Buffer.from(signed[1]!.signature, "hex");
-    const build = q.deposit_id
-      ? chain.buildUnsigned(q.sender, "create_deposit_payout", ...chain.createDepositPayoutArgs(q.sender, request, BigInt(q.deposit_id), pq, psig, bq, bsig))
-      : chain.buildUnsigned(q.sender, "create_payout", ...chain.createPayoutArgs(q.sender, request, pq, psig, bq, bsig));
-    const xdrB64 = await build.catch((e: unknown) => {
-      throw new ApiError(e instanceof ChainError && e.contractCode ? 409 : 502, e instanceof Error ? e.message : String(e));
-    });
-    return c.json({ payout_id: q.payout_id, xdr: xdrB64, network_passphrase: s.network.passphrase, signer: q.sender });
-  });
+  type ActionBody = { action?: string; caller?: string; check_id?: string; zone?: number; amount?: string; available?: boolean; commitment?: string; yes?: boolean; evidence_hash?: string };
+  type Call = { fn: string; args: xdr.ScVal[] };
+  type CallError = { error: string; status: 400 | 404 | 409 };
 
-  app.post("/v1/payouts/:id/actions", async (c) => {
-    const id = c.req.param("id");
-    const b = (await c.req.json().catch(() => null)) as { action?: string; caller?: string } | null;
-    if (!/^[0-9a-f]{64}$/.test(id) || !b || typeof b.caller !== "string" || !StrKey.isValidEd25519PublicKey(b.caller)) return c.json({ error: "bad_request" }, 400);
-    let xdrB64: string;
-    if (b.action === "confirm") xdrB64 = await chain.buildUnsigned(b.caller, "confirm_received", bytes(unhex(id)), addr(b.caller));
-    else if (b.action === "dispute") xdrB64 = await chain.buildUnsigned(b.caller, "open_dispute", bytes(unhex(id)), addr(b.caller), bytes(randomBytes(32)));
-    else return c.json({ error: "bad_request", message: "action must be confirm or dispute" }, 400);
-    return c.json({ xdr: xdrB64, network_passphrase: s.network.passphrase, signer: b.caller });
+  /** Builds the contract call for an action. Every action is the caller's own: nothing here acts for anyone else. */
+  function callFor(b: ActionBody): Call | CallError {
+    const caller = b.caller!;
+    const needCheck = (): string | CallError => (typeof b.check_id === "string" && HEX64.test(b.check_id) ? b.check_id : { error: "check_id required", status: 400 });
+    const amount = (): bigint | CallError => {
+      try {
+        const v = parseIntString(b.amount, "amount");
+        return v > 0n ? v : { error: "amount must be more than zero", status: 400 };
+      } catch {
+        return { error: "amount must be an integer string in base units", status: 400 };
+      }
+    };
+    switch (b.action) {
+      case "create_check": {
+        const id = needCheck();
+        if (typeof id !== "string") return id;
+        const row = checkRow(id);
+        if (!row) return { error: "Ask the question first (POST /v1/checks).", status: 404 };
+        if (row.requester !== caller) return { error: "This check was asked by another account.", status: 400 };
+        return { fn: "create_check", args: chain.createCheckArgs(caller, unhex(id), row.zone, unhex(row.question_hash), unhex(row.seal), BigInt(row.fee)) };
+      }
+      case "register_checker": {
+        const zone = Number(b.zone);
+        if (!Number.isInteger(zone) || !s.zones.some((z) => z.id === zone)) return { error: "Pick one of the zones this deployment covers.", status: 400 };
+        return { fn: "register_checker", args: [addr(caller), u32(zone)] };
+      }
+      case "deposit":
+      case "withdraw": {
+        const v = amount();
+        if (typeof v !== "bigint") return v;
+        return { fn: b.action, args: [addr(caller), i128(v)] };
+      }
+      case "set_available":
+        if (typeof b.available !== "boolean") return { error: "available must be true or false", status: 400 };
+        return { fn: "set_available", args: [addr(caller), bool(b.available)] };
+      case "seal": {
+        const id = needCheck();
+        if (typeof id !== "string") return id;
+        if (typeof b.commitment !== "string" || !HEX64.test(b.commitment)) return { error: "commitment must be 32 bytes of hex", status: 400 };
+        return { fn: "seal_answer", args: chain.sealAnswerArgs(unhex(id), caller, unhex(b.commitment)) };
+      }
+      case "decide": {
+        const id = needCheck();
+        if (typeof id !== "string") return id;
+        if (typeof b.yes !== "boolean") return { error: "yes must be true or false", status: 400 };
+        if (typeof b.evidence_hash !== "string" || !HEX64.test(b.evidence_hash)) return { error: "evidence_hash must be 32 bytes of hex", status: 400 };
+        return { fn: "decide", args: chain.decideArgs(unhex(id), caller, b.yes, unhex(b.evidence_hash)) };
+      }
+      case "claim":
+        return { fn: "claim", args: [addr(caller)] };
+      default:
+        return { error: "action must be create_check, register_checker, deposit, withdraw, set_available, seal, decide or claim", status: 400 };
+    }
+  }
+
+  const chainFail = (c: Context, e: unknown) => {
+    const ce = e as ChainError;
+    return c.json({ error: "chain_error", message: friendlyChainError(ce), code: ce.contractCode ?? null }, 409);
+  };
+
+  /** An unsigned transaction for a classic account (G…) that pays its own fee. Passkey accounts use /v1/sponsored instead. */
+  app.post("/v1/actions/tx", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as ActionBody | null;
+    if (!b || typeof b.caller !== "string" || !StrKey.isValidEd25519PublicKey(b.caller)) return c.json({ error: "bad_request", message: "caller must be a Stellar account (G…). A passkey account uses /v1/sponsored/prepare." }, 400);
+    const call = callFor(b);
+    if ("error" in call) return c.json({ error: "bad_request", message: call.error }, call.status);
+    try {
+      return c.json({ xdr: await chain.buildUnsigned(b.caller, call.fn, ...call.args), network_passphrase: s.network.passphrase, signer: b.caller });
+    } catch (e) {
+      return chainFail(c, e);
+    }
   });
 
   app.post("/v1/transactions", async (c) => {
@@ -439,21 +493,22 @@ export function createApi(deps: ApiDeps) {
       indexTick().catch(() => undefined);
       return c.json({ hash: r.hash, ledger: r.ledger, explorer_url: `${EXPLORER_TX}${r.hash}` });
     } catch (e) {
-      const ce = e as ChainError;
-      return c.json({ error: "chain_error", message: friendlyChainError(ce), code: ce.contractCode ?? null }, 409);
+      return chainFail(c, e);
     }
   });
 
-  // --- Reads --------------------------------------------------------------
+  // --- Reads --------------------------------------------------------------------
 
-  app.get("/v1/payouts/:id", async (c) => {
-    const snap = await snapshot(c.req.param("id")).catch((e) => {
+  app.get("/v1/checks/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!HEX64.test(id)) return c.json({ error: "bad_request" }, 400);
+    const snap = await snapshot(id).catch((e) => {
       throw new ApiError(502, e instanceof Error ? e.message : String(e));
     });
     return snap ? c.json(snap) : c.json({ error: "not_found" }, 404);
   });
 
-  app.get("/v1/payouts/:id/events", (c) => {
+  app.get("/v1/checks/:id/events", (c) => {
     const id = c.req.param("id");
     return streamSSE(c, async (stream) => {
       let last = "";
@@ -464,7 +519,7 @@ export function createApi(deps: ApiDeps) {
       });
       while (!closed) {
         try {
-          const snap = await snapshot(id);
+          const snap = HEX64.test(id) ? await snapshot(id) : null;
           const body = JSON.stringify(snap ?? { error: "not_found" });
           // seconds_left changes every second; only push when something else changed
           const key = body.replace(/"(seconds_left|server_time)":-?\d+,?/g, "");
@@ -482,250 +537,176 @@ export function createApi(deps: ApiDeps) {
     });
   });
 
-  app.get("/v1/payouts", (c) => {
-    const sender = c.req.query("sender");
-    const rows = (sender
-      ? db.prepare("SELECT payout_id, amount, fiat_minor, created_at FROM quotes WHERE sender = ? ORDER BY created_at DESC LIMIT 20").all(sender)
-      : db.prepare("SELECT payout_id, amount, fiat_minor, created_at FROM quotes ORDER BY created_at DESC LIMIT 20").all()) as any[];
+  /** A requester's recent checks. */
+  app.get("/v1/checks", async (c) => {
+    const requester = c.req.query("requester");
+    if (!isAccount(requester)) return c.json({ error: "bad_request", message: "requester is required" }, 400);
+    const rows = db.prepare("SELECT check_id, zone, question_json, fee, created_at FROM checks WHERE requester = ? ORDER BY created_at DESC LIMIT 20").all(requester) as any[];
+    const out = [];
+    for (const r of rows) {
+      const ck = await checkCached(r.check_id, 5000).catch(() => null);
+      if (!ck) continue; // never signed
+      const q = JSON.parse(r.question_json) as QuestionRecord;
+      out.push({ id: r.check_id, zone: r.zone, zone_name: zoneName(r.zone), place: q.place, question: q.question, fee: r.fee, created_at: r.created_at, status: ck.status, answer: ck.answer });
+    }
+    return c.json({ checks: out });
+  });
+
+  /**
+   * The short answer for an app: is there a result, and what is it? The same fact is on chain
+   * (`get_result` / `is_yes`), which is what another contract reads.
+   */
+  app.get("/v1/results/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!HEX64.test(id)) return c.json({ error: "bad_request" }, 400);
+    const ck = await checkCached(id).catch(() => null);
+    if (!ck) return c.json({ error: "not_found" }, 404);
+    const final = eventsFor(id).find((e) => e.name === "final");
     return c.json(
       safe({
-        payouts: rows.map((r) => ({ id: r.payout_id, amount: r.amount, fiat_minor: r.fiat_minor, created_at: r.created_at, status: derivedStatus(eventsFor(r.payout_id)) ?? "Quoted" })),
-      }),
-    );
-  });
-
-  /** Deposits that came in through a deposit address but did not fund a payout, and were sent back. */
-  app.get("/v1/strays", (c) => {
-    const rows = db.prepare("SELECT data, tx_hash, closed_at FROM events WHERE name = 'stray_refunded' ORDER BY n DESC LIMIT 50").all() as any[];
-    return c.json({ refunds: rows.map((r) => ({ ...JSON.parse(r.data), tx_hash: r.tx_hash, at: r.closed_at, explorer_url: `${EXPLORER_TX}${r.tx_hash}` })) });
-  });
-
-  app.get("/v1/providers", async (c) => {
-    const out = await Promise.all(
-      providers.map(async (p) => {
-        const [onchain, agent] = await Promise.all([
-          chain.getProvider(p.address).catch(() => null),
-          fetchJson<{ killed: boolean }>(`${p.url}/status`).catch(() => null),
-        ]);
-        return {
-          id: p.id,
-          name: p.name,
-          address: p.address,
-          rate_kobo_per_usdc: p.rate,
-          reserve_bps: await chain.getReserveBps(p.address).catch(() => null),
-          reliability: onchain ? reliability(onchain.delivered, onchain.missed, onchain.disputesLost) : null,
-          online: Boolean(agent && agent.ok && !agent.body.killed),
-          agent_state: !agent || !agent.ok ? "unreachable" : agent.body.killed ? "killed (demo)" : "running",
-          onchain,
-        };
-      }),
-    );
-    const totals = await chain.getTotals().catch(() => null);
-    return c.json(safe({ providers: out, totals, contract_id: s.contractId, contract_url: `${EXPLORER_CONTRACT}${s.contractId}` }));
-  });
-
-  /** How to fund a Stellar wallet from another chain with Circle CCTP. Pure information: nothing moves. */
-  app.get("/v1/cctp/plan", (c) => {
-    const recipient = c.req.query("recipient") ?? "";
-    if (!isForwardRecipient(recipient)) return c.json({ error: "bad_request", message: "recipient must be a Stellar G..., C... or M... address" }, 400);
-    return c.json({ ...cctpPlan(recipient), applies: s.tokenMode === "circle", note: s.tokenMode === "circle" ? null : "This instance uses a self-issued demo token, which Circle CCTP cannot mint. Use the Circle-USDC instance." });
-  });
-
-  // --- CCTP from the browser (Circle-USDC instance only) --------------------------------
-  //
-  // The person's own EVM wallet signs the burn on Arc in the browser. These two endpoints do the
-  // rest: ask Circle's sandbox for the attestation (so the browser needs no cross-origin call), and
-  // submit `mint_and_forward` on Stellar with the API's sponsor account paying the fee, so the
-  // recipient needs no XLM. The mint is permissionless and pays whatever recipient the burn named,
-  // so relaying it cannot redirect funds; only this one call on Circle's forwarder is relayed.
-
-  const irisBase = process.env.CCTP_IRIS_URL ?? CCTP.irisSandbox;
-  const isHex = (v: unknown, maxBytes: number): v is string => typeof v === "string" && /^(0x)?([0-9a-fA-F]{2})+$/.test(v) && v.replace(/^0x/, "").length / 2 <= maxBytes;
-
-  app.get("/v1/cctp/attestation", async (c) => {
-    const tx = c.req.query("tx") ?? "";
-    if (!/^0x[0-9a-fA-F]{64}$/.test(tx)) return c.json({ error: "bad_request", message: "tx must be the 0x... hash of the burn transaction on Arc" }, 400);
-    try {
-      const m = await pollAttestation(CCTP.arcTestnetDomain, tx, undefined, irisBase);
-      return c.json(m ? { status: "complete", message: m.message, attestation: m.attestation } : { status: "pending" });
-    } catch (e) {
-      return c.json({ error: "attestation_unavailable", message: e instanceof Error ? e.message : "Circle's attestation service did not answer" }, 502);
-    }
-  });
-
-  app.post("/v1/cctp/mint", async (c) => {
-    if (s.tokenMode !== "circle") return c.json({ error: "not_applicable", message: "This instance uses a self-issued demo token. Circle CCTP only mints Circle's USDC." }, 409);
-    const b = (await c.req.json().catch(() => null)) as { message?: unknown; attestation?: unknown } | null;
-    if (!b || !isHex(b.message, 4096) || !isHex(b.attestation, 4096)) return c.json({ error: "bad_request", message: "message and attestation must be hex strings" }, 400);
-    const raw = (h: string) => Buffer.from(h.replace(/^0x/, ""), "hex");
-    try {
-      const r = await oneAtATime(async () => {
-        const account = await chain.server.getAccount(sponsor.public);
-        const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase })
-          .addOperation(new Contract(CCTP.stellar.forwarder).call("mint_and_forward", bytes(raw(b.message as string)), bytes(raw(b.attestation as string))))
-          .setTimeout(120)
-          .build();
-        // Simulating first costs nothing: a message that is not valid, already used or not yet attested stops here.
-        const prepared = await chain.server.prepareTransaction(tx);
-        prepared.sign(Keypair.fromSecret(sponsor.secret));
-        return chain.submitSigned(prepared.toXDR());
-      });
-      return c.json({ hash: r.hash, explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: sponsor.public });
-    } catch (e) {
-      const raw0 = e instanceof Error ? e.message : String(e);
-      return c.json({ error: "cctp_refused", message: `Circle's forwarder refused this message (it may be invalid, already used, or not yet attested): ${raw0.split("\n")[0]!.slice(0, 160)}` }, 409);
-    }
-  });
-
-  // --- Internal (agents) ----------------------------------------------------
-
-  app.get("/internal/terms/:id", internalOnly, (c) => {
-    const id = c.req.param("id");
-    const q = db.prepare("SELECT * FROM quotes WHERE payout_id = ?").get(id) as any;
-    if (!q) return c.json({ error: "not_found" }, 404);
-    const provider = c.req.query("provider");
-    if (provider) {
-      const st = derivedStatus(eventsFor(id));
-      const failedOver = eventsFor(id).some((e) => e.name === "failed_over");
-      const active = failedOver ? q.backup_addr : q.primary_addr;
-      if (!isActiveStatus(st) || active !== provider) return c.json({ error: "forbidden", message: "not the active provider" }, 403);
-    }
-    return c.json(decryptJson<Record<string, unknown>>(encKey, q.terms_enc));
-  });
-
-  app.get("/internal/active", internalOnly, (c) => {
-    const provider = c.req.query("provider");
-    if (!provider) return c.json({ error: "bad_request" }, 400);
-    const rows = db.prepare("SELECT payout_id, primary_addr, backup_addr FROM quotes ORDER BY created_at DESC LIMIT 200").all() as any[];
-    const ids: string[] = [];
-    for (const q of rows) {
-      const evs = eventsFor(q.payout_id);
-      if (!isActiveStatus(derivedStatus(evs))) continue;
-      const active = evs.some((e) => e.name === "failed_over") ? q.backup_addr : q.primary_addr;
-      if (active === provider) ids.push(q.payout_id);
-    }
-    return c.json({ ids });
-  });
-
-  // --- Demo (only when DEMO_MODE=true) -------------------------------------
-
-  app.get("/demo/info", (c) =>
-    c.json(
-      safe({
-        demo_mode: deps.demoMode,
-        network: "Stellar testnet",
+        check_id: id,
+        status: ck.status === "Final" ? "final" : ck.status === "Refunded" ? "refunded" : "pending",
+        answer: ck.answer,
+        decided_at: ck.status === "Final" || ck.status === "Refunded" ? ck.decidedAt : null,
+        checkers_who_answered: ck.slots.filter((x) => x.state === "Revealed").length,
         contract_id: s.contractId,
-        contract_url: `${EXPLORER_CONTRACT}${s.contractId}`,
-        token: { id: s.tokenId, code: s.tokenCode, issuer: s.tokenIssuer, mode: s.tokenMode },
-        tbill: s.tbill ?? null,
-        attestors: { count: s.attestors.length, threshold: s.attestorThreshold },
-        rpc: s.network.rpc,
-        passphrase: s.network.passphrase,
-        fee_payer: deps.relayer ? `relayer (${deps.relayer.name})` : "built-in sponsor account",
-        smart_account: deps.smartAccount ?? SMART_ACCOUNT_TESTNET,
-        providers: providers.map((p) => ({ id: p.id, name: p.name, address: p.address })),
-        rules: s.rules,
-        labels: ["Testnet", "Simulated bank", "Mock exchange rate"],
+        proof: final ? { tx: final.txHash, explorer_url: `${EXPLORER_TX}${final.txHash}` } : null,
+        check_url: `/#/check/${id}`,
       }),
-    ),
-  );
-
-  const demoOnly = async (c: Context, next: () => Promise<void>) => {
-    if (!deps.demoMode) return c.json({ error: "demo_disabled", message: "Demo endpoints are disabled unless DEMO_MODE=true." }, 404);
-    await next();
-  };
-
-  const providerById = (id: string) => providers.find((p) => p.id === id.toUpperCase());
-  app.post("/demo/providers/:id/kill", demoOnly, async (c) => {
-    const p = providerById(c.req.param("id"));
-    if (!p) return c.json({ error: "not_found" }, 404);
-    const r = await fetchJson(`${p.url}/control/kill`, { method: "POST" });
-    return c.json({ id: p.id, killed: r.ok });
-  });
-  app.post("/demo/providers/:id/revive", demoOnly, async (c) => {
-    const p = providerById(c.req.param("id"));
-    if (!p) return c.json({ error: "not_found" }, 404);
-    const r = await fetchJson(`${p.url}/control/revive`, { method: "POST" });
-    return c.json({ id: p.id, killed: !r.ok });
-  });
-  app.post("/demo/reset", demoOnly, async (c) => {
-    await Promise.all(providers.map((p) => fetchJson(`${p.url}/control/revive`, { method: "POST" }).catch(() => null)));
-    return c.json({ ok: true, message: "Both providers revived." });
+    );
   });
 
-  /** A wallet with no trustline yet simply holds 0 (the token contract errors instead of returning 0). */
-  const balanceOf = async (pub: string): Promise<bigint> => {
-    try {
-      return await chain.tokenBalance(s.tokenId, pub);
-    } catch {
-      return 0n;
+  // --- Checkers -----------------------------------------------------------------
+
+  const checkerOut = (m: Member, online: Map<string, boolean>) => ({
+    address: m.address,
+    name: nameOf(m.address),
+    simulated: simulatedBy.has(m.address),
+    simulated_id: simulatedBy.get(m.address)?.id ?? null,
+    online: simulatedBy.has(m.address) ? online.get(m.address) ?? false : null,
+    ...m.profile,
+    zone: m.zone,
+    zone_name: zoneName(m.zone),
+    free: m.profile.deposit - m.profile.reserved,
+    reliability: reliability(m.profile.right, m.profile.wrong, m.profile.noShows, m.profile.testsFailed),
+  });
+
+  let onlineCache: { at: number; v: Map<string, boolean> } | null = null;
+  async function simulatedOnline(): Promise<Map<string, boolean>> {
+    if (onlineCache && Date.now() - onlineCache.at < 4000) return onlineCache.v;
+    const v = new Map<string, boolean>();
+    await Promise.all(simulated.map(async (x) => v.set(x.address, await fetchJson(`${x.url}/health`, undefined, 1500).then((r) => r.ok, () => false))));
+    onlineCache = { at: Date.now(), v };
+    return v;
+  }
+
+  app.get("/v1/checkers", async (c) => {
+    const [all, online, totals, r] = await Promise.all([members(), simulatedOnline(), chain.getTotals().catch(() => null), rules()]);
+    return c.json(safe({ checkers: all.map((m) => checkerOut(m, online)), totals, rules: r, zones: s.zones, contract_id: s.contractId, contract_url: `${EXPLORER_CONTRACT}${s.contractId}` }));
+  });
+
+  app.get("/v1/checkers/:addr", async (c) => {
+    const a = c.req.param("addr");
+    if (!isAccount(a)) return c.json({ error: "bad_request" }, 400);
+    const profile = await chain.getChecker(a);
+    if (!profile) return c.json({ error: "not_found", message: "That account is not registered as a checker." }, 404);
+    return c.json(safe({ ...checkerOut({ address: a, zone: profile.zone, profile }, await simulatedOnline()), balance: await balanceOf(a), claimable: await chain.view<bigint>("get_claimable", addr(a)).catch(() => 0n) }));
+  });
+
+  /** The checks this checker has a part in: what to do now, and what happened on the recent ones. */
+  async function jobsFor(checker: string): Promise<Record<string, unknown>[]> {
+    await indexThrottled();
+    const ids = (db.prepare("SELECT DISTINCT check_id FROM events WHERE subject = ? AND name = 'assigned' ORDER BY n DESC LIMIT 25").all(checker) as { check_id: string }[]).map((x) => x.check_id);
+    const out: Record<string, unknown>[] = [];
+    for (const id of ids) {
+      const ck = await checkCached(id, 1500).catch(() => null);
+      const mine = ck?.slots.find((x) => x.checker === checker);
+      if (!ck || !mine) continue;
+      const q = questionOf(checkRow(id), ck.questionHash);
+      const todo = ck.status === "Sealing" && mine.sealedRound && mine.state === "Assigned" ? "seal" : ck.status === "Revealing" && mine.state === "Sealed" ? "reveal" : ck.status === "Deciding" && !mine.sealedRound && mine.state === "Assigned" ? "decide" : null;
+      const paid = eventsFor(id).find((e) => e.name === "paid" && e.data.checker === checker);
+      out.push({
+        check_id: id,
+        status: ck.status,
+        todo,
+        question: q,
+        zone_name: zoneName(ck.zone),
+        fee: ck.fee,
+        stake: ck.stake,
+        deadline: isLive(ck.status) ? ck.deadline : null,
+        code: oneTimeCode(id, checker),
+        my: { state: mine.state, sealed_round: mine.sealedRound, answer: mine.answer, lost: mine.lost, stake_held: mine.stakeHeld, paid: paid ? String(paid.data.amount) : "0", evidence_stored: mine.evidence !== ZERO32 && hasEvidence(mine.evidence) },
+        answer: ck.answer,
+        // An extra checker answers in the open, so it may see what the others said and showed.
+        others: !mine.sealedRound
+          ? ck.slots.filter((x) => x.checker !== checker && x.state === "Revealed").map((x) => ({ name: nameOf(x.checker), answer: x.answer, code: oneTimeCode(id, x.checker), evidence_url: hasEvidence(x.evidence) ? `/v1/evidence/${x.evidence}` : null }))
+          : [],
+      });
     }
-  };
+    return safe(out) as Record<string, unknown>[];
+  }
 
-  const hasTrustline = async (pub: string): Promise<boolean> => {
-    const key = xdr.LedgerKey.trustline(new xdr.LedgerKeyTrustLine({ accountId: Keypair.fromPublicKey(pub).xdrAccountId(), asset: asset.toTrustLineXDRObject() }));
-    const res = await chain.server.getLedgerEntries(key);
-    return res.entries.length > 0;
-  };
-
-  app.post("/demo/wallet/prepare", demoOnly, async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { public?: string } | null;
-    if (!b || typeof b.public !== "string" || !StrKey.isValidEd25519PublicKey(b.public)) return c.json({ error: "bad_request" }, 400);
-    await friendbot(b.public, chain.server);
-    if (await hasTrustline(b.public)) return c.json({ needs_trustline: false });
-    const account = await chain.server.getAccount(b.public);
-    const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase }).addOperation(Operation.changeTrust({ asset })).setTimeout(300).build();
-    return c.json({ needs_trustline: true, xdr: tx.toXDR(), network_passphrase: s.network.passphrase });
+  app.get("/v1/checkers/:addr/jobs", async (c) => {
+    const a = c.req.param("addr");
+    if (!isAccount(a)) return c.json({ error: "bad_request" }, 400);
+    return c.json({ jobs: await jobsFor(a), server_time: Math.floor(Date.now() / 1000) });
   });
 
-  app.post("/demo/wallet/fund", demoOnly, async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { public?: string } | null;
-    if (b && typeof b.public === "string" && StrKey.isValidContract(b.public)) {
-      // A passkey account (C...) needs no trustline: the token contract holds its balance.
-      // The issuer sends test tokens with a token-contract transfer, which mints them.
-      if (s.tokenMode === "circle") return c.json({ error: "not_applicable", message: "This instance uses Circle's USDC. Bring USDC with the Bridge from Arc card or Circle's faucet." }, 409);
-      const holder = b.public;
-      const bal = await balanceOf(holder);
-      if (bal >= 500n * ONE) return c.json({ funded: false, balance: bal.toString(), message: "Wallet already has enough test tokens." });
-      const r = await oneAtATime(() => submitSoroban(chain.server, s.issuer.secret, new Contract(s.tokenId).call("transfer", addr(s.issuer.public), addr(holder), i128(1000n * ONE)), "demo faucet (passkey account)"));
-      return c.json({ funded: true, hash: r.hash, balance: (bal + 1000n * ONE).toString() });
-    }
-    if (!b || typeof b.public !== "string" || !StrKey.isValidEd25519PublicKey(b.public)) return c.json({ error: "bad_request" }, 400);
-    if (!(await hasTrustline(b.public))) return c.json({ error: "no_trustline", message: "Add the test token first." }, 409);
-    const bal = await balanceOf(b.public);
-    if (bal >= 500n * ONE) return c.json({ funded: false, balance: bal.toString(), message: "Wallet already has enough test tokens." });
-    const r = await submitClassic(chain.server, s.issuer.secret, [Operation.payment({ destination: b.public, asset, amount: "1000" })], "demo faucet");
-    return c.json({ funded: true, hash: r.hash, balance: (bal + 1000n * ONE).toString() });
-  });
-
-  /** DEMO ONLY: build the demo wallet's token transfer to a payout's `W...` deposit address. */
-  app.post("/demo/wallet/pay-deposit", demoOnly, async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { public?: string; payout_id?: string; amount?: string } | null;
-    if (!b || typeof b.public !== "string" || !StrKey.isValidEd25519PublicKey(b.public) || typeof b.payout_id !== "string" || !/^[0-9a-f]{64}$/.test(b.payout_id)) return c.json({ error: "bad_request" }, 400);
-    const p = await chain.getPayout(b.payout_id);
-    if (!p || p.depositId === 0n) return c.json({ error: "not_found", message: "that payout has no deposit address" }, 404);
-    // Optional amount lets the demo show a wrong-amount deposit being refunded.
-    const amount = b.amount !== undefined ? parseIntString(b.amount, "amount") : p.amount + p.fee;
-    const to = Address.fromString(depositAddress(s.contractId, p.depositId)).toScVal();
-    const xdrB64 = await chain.buildUnsignedFor(s.tokenId, b.public, "transfer", addr(b.public), to, i128(amount));
-    return c.json({ xdr: xdrB64, network_passphrase: s.network.passphrase, signer: b.public });
-  });
-
-  app.get("/demo/balance/:public", async (c) => {
-    const p = c.req.param("public");
-    if (!StrKey.isValidEd25519PublicKey(p) && !StrKey.isValidContract(p)) return c.json({ error: "bad_request" }, 400);
-    return c.json({ balance: (await balanceOf(p)).toString() });
-  });
-
-  // --- Sponsored transactions (P1-b) -------------------------------------------
+  // --- Evidence -----------------------------------------------------------------
   //
-  // A recipient who holds no XLM can still confirm a payout. The SPONSOR account
-  // is the transaction source and pays the fee; the recipient only signs the
-  // Soroban authorisation (for a passkey account: with their fingerprint). This is
-  // the same technique a relayer uses. Only `confirm_received` on the Landed
-  // contract is sponsored, so the sponsor cannot be made to pay for anything else.
+  // A photo is stored only if its SHA-256 is the evidence hash that checker revealed on chain for
+  // that check. So nothing can be stored before the answer is public, and nothing that is not the
+  // committed photo. People may upload JPEG, PNG or WebP; only the simulated checkers (which hold
+  // the internal token) may store their generated drawings.
 
-  const sponsor = s.sponsor ?? s.confirmer;
+  async function storeEvidence(checkId: string, checker: string, data: Buffer, allowSvg: boolean): Promise<{ ok: true; hash: string } | { ok: false; message: string; status: 400 | 409 | 413 }> {
+    if (data.length === 0 || data.length > LIMITS.evidenceBytes) return { ok: false, message: `The photo must be at most ${Math.round(LIMITS.evidenceBytes / 100_000) / 10} MB.`, status: 413 };
+    const type = sniffImage(data) ?? (allowSvg && data.subarray(0, 200).toString("utf8").trimStart().startsWith("<svg") ? "image/svg+xml" : null);
+    if (!type) return { ok: false, message: "The photo must be a JPEG, PNG or WebP image.", status: 400 };
+    const digest = createHash("sha256").update(data).digest("hex");
+    const ck = await chain.getCheck(checkId);
+    const slot = ck?.slots.find((x) => x.checker === checker);
+    if (!slot || slot.state !== "Revealed" || slot.evidence !== digest) return { ok: false, message: "That is not the photo this checker's answer committed to on chain.", status: 409 };
+    db.prepare("INSERT OR IGNORE INTO evidence (hash, check_id, checker, content_type, bytes, created_at) VALUES (?,?,?,?,?,?)").run(digest, checkId, checker, type, data, Math.floor(Date.now() / 1000));
+    checkCache.delete(checkId);
+    return { ok: true, hash: digest };
+  }
+
+  const decodeData = (v: unknown): Buffer | null => {
+    if (typeof v !== "string" || v.length > LIMITS.evidenceBytes * 1.4) return null;
+    try {
+      return Buffer.from(v.replace(/^data:[^,]*,/, ""), "base64");
+    } catch {
+      return null;
+    }
+  };
+
+  app.post("/v1/evidence", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { check_id?: string; checker?: string; data?: string } | null;
+    const data = decodeData(b?.data);
+    if (!b || typeof b.check_id !== "string" || !HEX64.test(b.check_id) || !isAccount(b.checker) || !data) return c.json({ error: "bad_request", message: "check_id, checker and data (base64) are required" }, 400);
+    const allowSvg = c.req.header("authorization") === `Bearer ${s.internalToken}`;
+    const r = await storeEvidence(b.check_id, b.checker, data, allowSvg);
+    return r.ok ? c.json({ hash: r.hash, url: `/v1/evidence/${r.hash}` }, 201) : c.json({ error: "rejected", message: r.message }, r.status);
+  });
+
+  app.get("/v1/evidence/:hash", (c) => {
+    const h = c.req.param("hash");
+    const row = HEX64.test(h) ? (db.prepare("SELECT content_type, bytes FROM evidence WHERE hash = ?").get(h) as { content_type: string; bytes: Uint8Array } | undefined) : undefined;
+    if (!row) return c.json({ error: "not_found" }, 404);
+    // Shown with <img>. The sandbox policy means that even opened directly, an image file can run nothing.
+    return new Response(Buffer.from(row.bytes), {
+      headers: { "content-type": row.content_type, "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", "x-content-type-options": "nosniff", "cache-control": "public, max-age=31536000, immutable" },
+    });
+  });
+
+  // --- Sponsored transactions ---------------------------------------------------
+  //
+  // A passkey account holds no XLM. The SPONSOR account is the transaction source and pays the fee;
+  // the passkey only signs the Soroban authorisation, which the account's own contract checks.
+  // The sponsor signs and pays only for calls this API built itself in /prepare: each prepared call
+  // is remembered by the hash of its host function for 10 minutes, and /submit refuses anything else.
+
   let sponsorBusy: Promise<unknown> = Promise.resolve();
   const oneAtATime = <T,>(fn: () => Promise<T>): Promise<T> => {
     const run = sponsorBusy.then(fn, fn);
@@ -733,9 +714,6 @@ export function createApi(deps: ApiDeps) {
     return run;
   };
 
-  // The sponsor signs and pays only for calls this API built itself in /prepare. Each
-  // prepared call is remembered by the hash of its host function for 10 minutes; /submit
-  // refuses anything else, so the sponsor cannot be made to pay for an arbitrary call.
   const prepared = new Map<string, number>();
   const remember = (fn: xdr.HostFunction) => {
     const now = Date.now();
@@ -744,55 +722,30 @@ export function createApi(deps: ApiDeps) {
   };
   const wasPrepared = (fn: xdr.HostFunction) => (prepared.get(Buffer.from(hash(fn.toXDR())).toString("hex")) ?? 0) >= Date.now();
 
-  type Sponsorable = { action?: string; payout_id?: string; quote_id?: string; caller?: string; amount?: string };
-
-  /** The one contract call a sponsored action stands for. Every action is the sender's or a named confirmer's own. */
-  async function sponsoredCall(b: Sponsorable): Promise<{ contract: string; fn: string; args: xdr.ScVal[] } | { error: string; status: 400 | 404 | 410 }> {
-    const caller = b.caller!;
-    const action = b.action ?? "confirm";
-    if (action === "confirm" || action === "dispute") {
-      if (typeof b.payout_id !== "string" || !/^[0-9a-f]{64}$/.test(b.payout_id)) return { error: "payout_id required", status: 400 };
-      return action === "confirm"
-        ? { contract: s.contractId, fn: "confirm_received", args: [bytes(unhex(b.payout_id)), addr(caller)] }
-        : { contract: s.contractId, fn: "open_dispute", args: [bytes(unhex(b.payout_id)), addr(caller), bytes(randomBytes(32))] };
-    }
-    if (action === "create_payout") {
-      if (typeof b.quote_id !== "string" || !/^[0-9a-f]{64}$/.test(b.quote_id)) return { error: "quote_id required", status: 400 };
-      const q = db.prepare("SELECT * FROM quotes WHERE payout_id = ?").get(b.quote_id) as any;
-      if (!q) return { error: "unknown quote", status: 404 };
-      if (q.sender !== caller) return { error: "This quote was made for another sender.", status: 400 };
-      if (q.expires_at - 30 < Math.floor(Date.now() / 1000)) return { error: "This quote has expired. Ask for a new one.", status: 410 };
-      const signed = JSON.parse(q.quotes_json) as { attempt: number; quote: QuoteJson; signature: string }[];
-      const pq = quoteFromJson(signed[0]!.quote);
-      const bq = quoteFromJson(signed[1]!.quote);
-      const request = { id: unhex(q.payout_id), confirmer: (q.confirmer as string | null) ?? null, primary: q.primary_addr, backup: q.backup_addr, amount: BigInt(q.amount), fee: BigInt(q.fee), fiatMinor: BigInt(q.fiat_minor), currency: "NGN", termsHash: unhex(q.terms_hash) };
-      const psig = Buffer.from(signed[0]!.signature, "hex");
-      const bsig = Buffer.from(signed[1]!.signature, "hex");
-      return q.deposit_id
-        ? { contract: s.contractId, fn: "create_deposit_payout", args: chain.createDepositPayoutArgs(q.sender, request, BigInt(q.deposit_id), pq, psig, bq, bsig) }
-        : { contract: s.contractId, fn: "create_payout", args: chain.createPayoutArgs(q.sender, request, pq, psig, bq, bsig) };
-    }
-    if (action === "pay_deposit") {
-      // DEMO: the sender pays a payout's W... deposit address from their own passkey account.
-      if (typeof b.payout_id !== "string" || !/^[0-9a-f]{64}$/.test(b.payout_id)) return { error: "payout_id required", status: 400 };
-      const p = await chain.getPayout(b.payout_id);
-      if (!p || p.depositId === 0n) return { error: "that payout has no deposit address", status: 404 };
-      const amount = b.amount !== undefined ? parseIntString(b.amount, "amount") : p.amount + p.fee;
-      return { contract: s.tokenId, fn: "transfer", args: [addr(caller), Address.fromString(depositAddress(s.contractId, p.depositId)).toScVal(), i128(amount)] };
-    }
-    return { error: "action must be create_payout, confirm, dispute or pay_deposit", status: 400 };
+  /** The sponsor sends one host function, simulated again now that any signature is attached. */
+  async function sponsorSend(fn: xdr.HostFunction, auth: xdr.SorobanAuthorizationEntry[]) {
+    return oneAtATime(async () => {
+      const account = await chain.server.getAccount(sponsor.public);
+      const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase }).addOperation(Operation.invokeHostFunction({ func: fn, auth })).setTimeout(120).build();
+      let ready;
+      try {
+        ready = await chain.server.prepareTransaction(tx);
+      } catch (e) {
+        throw new ChainError("sponsored call", e instanceof Error ? e.message : String(e));
+      }
+      ready.sign(Keypair.fromSecret(sponsor.secret));
+      return chain.submitSigned(ready.toXDR());
+    });
   }
 
   app.post("/v1/sponsored/prepare", async (c) => {
-    const b = (await c.req.json().catch(() => null)) as Sponsorable | null;
-    if (!b || typeof b.caller !== "string" || !(StrKey.isValidEd25519PublicKey(b.caller) || StrKey.isValidContract(b.caller))) {
-      return c.json({ error: "bad_request", message: "caller is required" }, 400);
-    }
-    const call = await sponsoredCall(b);
+    const b = (await c.req.json().catch(() => null)) as ActionBody | null;
+    if (!b || !isAccount(b.caller)) return c.json({ error: "bad_request", message: "caller is required" }, 400);
+    const call = callFor(b);
     if ("error" in call) return c.json({ error: "bad_request", message: call.error }, call.status);
     const account = await chain.server.getAccount(sponsor.public);
     const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase })
-      .addOperation(new Contract(call.contract).call(call.fn, ...call.args))
+      .addOperation(new Contract(s.contractId).call(call.fn, ...call.args))
       .setTimeout(300)
       .build();
     const sim = await chain.server.simulateTransaction(tx);
@@ -808,7 +761,7 @@ export function createApi(deps: ApiDeps) {
     });
     if (signers.length === 0) return c.json({ error: "no_auth_needed", message: "That account does not need to sign this transaction." }, 409);
     remember(op.func);
-    return c.json({ xdr: assembled.toXDR(), valid_until: validUntil, signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase, action: b.action ?? "confirm" });
+    return c.json({ xdr: assembled.toXDR(), valid_until: validUntil, signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase, action: b.action });
   });
 
   app.post("/v1/sponsored/submit", async (c) => {
@@ -821,11 +774,10 @@ export function createApi(deps: ApiDeps) {
       return c.json({ error: "bad_request", message: "not a transaction" }, 400);
     }
     const op = inner.operations[0] as { type?: string; func?: xdr.HostFunction; auth?: xdr.SorobanAuthorizationEntry[] };
-    // The sponsor only pays for a call /prepare built (see `remember`).
     const fn = op?.func;
     const ok = inner.operations.length === 1 && op.type === "invokeHostFunction" && fn !== undefined && wasPrepared(fn) && inner.source === sponsor.public;
     if (!ok) return c.json({ error: "not_allowed", message: "Only a call prepared by this API can be sponsored. Prepare it again." }, 403);
-    let auth = [...(op.auth ?? [])];
+    const auth = [...(op.auth ?? [])];
     try {
       for (const sg of b.signatures) {
         const entry = auth[sg.index];
@@ -837,88 +789,39 @@ export function createApi(deps: ApiDeps) {
       return c.json({ error: "bad_request", message: e instanceof Error ? e.message : String(e) }, 400);
     }
     try {
-      const r = await oneAtATime(async () => {
-        const account = await chain.server.getAccount(sponsor.public);
-        const rebuilt = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase })
-          .addOperation(Operation.invokeHostFunction({ func: fn!, auth }))
-          .setTimeout(120)
-          .build();
-        // Re-simulate now that the signature is attached: the cost of verifying it is only counted this way.
-        const ready = await chain.server.prepareTransaction(rebuilt);
-        ready.sign(Keypair.fromSecret(sponsor.secret));
-        return chain.submitSigned(ready.toXDR());
-      });
+      const r = await sponsorSend(fn!, auth);
       indexTick().catch(() => undefined);
+      membersCache = null;
       return c.json({ hash: r.hash, ledger: r.ledger, explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: sponsor.public });
     } catch (e) {
-      const ce = e as ChainError;
-      return c.json({ error: "chain_error", message: friendlyChainError(ce), code: ce.contractCode ?? null }, 409);
+      return chainFail(c, e);
     }
   });
 
-  // --- Relayed confirmations (OpenZeppelin smart accounts / Channels) -------------
-  //
-  // Same one allowed call (confirm_received on this contract), but the caller signs
-  // with any wallet that can sign an authorisation entry (for example a Smart Account
-  // Kit wallet) and the fee is paid by a relayer when one is configured, else by the
-  // built-in sponsor account.
-
-  const isConfirmReceived = (fn: xdr.HostFunction | undefined): fn is xdr.HostFunction =>
-    fn?.type === "hostFunctionTypeInvokeContract" &&
-    Address.fromScAddress(fn.invokeContract.contractAddress).toString() === s.contractId &&
-    String(fn.invokeContract.functionName) === "confirm_received";
-
-  app.post("/v1/relayed/prepare", async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { payout_id?: string; caller?: string } | null;
-    if (!b || typeof b.payout_id !== "string" || !/^[0-9a-f]{64}$/.test(b.payout_id) || typeof b.caller !== "string" || !StrKey.isValidContract(b.caller)) {
-      return c.json({ error: "bad_request", message: "payout_id and a contract caller (C...) are required" }, 400);
+  /**
+   * Open a sealed answer. This needs no signature from the checker: only someone who knows the salt
+   * can make a reveal that matches the seal, and the contract checks it. So the sponsor can send it
+   * for anyone. The photo may come with it; it is stored once the reveal is on chain.
+   */
+  app.post("/v1/checks/:id/reveal", async (c) => {
+    const id = c.req.param("id");
+    const b = (await c.req.json().catch(() => null)) as { checker?: string; yes?: boolean; salt?: string; evidence_hash?: string; data?: string } | null;
+    if (!HEX64.test(id) || !b || !isAccount(b.checker) || typeof b.yes !== "boolean" || typeof b.salt !== "string" || !HEX64.test(b.salt) || typeof b.evidence_hash !== "string" || !HEX64.test(b.evidence_hash)) {
+      return c.json({ error: "bad_request", message: "checker, yes, salt and evidence_hash are required" }, 400);
     }
-    const account = await chain.server.getAccount(sponsor.public);
-    const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase })
-      .addOperation(new Contract(s.contractId).call("confirm_received", bytes(unhex(b.payout_id)), addr(b.caller)))
-      .setTimeout(300)
-      .build();
-    const sim = await chain.server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim)) return c.json({ error: "chain_error", message: friendlyChainError(new ChainError("confirm_received", sim.error)) }, 409);
-    const op = rpc.assembleTransaction(tx, sim).build().operations[0] as { func: xdr.HostFunction; auth?: xdr.SorobanAuthorizationEntry[] };
-    const entries = op.auth ?? [];
-    const mine = entries.map((e, i) => (inspectAuthEntry(e).address === b.caller ? i : -1)).filter((i) => i >= 0);
-    if (mine.length === 0) return c.json({ error: "no_auth_needed", message: "That account does not need to sign this transaction." }, 409);
-    const validUntil = (await chain.server.getLatestLedger()).sequence + 300;
-    return c.json({ func: op.func.toXDR("base64"), auth: entries.map((e) => e.toXDR("base64")), sign_indexes: mine, valid_until: validUntil, fee_payer: deps.relayer ? `relayer (${deps.relayer.name})` : sponsor.public });
-  });
-
-  app.post("/v1/relayed/submit", async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { func?: string; auth?: string[] } | null;
-    if (!b || typeof b.func !== "string" || !Array.isArray(b.auth) || b.auth.some((a) => typeof a !== "string")) return c.json({ error: "bad_request" }, 400);
-    let fn: xdr.HostFunction;
+    const photo = b.data === undefined ? null : decodeData(b.data);
+    if (b.data !== undefined && (!photo || createHash("sha256").update(photo).digest("hex") !== b.evidence_hash)) return c.json({ error: "bad_request", message: "The photo does not match evidence_hash." }, 400);
     try {
-      fn = xdr.HostFunction.fromXDR(b.func, "base64");
-      for (const a of b.auth) xdr.SorobanAuthorizationEntry.fromXDR(a, "base64");
-    } catch {
-      return c.json({ error: "bad_request", message: "func and auth must be base64 XDR" }, 400);
-    }
-    if (!isConfirmReceived(fn)) return c.json({ error: "not_allowed", message: "Only confirm_received on the Landed contract can be relayed." }, 403);
-    try {
-      if (deps.relayer) {
-        const r = await deps.relayer.send(b.func, b.auth);
-        indexTick().catch(() => undefined);
-        return c.json({ hash: r.hash, status: r.status ?? null, explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: `relayer (${deps.relayer.name})` });
-      }
-      const auth = b.auth.map((a) => xdr.SorobanAuthorizationEntry.fromXDR(a, "base64"));
-      const r = await oneAtATime(async () => {
-        const account = await chain.server.getAccount(sponsor.public);
-        const rebuilt = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase }).addOperation(Operation.invokeHostFunction({ func: fn, auth })).setTimeout(120).build();
-        const prepared = await chain.server.prepareTransaction(rebuilt);
-        prepared.sign(Keypair.fromSecret(sponsor.secret));
-        return chain.submitSigned(prepared.toXDR());
-      });
+      const fn = xdr.HostFunction.hostFunctionTypeInvokeContract(
+        new xdr.InvokeContractArgs({ contractAddress: Address.fromString(s.contractId).toScAddress(), functionName: "reveal_answer", args: chain.revealAnswerArgs(unhex(id), b.checker, b.yes, unhex(b.salt), unhex(b.evidence_hash)) }),
+      );
+      const r = await sponsorSend(fn, []);
+      checkCache.delete(id);
       indexTick().catch(() => undefined);
-      return c.json({ hash: r.hash, status: "confirmed", explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: sponsor.public });
+      const stored = photo ? await storeEvidence(id, b.checker, photo, c.req.header("authorization") === `Bearer ${s.internalToken}`) : null;
+      return c.json({ hash: r.hash, explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: sponsor.public, evidence_stored: stored?.ok ?? false, evidence_note: stored && !stored.ok ? stored.message : null });
     } catch (e) {
-      if (e instanceof RelayerError) return c.json({ error: "relayer_error", message: e.message, code: e.code ?? null }, 502);
-      const ce = e as ChainError;
-      return c.json({ error: "chain_error", message: friendlyChainError(ce), code: ce.contractCode ?? null }, 409);
+      return chainFail(c, e);
     }
   });
 
@@ -937,18 +840,6 @@ export function createApi(deps: ApiDeps) {
     }
   };
 
-  /** Deploy the passkey's account (the sponsor pays), or return it if it already exists with this key. */
-  async function registerPasskey(credentialId: string, publicKeyHex: string): Promise<{ account: string; created: boolean } | { error: string }> {
-    const account = passkeyAccountAddress(sponsor.public, credentialId, s.network.passphrase);
-    const existing = await readPublicKey(account);
-    if (existing) {
-      return Buffer.from(existing).toString("hex") === publicKeyHex.toLowerCase() ? { account, created: false } : { error: "This passkey id already belongs to another key." };
-    }
-    const id = await oneAtATime(() => deployWasm(chain.server, sponsor, "passkey_account", [bytes(unhex(publicKeyHex))], passkeySalt(credentialId)));
-    if (id !== account) throw new Error(`passkey account deployed at ${id}, expected ${account}`);
-    return { account, created: true };
-  }
-
   const validCredential = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{16,1400}$/.test(v);
   const validPoint = (v: unknown): v is string => typeof v === "string" && /^04[0-9a-f]{128}$/i.test(v);
 
@@ -956,9 +847,17 @@ export function createApi(deps: ApiDeps) {
   app.post("/v1/passkeys/register", async (c) => {
     const b = (await c.req.json().catch(() => null)) as { credential_id?: unknown; public_key?: unknown } | null;
     if (!b || !validCredential(b.credential_id) || !validPoint(b.public_key)) return c.json({ error: "bad_request", message: "credential_id (base64url) and public_key (130 hex characters) are required" }, 400);
-    const r = await registerPasskey(b.credential_id, b.public_key);
-    if ("error" in r) return c.json({ error: "conflict", message: r.error }, 409);
-    return c.json({ account: r.account, created: r.created, explorer_url: `${EXPLORER_CONTRACT}${r.account}` }, r.created ? 201 : 200);
+    const account = passkeyAccountAddress(sponsor.public, b.credential_id, s.network.passphrase);
+    const existing = await readPublicKey(account);
+    if (existing) {
+      if (Buffer.from(existing).toString("hex") !== b.public_key.toLowerCase()) return c.json({ error: "conflict", message: "This passkey id already belongs to another key." }, 409);
+      return c.json({ account, created: false, explorer_url: `${EXPLORER_CONTRACT}${account}` });
+    }
+    const credentialId = b.credential_id;
+    const point = b.public_key;
+    const id = await oneAtATime(() => deployWasm(chain.server, sponsor, "passkey_account", [bytes(unhex(point))], passkeySalt(credentialId)));
+    if (id !== account) throw new Error(`passkey account deployed at ${id}, expected ${account}`);
+    return c.json({ account, created: true, explorer_url: `${EXPLORER_CONTRACT}${account}` }, 201);
   });
 
   const challenges = new Map<string, number>();
@@ -987,20 +886,129 @@ export function createApi(deps: ApiDeps) {
     return c.json({ account, explorer_url: `${EXPLORER_CONTRACT}${account}` });
   });
 
-  /** DEMO ONLY: the recipient's passkey account (kept for older clients; same fixed address when credential_id is given). */
-  app.post("/demo/passkey/account", demoOnly, async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { public_key?: string; credential_id?: string } | null;
-    if (!b || !validPoint(b.public_key)) return c.json({ error: "bad_request", message: "public_key must be an uncompressed P-256 point (130 hex characters)" }, 400);
-    if (validCredential(b.credential_id)) {
-      const r = await registerPasskey(b.credential_id, b.public_key);
-      if ("error" in r) return c.json({ error: "conflict", message: r.error }, 409);
-      return c.json({ account: r.account, explorer_url: `${EXPLORER_CONTRACT}${r.account}` });
-    }
-    const id = await oneAtATime(() => deployWasm(chain.server, sponsor, "passkey_account", [bytes(unhex(b.public_key!))]));
-    return c.json({ account: id, explorer_url: `${EXPLORER_CONTRACT}${id}` });
+  // --- Demo-only endpoints ------------------------------------------------------
+
+  const demoOnly = async (c: Context, next: () => Promise<void>) => {
+    if (!deps.demoMode) return c.json({ error: "demo_disabled", message: "Demo endpoints are disabled unless DEMO_MODE=true." }, 404);
+    await next();
+  };
+
+  const hasTrustline = async (pub: string): Promise<boolean> => {
+    const key = xdr.LedgerKey.trustline(new xdr.LedgerKeyTrustLine({ accountId: Keypair.fromPublicKey(pub).xdrAccountId(), asset: asset.toTrustLineXDRObject() }));
+    const res = await chain.server.getLedgerEntries(key);
+    return res.entries.length > 0;
+  };
+
+  /** DEMO: a classic demo key needs test XLM and a trustline before it can hold the test token. */
+  app.post("/demo/wallet/prepare", demoOnly, async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { public?: string } | null;
+    if (!b || typeof b.public !== "string" || !StrKey.isValidEd25519PublicKey(b.public)) return c.json({ error: "bad_request" }, 400);
+    await friendbot(b.public, chain.server);
+    if (await hasTrustline(b.public)) return c.json({ needs_trustline: false });
+    const account = await chain.server.getAccount(b.public);
+    const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase }).addOperation(Operation.changeTrust({ asset })).setTimeout(300).build();
+    return c.json({ needs_trustline: true, xdr: tx.toXDR(), network_passphrase: s.network.passphrase });
   });
 
-  // --- Web app (built files) ----------------------------------------------
+  /** DEMO: the test token's issuer hands out 1,000 test tokens. */
+  app.post("/demo/wallet/fund", demoOnly, async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { public?: string } | null;
+    if (!b || !isAccount(b.public)) return c.json({ error: "bad_request" }, 400);
+    const holder = b.public;
+    const bal = await balanceOf(holder);
+    if (bal >= 500n * ONE) return c.json({ funded: false, balance: bal.toString(), message: "This account already has enough test tokens." });
+    if (StrKey.isValidContract(holder)) {
+      // A passkey account (C…) needs no trustline: the token contract holds its balance.
+      const r = await oneAtATime(() => submitSoroban(chain.server, s.issuer.secret, new Contract(s.tokenId).call("transfer", addr(s.issuer.public), addr(holder), i128(1000n * ONE)), "demo faucet (passkey account)"));
+      return c.json({ funded: true, hash: r.hash, balance: (bal + 1000n * ONE).toString() });
+    }
+    if (!(await hasTrustline(holder))) return c.json({ error: "no_trustline", message: "Add the test token first." }, 409);
+    const r = await oneAtATime(() => submitClassic(chain.server, s.issuer.secret, [Operation.payment({ destination: holder, asset, amount: "1000" })], "demo faucet"));
+    return c.json({ funded: true, hash: r.hash, balance: (bal + 1000n * ONE).toString() });
+  });
+
+  app.get("/demo/balance/:public", async (c) => {
+    const p = c.req.param("public");
+    if (!isAccount(p)) return c.json({ error: "bad_request" }, 400);
+    return c.json({ balance: (await balanceOf(p)).toString() });
+  });
+
+  /** DEMO: tell one simulated checker how to behave on one check. */
+  app.post("/demo/checks/:id/plan", demoOnly, async (c) => {
+    const id = c.req.param("id");
+    const b = (await c.req.json().catch(() => null)) as { checker?: string; behave?: string } | null;
+    if (!HEX64.test(id) || !b || typeof b.checker !== "string" || !simulatedBy.has(b.checker) || !BEHAVIOURS.includes(b.behave as Behaviour)) {
+      return c.json({ error: "bad_request", message: "checker must be a simulated checker and behave one of honest, lie, absent, hide" }, 400);
+    }
+    db.prepare("INSERT INTO plans (check_id, checker, behave) VALUES (?,?,?) ON CONFLICT(check_id, checker) DO UPDATE SET behave = excluded.behave").run(id, b.checker, b.behave!);
+    return c.json({ ok: true, checker: b.checker, name: nameOf(b.checker), behave: b.behave });
+  });
+
+  /** DEMO: ask the examiner to run a hidden test now. Its answer is only shown after the check ends. */
+  app.post("/demo/hidden-test", demoOnly, async (c) => {
+    const b = (await c.req.json().catch(() => ({}))) as { place_id?: string; scenario?: string };
+    const r = await fetchJson<{ check_id?: string; message?: string }>(`${examinerUrl}/run`, internal({ method: "POST", body: JSON.stringify({ place_id: b.place_id, scenario: b.scenario }) }), 60_000).catch(() => null);
+    if (!r || !r.ok || !r.body.check_id) return c.json({ error: "examiner_unavailable", message: r?.body.message ?? "The examiner is not reachable right now." }, 502);
+    return c.json({ check_id: r.body.check_id });
+  });
+
+  /**
+   * DEMO: send simulated checkers in a zone off duty, keeping the first `keep` on (1 by default), so
+   * a person who has registered there is sure to be picked. They come back by themselves when the
+   * next check starts, unless `hold` is true: then they stay away until /demo/reset or mode "all".
+   */
+  app.post("/demo/duty", demoOnly, async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { zone?: number; mode?: string; keep?: number; hold?: boolean } | null;
+    const zone = Number(b?.zone ?? s.zones[0]?.id ?? 1);
+    const inZone = simulated.filter((x) => x.zone === zone);
+    const keep = b?.mode === "all" ? inZone.length : Math.max(0, Math.min(inZone.length, Number.isInteger(b?.keep) ? Number(b!.keep) : 1));
+    const results = await Promise.all(
+      inZone.map((x, i) => fetchJson(`${x.url}/control/duty`, internal({ method: "POST", body: JSON.stringify({ on: i < keep, until_next_check: i >= keep && !b?.hold }) }), 60_000).then((r) => r.ok, () => false)),
+    );
+    membersCache = null;
+    return c.json({ ok: results.every(Boolean), zone, on_duty: inZone.slice(0, keep).map((x) => x.name), off_duty: inZone.slice(keep).map((x) => x.name), they_return: keep === inZone.length ? null : b?.hold ? "when you reset" : "when the next check starts" });
+  });
+
+  app.post("/demo/reset", demoOnly, async (c) => {
+    db.exec("DELETE FROM plans");
+    const results = await Promise.all(simulated.map((x) => fetchJson(`${x.url}/control/duty`, internal({ method: "POST", body: JSON.stringify({ on: true }) }), 60_000).then((r) => r.ok, () => false)));
+    membersCache = null;
+    return c.json({ ok: results.every(Boolean), message: "Every simulated checker is on duty and honest again." });
+  });
+
+  // --- Internal (simulated checkers, keeper, examiner) -----------------------------
+
+  const internalOnly = async (c: Context, next: () => Promise<void>) => {
+    if (c.req.header("authorization") !== `Bearer ${s.internalToken}`) return c.json({ error: "forbidden" }, 403);
+    await next();
+  };
+
+  /** The checks where this simulated checker still has something to do. */
+  app.get("/internal/jobs", internalOnly, async (c) => {
+    const checker = c.req.query("checker") ?? "";
+    const jobs = (await jobsFor(checker)).filter((j) => j.todo !== null || ((j.my as { state: string; evidence_stored: boolean }).state === "Revealed" && !(j.my as { evidence_stored: boolean }).evidence_stored));
+    return c.json({ jobs: jobs.map((j) => ({ check_id: j.check_id, todo: j.todo })) });
+  });
+
+  /** How many checks have ever been created: a simulated checker uses it to notice that the next check has started. */
+  app.get("/internal/created-count", internalOnly, async (c) => {
+    await indexThrottled();
+    return c.json({ count: (db.prepare("SELECT COUNT(*) AS n FROM events WHERE name = 'created'").get() as { n: number }).n });
+  });
+
+  /** DEMO: how should this simulated checker behave on this check? Honest unless a plan says otherwise. */
+  app.get("/internal/plan", internalOnly, async (c) => {
+    const id = c.req.query("check_id") ?? "";
+    const checker = c.req.query("checker") ?? "";
+    if (!deps.demoMode) return c.json({ behave: "honest" });
+    const explicit = (db.prepare("SELECT behave FROM plans WHERE check_id = ? AND checker = ?").get(id, checker) as { behave: Behaviour } | undefined)?.behave ?? null;
+    const scenario = (checkRow(id)?.scenario as Scenario | null | undefined) ?? null;
+    const ck = await checkCached(id, 1500).catch(() => null);
+    const sealedOrder = ck ? ck.slots.filter((x) => x.sealedRound).findIndex((x) => x.checker === checker) : -1;
+    return c.json({ behave: planFor(scenario, explicit, sealedOrder) });
+  });
+
+  // --- Web app (built files) -----------------------------------------------------
 
   const dist = deps.webDist;
   if (dist && existsSync(join(dist, "index.html"))) {
@@ -1032,23 +1040,9 @@ class ApiError extends Error {
   }
 }
 
-const CHAIN_ERRORS: Record<number, string> = {
-  1: "The contract is paused for new payouts.",
-  2: "That payout ID was already used.",
-  5: "A provider is not active.",
-  9: "Amount is outside the allowed range.",
-  12: "A quote did not match the payout terms.",
-  13: "A provider quote expired. Ask for a new quote.",
-  14: "A provider does not have enough free deposit.",
-  15: "That is not possible in the payout's current state.",
-  16: "Too late for that.",
-  17: "Too early for that.",
-  22: "Only the sender or confirmer can do that.",
-};
-
 export function friendlyChainError(e: ChainError): string {
   const code = e.contractCode;
-  if (code !== null && CHAIN_ERRORS[code]) return CHAIN_ERRORS[code]!;
-  if (/op_underfunded|insufficient/i.test(e.message)) return "Not enough test tokens in the wallet.";
+  if (code !== null && CONTRACT_ERROR_TEXT[code]) return CONTRACT_ERROR_TEXT[code]!;
+  if (/op_underfunded|insufficient|balance is not sufficient/i.test(e.message)) return "Not enough test tokens in the account.";
   return e.message.slice(0, 300);
 }

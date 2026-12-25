@@ -1,33 +1,34 @@
 import { ONE } from "./money.js";
 import type { Rules } from "./types.js";
 
-/** Production-style defaults from PRD section 7. Starting assumptions, not validated pricing. */
+/** Starting assumptions for a real deployment (hours, not seconds). Not validated pricing. */
 export const PRODUCTION_RULES: Rules = {
-  primaryWindow: 600n,
-  backupWindow: 600n,
-  proofGrace: 60n,
-  disputeWindow: 86_400n,
-  arbiterWindow: 172_800n,
-  fundingWindow: 1_800n,
-  disputeBondBps: 500,
-  latePenaltyBps: 200,
-  fraudSlashBps: 2_000,
-  protocolFeeBps: 20,
-  reserveBps: 10_000,
-  minAmount: 1n * ONE,
-  maxAmount: 100n * ONE,
+  minFee: 1n * ONE,
+  maxFee: 100n * ONE,
+  stakeMultiple: 5,
+  wrongBps: 5_000,
+  noShowBps: 1_000,
+  testFailBps: 10_000,
+  protocolFeeBps: 1_000,
+  sealWindow: 6n * 3_600n,
+  revealWindow: 3_600n,
+  decideWindow: 6n * 3_600n,
+  holdPeriod: 24n * 3_600n,
+  maxCheckers: 5,
+  maxFailedTests: 3,
 };
 
-/** Short windows so a whole payout fits inside a two-minute demo. */
+/** Short windows so a whole check, even one with a replacement, fits in a few minutes. */
 export const DEMO_RULES: Rules = {
   ...PRODUCTION_RULES,
-  primaryWindow: 45n,
-  backupWindow: 60n,
-  proofGrace: 15n,
-  disputeWindow: 30n,
-  arbiterWindow: 300n,
-  fundingWindow: 180n,
+  sealWindow: 120n,
+  revealWindow: 45n,
+  decideWindow: 90n,
+  holdPeriod: 45n,
 };
+
+/** The fee the demo suggests for one check. */
+export const DEMO_FEE = 2n * ONE;
 
 export const NETWORK_PASSPHRASE = "Test SDF Network ; September 2015";
 export const TESTNET_RPC = "https://soroban-testnet.stellar.org";
@@ -37,11 +38,5 @@ export const EXPLORER_TX = "https://stellar.expert/explorer/testnet/tx/";
 export const EXPLORER_CONTRACT = "https://stellar.expert/explorer/testnet/contract/";
 export const EXPLORER_ACCOUNT = "https://stellar.expert/explorer/testnet/account/";
 
-/** The provider must have at least this many seconds left before it sends naira. */
-export const MIN_SECONDS_LEFT_TO_SEND = 15;
-
-/** Circle's testnet USDC issuer as listed in their docs. Re-check before use. */
-export const CIRCLE_TESTNET_USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
-
-/** Fixed demo exchange rate: kobo per 1 USDC (7-decimals unit scaled in code). Mock. */
-export const MOCK_NGN_KOBO_PER_USDC = 1_600_00n; // 1,600.00 NGN
+/** A checker must have at least this many seconds left before it sends an answer. */
+export const MIN_SECONDS_LEFT_TO_ANSWER = 10;

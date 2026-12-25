@@ -1,5 +1,5 @@
-# One image runs the whole Landed demo: the API (which also serves the web app), two provider agents,
-# the attestors, the keeper and the simulated bank, started by scripts/demo.ts. TESTNET ONLY.
+# One image runs the whole Landed demo: the API (which also serves the web app), four simulated
+# checkers, the keeper and the examiner, started by scripts/demo.ts. TESTNET ONLY.
 # State (throwaway testnet keys, SQLite) lives in /data, a volume, so restarts keep the same contract.
 # The contract is not compiled here: the reviewed WASM in artifacts/ is used as it is.
 FROM node:22.17-bookworm-slim
@@ -10,10 +10,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY services/api/package.json services/api/
-COPY services/attestor/package.json services/attestor/
+COPY services/checker/package.json services/checker/
+COPY services/examiner/package.json services/examiner/
 COPY services/keeper/package.json services/keeper/
-COPY services/mock-bank/package.json services/mock-bank/
-COPY services/provider/package.json services/provider/
 COPY apps/web/package.json apps/web/
 RUN npm ci --no-audit --no-fund
 

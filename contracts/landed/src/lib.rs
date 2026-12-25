@@ -38,8 +38,9 @@ const BPS: i128 = 10_000;
 /// Contract code version (see `version()`). This is the check contract; the payout
 /// contract it replaced ended at version 4 and is a different program.
 const VERSION: u32 = 1;
-/// Most checkers one zone can hold. The random draw reads every one of them.
-pub const ZONE_CAP: u32 = 30;
+/// Most checkers one zone can hold. The random draw reads AND writes every one of them (see
+/// `assign`), and a transaction may write only a limited number of entries.
+pub const ZONE_CAP: u32 = 24;
 /// Jobs a checker needs before its reliability is more than "New".
 pub const SCORE_MIN_JOBS: u32 = 5;
 
@@ -279,19 +280,26 @@ fn pay(env: &Env, to: &Address, amount: i128) {
 ///
 /// Eligible: registered in the zone, on duty, not suspended, enough free deposit for the stake,
 /// not the requester, and not already on this check.
+///
+/// Why every member's record is written back: a transaction is simulated first, to declare which
+/// ledger entries it will write, and the random pick in that simulation is NOT the pick made when
+/// the transaction runs. If only the picked checker's record were written, the real run would try
+/// to write an entry the transaction never declared, and fail. Writing every member's record
+/// (unchanged) declares them all, so whoever is picked is covered. That is also why a zone is small.
 fn assign(env: &Env, check: &mut Check, sealed_round: bool, deadline: u64) -> bool {
     if check.slots.len() >= check.rules.max_checkers {
         return false;
     }
     let mut eligible: Vec<Address> = Vec::new(env);
     for m in read_zone(env, check.zone).iter() {
-        if m == check.requester || check.slots.iter().any(|s| s.checker == m) {
-            continue;
-        }
         let c = match read_checker(env, &m) {
             Ok(c) => c,
             Err(_) => continue,
         };
+        write_checker(env, &m, &c);
+        if m == check.requester || check.slots.iter().any(|s| s.checker == m) {
+            continue;
+        }
         if !c.available || c.suspended || sub(c.deposit, c.reserved) < check.stake {
             continue;
         }

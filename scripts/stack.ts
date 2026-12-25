@@ -10,9 +10,9 @@ export interface Stack {
   state: LandedState;
   apiUrl: string;
   stop: () => Promise<void>;
-  /** Restart one service (used to prove a provider restart cannot double-send). */
+  /** Restart one service (used to prove a checker that restarts can still open its sealed answer). */
   restart: (name: string) => Promise<void>;
-  /** Stop one service (for example one attestor) without touching the rest. */
+  /** Stop one service without touching the rest. */
   stopService: (name: string) => Promise<void>;
   startService: (name: string) => Promise<void>;
   names: string[];
@@ -30,12 +30,11 @@ export async function startStack(opts: { demoMode?: boolean; quiet?: boolean; ke
   const state = loadState();
   mkdirSync(join(STATE_DIR, "logs"), { recursive: true });
   const services: Svc[] = [
-    { name: "bank", file: "services/mock-bank/src/main.ts" },
-    ...state.attestors.map((_k, i) => ({ name: `attestor-${i + 1}`, file: "services/attestor/src/main.ts", env: { ATTESTOR_INDEX: String(i) } })),
-    { name: "provider-A", file: "services/provider/src/main.ts", env: { PROVIDER_ID: "A" } },
-    { name: "provider-B", file: "services/provider/src/main.ts", env: { PROVIDER_ID: "B" } },
+    // SIMULATED checkers: programs that stand in for people in the demo.
+    ...state.checkers.map((c) => ({ name: `checker-${c.id}`, file: "services/checker/src/main.ts", env: { CHECKER_ID: c.id } })),
     { name: "keeper", file: "services/keeper/src/main.ts", env: { KEEPER: "1" } },
     ...(opts.keepers === 2 ? [{ name: "keeper-2", file: "services/keeper/src/main.ts", env: { KEEPER: "2" } }] : []),
+    { name: "examiner", file: "services/examiner/src/main.ts" },
     { name: "api", file: "services/api/src/main.ts", env: { DEMO_MODE: opts.demoMode === false ? "false" : "true" } },
   ];
   const procs = new Map<string, ChildProcess>();
@@ -71,18 +70,19 @@ export async function startStack(opts: { demoMode?: boolean; quiet?: boolean; ke
     } catch {
       /* not up yet */
     }
-    if (i === 239) throw new Error("API did not start. See .landed/logs/api.log");
+    if (i === 239) throw new Error(`API did not start. See ${join(STATE_DIR, "logs", "api.log")}`);
     await sleep(500);
   }
 
-  // A kill from an earlier session must not leak into a fresh run.
+  // A plan or an off-duty checker from an earlier session must not leak into a fresh run.
   if (opts.demoMode !== false) {
     for (let i = 0; i < 40; i++) {
-      await fetch(`${apiUrl}/demo/reset`, { method: "POST" }).catch(() => null);
-      const r = await fetch(`${apiUrl}/v1/providers`).then((x) => x.json() as Promise<{ providers: { online: boolean }[] }>).catch(() => null);
-      if (r && r.providers.length === 2 && r.providers.every((p) => p.online)) break;
+      const r = await fetch(`${apiUrl}/v1/checkers`).then((x) => x.json() as Promise<{ checkers: { simulated: boolean; online: boolean | null }[] }>).catch(() => null);
+      const sim = r?.checkers.filter((c) => c.simulated) ?? [];
+      if (sim.length === state.checkers.length && sim.every((c) => c.online)) break;
       await sleep(750);
     }
+    await fetch(`${apiUrl}/demo/reset`, { method: "POST" }).catch(() => null);
   }
 
   const stop = async () => {

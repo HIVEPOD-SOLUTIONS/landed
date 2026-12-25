@@ -1,8 +1,8 @@
 // Node-only helpers: persisted run state, testnet funding and deployment.
-// Everything here is testnet only. A secret key lives only in .landed/state.json
+// Everything here is testnet only. A secret key lives only in .landed-checks/state.json
 // (gitignored), and only throwaway testnet keys are ever put there.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -18,14 +18,16 @@ import {
   xdr,
   type Transaction,
 } from "@stellar/stellar-sdk";
-import { addr, bytes, i128, u32, u64 } from "./encoding.js";
+import { addr, bytes, u64 } from "./encoding.js";
 import { submitAndConfirm } from "./submit.js";
 import { FRIENDBOT, NETWORK_PASSPHRASE, TESTNET_RPC } from "./constants.js";
 import { LandedChain, rulesScVal } from "./chain.js";
 import type { Rules } from "./types.js";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-export const STATE_DIR = process.env.LANDED_STATE_DIR ?? join(REPO_ROOT, ".landed");
+// The payout product (tag payouts-v4) kept its state in `.landed`. Checks use their own folder,
+// so the two never read each other's keys or databases.
+export const STATE_DIR = process.env.LANDED_STATE_DIR ?? join(REPO_ROOT, ".landed-checks");
 export const STATE_FILE = join(STATE_DIR, "state.json");
 
 export interface KeyPair {
@@ -35,60 +37,88 @@ export interface KeyPair {
 
 export interface Ports {
   api: number;
-  bank: number;
-  attestor: number;
-  providerA: number;
-  providerB: number;
+  examiner: number;
   web: number;
 }
 
+/** A simulated checker: a testnet account run by `services/checker` instead of a person. */
+export interface SimulatedChecker {
+  id: string;
+  name: string;
+  account: KeyPair;
+  zone: number;
+  port: number;
+}
+
 export interface LandedState {
-  version: 1;
+  version: 2;
+  /** Marks this state as the check product's. State without it belongs to the payout product. */
+  product: "checks";
   network: { rpc: string; passphrase: string };
   contractId: string;
   tokenId: string;
   tokenCode: string;
   tokenIssuer: string;
-  tokenMode: "self-issued" | "circle";
+  tokenMode: "self-issued";
   wasmHash: string;
-  /** True when the deployed contract has the timelocked upgrade functions (deployments before that cannot be upgraded). */
-  upgradeable?: boolean;
-  upgradeDelaySeconds?: number;
+  upgradeable: true;
+  upgradeDelaySeconds: number;
   deployedLedger: number;
   deployTx: string;
   rules: Record<string, string | number>;
+  /** The contract's owner. */
   admin: KeyPair;
-  arbiter: KeyPair;
-  /** Attestor signing keys (ed25519 only, no account needed) and how many must sign. */
-  attestors: KeyPair[];
-  attestorThreshold: number;
-  /** Mock T-bill collateral (P1-c), when enabled. */
-  tbill?: { tokenId: string; code: string; issuer: string; oracleId: string; haircutBps: number; maxAge: number; collateralProvider: "A" | "B" };
+  /** Opens hidden tests. Trusted in v1 (docs/TRUST.md). */
+  examiner: KeyPair;
   keeper: KeyPair;
   keeper2: KeyPair;
-  /** Pays the fees of sponsored transactions (a recipient with no XLM can still confirm). Falls back to `confirmer`. */
-  sponsor?: KeyPair;
+  /** Pays the fees of sponsored transactions, so passkey accounts never need XLM. */
+  sponsor: KeyPair;
   issuer: KeyPair;
-  sender: KeyPair;
-  confirmer: KeyPair;
-  providers: {
-    A: { account: KeyPair; quote: KeyPair; name: string; rateKoboPerUsdc: string; port: number };
-    B: { account: KeyPair; quote: KeyPair; name: string; rateKoboPerUsdc: string; port: number };
-  };
+  /** A plain requester account for smoke runs and the testnet evidence. */
+  requester: KeyPair;
+  /** Ordinary-looking accounts the examiner asks hidden tests from. */
+  testers: KeyPair[];
+  checkers: SimulatedChecker[];
+  zones: { id: number; name: string; note: string }[];
   internalToken: string;
-  encryptionKey: string; // hex, 32 bytes
   ports: Ports;
   evidence?: Record<string, unknown>;
 }
 
-/** Attestor i listens on `ports.attestor + i`. */
-export const attestorPort = (s: { ports: Ports }, i: number): number => s.ports.attestor + i;
-
-export const DEFAULT_PORTS: Ports = { api: 4000, bank: 4001, attestor: 4002, providerA: 4101, providerB: 4102, web: 5173 };
+export const DEFAULT_PORTS: Ports = { api: 4000, examiner: 4002, web: 5173 };
+/** Simulated checker i listens on this port plus i. */
+export const CHECKER_PORT_BASE = 4101;
 
 export function loadState(): LandedState {
-  if (!existsSync(STATE_FILE)) throw new Error(`No ${STATE_FILE}. Run \`npm run demo\` (or \`npm run setup\`) first.`);
-  return JSON.parse(readFileSync(STATE_FILE, "utf8")) as LandedState;
+  if (!existsSync(STATE_FILE)) throw new Error(`No ${STATE_FILE}. Run \`./landed\` (or \`npm run setup\`) first.`);
+  const s = JSON.parse(readFileSync(STATE_FILE, "utf8")) as LandedState;
+  if (s.product !== "checks") throw new Error(`${STATE_FILE} belongs to the payout product, not to checks. Run \`npm run setup\` to set it aside and start fresh.`);
+  return s;
+}
+
+/**
+ * If the state folder holds the PAYOUT product's files (for example a server volume from before the
+ * conversion), move them into a subfolder so nothing is lost and nothing is mistaken for check state.
+ * The payout contract must never be "upgraded" to the check contract: they store different data.
+ */
+export function setAsidePayoutState(log: (m: string) => void = () => undefined): boolean {
+  if (!existsSync(STATE_FILE)) return false;
+  let product: unknown;
+  try {
+    product = (JSON.parse(readFileSync(STATE_FILE, "utf8")) as { product?: unknown }).product;
+  } catch {
+    product = undefined;
+  }
+  if (product === "checks") return false;
+  const aside = join(STATE_DIR, `payouts-state-${Date.now()}`);
+  mkdirSync(aside, { recursive: true });
+  for (const name of readdirSync(STATE_DIR)) {
+    if (name.startsWith("payouts-state-") || name === "logs" || name === "landed.pid" || name === "landed.out") continue;
+    renameSync(join(STATE_DIR, name), join(aside, name));
+  }
+  log(`found the payout product's state here; moved it to ${aside}`);
+  return true;
 }
 
 export function tryLoadState(): LandedState | null {
@@ -207,10 +237,8 @@ export function readWasm(name = "landed"): Buffer {
 
 export interface DeployArgs {
   admin: KeyPair;
-  arbiter: string;
+  examiner: string;
   tokenId: string;
-  attestorPublicRaw: Buffer[];
-  attestorThreshold: number;
   rules: Rules;
   upgradeDelaySeconds: number;
 }
@@ -222,8 +250,8 @@ export async function deployContract(server: rpc.Server, a: DeployArgs): Promise
   const create = Operation.createCustomContract({
     address: new Address(a.admin.public),
     wasmHash: Buffer.from(wasmHash, "hex"),
-    salt: Buffer.from(hash(Buffer.from(`landed-${Date.now()}-${Math.random()}`))),
-    constructorArgs: [addr(a.admin.public), addr(a.arbiter), addr(a.tokenId), xdr.ScVal.scvVec(a.attestorPublicRaw.map((k) => bytes(k))), u32(a.attestorThreshold), rulesScVal(a.rules), u64(BigInt(a.upgradeDelaySeconds))],
+    salt: Buffer.from(hash(Buffer.from(`landed-checks-${Date.now()}-${Math.random()}`))),
+    constructorArgs: [addr(a.admin.public), addr(a.examiner), addr(a.tokenId), rulesScVal(a.rules), u64(BigInt(a.upgradeDelaySeconds))],
   });
   const res = await submitSoroban(server, a.admin.secret, create, "create contract");
   const contractId = Address.fromScVal(res.returnValue!).toString();
@@ -250,22 +278,6 @@ export function validStrKey(a: string): boolean {
   return StrKey.isValidEd25519PublicKey(a) || StrKey.isValidContract(a);
 }
 
-/** Deploy the mock T-bill price oracle (admin sets the price by hand). */
-export async function deployOracle(server: rpc.Server, admin: KeyPair, price: bigint): Promise<string> {
-  const wasm = readWasm("mock_oracle");
-  await submitSoroban(server, admin.secret, Operation.uploadContractWasm({ wasm }), "upload oracle wasm");
-  const wasmHash = Buffer.from(hash(wasm));
-  const create = Operation.createCustomContract({
-    address: new Address(admin.public),
-    wasmHash,
-    salt: Buffer.from(hash(Buffer.from(`oracle-${Date.now()}-${Math.random()}`))),
-    constructorArgs: [addr(admin.public), i128(price)],
-  });
-  const res = await submitSoroban(server, admin.secret, create, "create oracle");
-  return Address.fromScVal(res.returnValue!).toString();
-}
-
-/** Deploy any contract from artifacts/<name>.wasm with constructor args; returns its id. */
 /**
  * Deploy a contract from `artifacts/<name>.wasm`. With `salt`, the address is fixed in advance
  * (see `contractAddress`), which is how a passkey's account is found again when signing in.
@@ -288,14 +300,12 @@ export interface UpgradeResult {
   proposeTx: string | null;
   executeTx: string;
   version: number;
-  /** Set when the admin was moved into OpenZeppelin ownership (contracts older than version 3). */
-  migrateTx: string | null;
 }
 
 /**
  * Upgrade a deployed Landed contract in place, through its timelock:
  * upload the new WASM, announce it (`propose_upgrade`), wait out the delay, then
- * `execute_upgrade`. The contract address, its payouts, deposits and balances stay.
+ * `execute_upgrade`. The contract address, its checks, deposits and balances stay.
  * Afterwards it checks the new code can still read the stored data.
  */
 export async function upgradeContract(
@@ -312,7 +322,7 @@ export async function upgradeContract(
 
   const before = await chain.view<number>("version").catch(() => null);
   await chain.view<bigint>("get_upgrade_delay").catch(() => {
-    throw new Error("This contract has no upgrade function (it was deployed before upgrades existed). Redeploy it once; after that it can be upgraded in place.");
+    throw new Error("This contract has no upgrade function.");
   });
   log(`uploading the new code (${wasmHash.slice(0, 12)}…)`);
   await submitSoroban(server, admin.secret, Operation.uploadContractWasm({ wasm }), "upload wasm");
@@ -340,20 +350,6 @@ export async function upgradeContract(
   const version = Number(await chain.view<number>("version"));
   await chain.getRules();
   await chain.getTotals();
-  await chain.getAttestors();
   log(`upgraded: version ${before ?? "?"} -> ${version}; stored data is readable`);
-
-  // Code from version 3 on uses OpenZeppelin's Ownable. A contract that was deployed before that still
-  // holds its admin under the legacy key, so move it once (it needs the admin's signature).
-  let migrateTx: string | null = null;
-  if (version >= 3) {
-    const owner = await chain.view<string | null | undefined>("get_owner").catch(() => undefined);
-    if (!owner) {
-      log("moving the admin into OpenZeppelin ownership");
-      migrateTx = (await chain.invoke(admin.secret, "migrate_to_openzeppelin")).hash;
-      const now = await chain.view<string | null | undefined>("get_owner");
-      if (now !== admin.public) throw new Error(`migration finished but the owner is ${now}, expected ${admin.public}`);
-    }
-  }
-  return { wasmHash, proposeTx, executeTx, version, migrateTx };
+  return { wasmHash, proposeTx, executeTx, version };
 }

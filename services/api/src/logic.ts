@@ -1,153 +1,187 @@
-// Pure helpers for the API: no I/O, fully unit-tested.
+// Pure helpers for the API: the words on the timeline, the headline, reliability,
+// the demo's "what should the simulated checkers do" plans, and the rule for which
+// transactions the API will relay. No I/O here, so all of it is unit-tested.
 
-import { EXPLORER_TX, ONE, bpsOf, formatUnits, type Status } from "@landed/shared";
 import { Address, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
-
-/**
- * Sender-facing fee, set by the MAIN provider's reliability label (see `reliability`):
- * Good 0.8%, Fair and New 1%, Poor 1.5%, never less than 0.05. Mock pricing, not validated.
- * Every tier stays above the providers' own minimum (0.5%) and the protocol's cut (0.2%).
- */
-export const FEE_BPS_BY_LABEL = { Good: 80, Fair: 100, New: 100, Poor: 150 } as const;
-export const FEE_BPS = FEE_BPS_BY_LABEL.New;
-export const MIN_FEE = ONE / 20n;
-export const feeBpsFor = (label: keyof typeof FEE_BPS_BY_LABEL): number => FEE_BPS_BY_LABEL[label];
-export const feeFor = (amount: bigint, label: keyof typeof FEE_BPS_BY_LABEL = "New"): bigint => {
-  const f = bpsOf(amount, feeBpsFor(label));
-  return f < MIN_FEE ? MIN_FEE : f;
-};
+import { formatUnits, type CheckView, type Status, type Tier } from "@landed/shared";
 
 export interface IndexedEvent {
   name: string;
-  payoutId: string;
+  checkId: string | null;
+  subject: string | null;
   data: Record<string, unknown>;
   ledger: number;
   txHash: string;
   closedAt: string;
 }
 
-/** Status implied by the events seen so far (used for discovery; the chain is the source of truth). */
-export function derivedStatus(events: { name: string }[]): Status | null {
-  let s: Status | null = null;
-  for (const e of events) {
-    if (e.name === "created") s = "ActivePrimary";
-    else if (e.name === "deposit_created") s = "AwaitingFunds";
-    else if (e.name === "funded") s = "ActivePrimary";
-    else if (e.name === "cancelled") s = "Cancelled";
-    else if (e.name === "failed_over") s = "ActiveBackup";
-    else if (e.name === "proof") s = "ProofSubmitted";
-    else if (e.name === "disputed") s = "Disputed";
-    else if (e.name === "settled") s = "Settled";
-    else if (e.name === "refunded") s = "Refunded";
-  }
-  return s;
-}
-
-export const isActiveStatus = (s: Status | null): boolean => s === "ActivePrimary" || s === "ActiveBackup";
-
-const big = (v: unknown): bigint => BigInt(v as string | number | bigint);
-/** Amount in the token a penalty was actually taken in (mock T-bills when the provider posted them). */
-const amt = (d: Record<string, unknown>): string => (d.tbill ? `${formatUnits(big(d.amount))} mTBILL` : usd(d.amount));
-const usd = (v: unknown): string => `${formatUnits(big(v))} tUSDC`;
-
 export interface TimelineItem {
-  at: string; // ISO time of the ledger
-  kind: string;
+  at: string;
   text: string;
+  name: string;
   txHash: string;
-  explorerUrl: string;
+  /** "ok", "warn" or "bad": how the app should colour the step. */
+  tone: "ok" | "warn" | "bad";
 }
 
-export function describeEvent(e: IndexedEvent, nameOf: (addr: string) => string): TimelineItem | null {
+const money = (v: unknown, code: string): string => `${formatUnits(BigInt(String(v ?? "0")))} ${code}`;
+const yesNo = (v: unknown): string => (v ? "YES" : "NO");
+
+/** One line of plain words for one contract event. `nameOf` turns an address into a name. */
+export function describeEvent(e: IndexedEvent, nameOf: (addr: string) => string, code: string): TimelineItem | null {
   const d = e.data;
-  const who = (k: string) => nameOf(String(d[k] ?? ""));
-  let text: string | null = null;
+  const who = nameOf(String(d.checker ?? ""));
+  const line = (text: string, tone: TimelineItem["tone"] = "ok"): TimelineItem => ({ at: e.closedAt, text, name: e.name, txHash: e.txHash, tone });
   switch (e.name) {
     case "created":
-      text = `Payout created. ${usd(d.amount)} plus a ${usd(d.fee)} fee is locked in the contract. ${who("primary")} pays first, ${who("backup")} is ready as backup.`;
-      break;
-    case "deposit_created":
-      text = `Payout created and waiting for your deposit of ${usd(big(d.amount) + big(d.fee))}. Nothing is locked yet.`;
-      break;
-    case "funded":
-      text = `Deposit received: ${usd(d.amount)} is now locked in the contract. The first provider's deadline starts now.`;
-      break;
-    case "cancelled":
-      text = `The deposit did not arrive in time, so this payout was cancelled. Nothing was locked.`;
-      break;
-    case "stray_refunded":
-      text = `A deposit that did not match the payout (wrong amount, late or duplicate) was sent back: ${usd(d.amount)}.`;
-      break;
-    case "failed_over":
-      text = `The deadline passed. ${who("provider")} is taking over as backup.`;
-      break;
-    case "penalized":
-      text =
-        Number(d.kind) === 1
-          ? `${who("provider")} lost a dispute and was charged a ${amt(d)} fraud penalty (kept in the insurance pool).`
-          : `${who("provider")} missed its deadline and was charged a ${amt(d)} late penalty.`;
-      break;
-    case "proof":
-      text = `${who("provider")} proved the naira was delivered. Funds are held for the dispute window.`;
-      break;
-    case "confirmed":
-      text = `Receipt confirmed. Releasing the funds.`;
-      break;
-    case "disputed":
-      text = `Delivery was disputed. The arbiter will decide.`;
-      break;
-    case "resolved":
-      text = d.provider_wins ? `The arbiter sided with ${who("provider")}.` : `The arbiter sided with the sender.`;
-      break;
-    case "settled": {
-      const bonus = big(d.bonus);
-      text = `Settled. ${who("provider")} received ${usd(d.to_provider)}${bonus > 0n ? `, including ${usd(bonus)} from the provider that missed its deadline` : ""}.`;
-      break;
-    }
-    case "refunded": {
-      const reasons = ["both providers missed their deadlines", "the bank account was invalid", "a dispute was upheld"];
-      text = `Refunded to the sender: ${usd(d.to_sender)} (${reasons[Number(d.reason)] ?? "refund"}).`;
-      break;
-    }
-    case "bond_released":
-      text = d.forfeited ? `The dispute was rejected, so the ${usd(d.amount)} dispute bond went to ${who("to")}.` : `The ${usd(d.amount)} dispute bond was returned to ${who("to")}.`;
-      break;
-    case "tbill_paid":
-      text = `${who("to")} was paid ${formatUnits(big(d.amount))} mTBILL (a penalty paid in the same collateral token).`;
-      break;
-    case "claimable":
-      text = `A transfer could not be delivered (no trustline), so ${usd(d.amount)} is held for ${nameOf(String(d.owner))} to claim.`;
-      break;
+      return line(`Check created. The ${money(d.fee, code)} fee is locked in the contract, which picked two checkers at random.`);
+    case "assigned":
+      return line(d.sealed_round ? `${who} was picked, with its stake at risk.` : `${who} was picked to give one more answer, in the open.`);
+    case "sealed":
+      return line(`${who} sent a sealed answer. Nobody can read it yet.`);
+    case "reveal_open":
+      return line("Both answers are sealed. The checkers can now open them.");
+    case "revealed":
+      return line(`${who} answered ${yesNo(d.yes)}${d.sealed_round ? "" : " in the open"}.`);
+    case "no_show":
+      return line(
+        d.hid_answer
+          ? `${who} sealed an answer and never opened it. It was charged ${money(d.penalty, code)}, the same as a wrong answer.`
+          : `${who} did not show up. It was charged ${money(d.penalty, code)} and replaced.`,
+        "warn",
+      );
+    case "slashed":
+      return line(
+        Number(d.reason) === 1 ? `A hidden test proved ${who} wrong. It lost ${money(d.amount, code)} of its stake.` : `${who}'s answer lost. It was charged ${money(d.amount, code)}.`,
+        "bad",
+      );
+    case "paid":
+      return line(`${who} was paid ${money(d.amount, code)}.`);
+    case "final":
+      return line(`The answer is ${yesNo(d.yes)}. It is saved on Stellar${BigInt(String(d.from_others ?? "0")) > 0n ? `, and the two who were right shared ${money(d.from_others, code)} lost by others` : ""}.`);
+    case "refunded":
+      return line(
+        `No answer was reached. The requester was repaid ${money(d.amount, code)}${BigInt(String(d.penalties_included ?? "0")) > 0n ? `, which includes ${money(d.penalties_included, code)} in penalties` : ""}.`,
+        "warn",
+      );
+    case "stakes_released":
+      return line("The hold period ended and the checkers' stakes were released.");
+    case "test_revealed":
+      return line(
+        `This was a hidden test. The known answer was ${yesNo(d.yes)}. ${Number(d.failed) === 0 ? "Every checker passed." : `${Number(d.failed)} checker${Number(d.failed) === 1 ? "" : "s"} failed.`}`,
+        Number(d.failed) === 0 ? "ok" : "bad",
+      );
+    case "repaid":
+      return line(`${who} was right all along and got back ${money(d.amount, code)}.`);
     default:
       return null;
   }
-  return { at: e.closedAt, kind: e.name, text, txHash: e.txHash, explorerUrl: `${EXPLORER_TX}${e.txHash}` };
 }
 
-/** Plain-words headline for the current state. Never shows contract state names. */
-export function headline(status: Status, attempt: number, nameOf: (a: string) => string, active: string): string {
-  const who = nameOf(active);
-  switch (status) {
-    case "ActivePrimary":
-      return `${who} is paying the naira.`;
-    case "ActiveBackup":
-      return `${nameOf(active)} is taking over after the first provider missed the deadline.`;
-    case "ProofSubmitted":
-      return `${who} has proven delivery. Waiting for confirmation.`;
-    case "Disputed":
-      return `Delivery is disputed. The arbiter is deciding.`;
-    case "Settled":
-      return attempt === 1 ? `Done. The first provider failed, but the payment still arrived.` : `Done. The payment arrived.`;
+/** The one sentence at the top of a check's page. */
+export function headline(c: CheckView): string {
+  const sealed = c.slots.filter((s) => s.sealedRound && s.state === "Sealed").length;
+  const revealed = c.slots.filter((s) => s.state === "Revealed").length;
+  switch (c.status) {
+    case "Sealing":
+      return sealed === 0 ? "Two checkers are on their way." : "One answer is sealed. Waiting for the other.";
+    case "Revealing":
+      return "Both answers are sealed. Opening them.";
+    case "Deciding":
+      return revealed >= 2 ? "The answers differ. One more checker is deciding." : "One checker hid its answer. Another is answering in the open.";
+    case "Final":
+      return c.answer === "yes" ? "The answer is yes." : "The answer is no.";
     case "Refunded":
-      return `Refunded. The sender has their money back.`;
-    case "AwaitingFunds":
-      return `Waiting for your deposit. Send the exact amount to the deposit address.`;
-    case "Cancelled":
-      return `Cancelled. The deposit did not arrive in time and nothing was locked.`;
+      return "No answer was reached. The requester was repaid.";
   }
 }
 
-// ----- transaction allowlist for POST /v1/transactions -----------------------
+/** What the countdown on the page is counting down to. */
+export function deadlineLabel(status: Status): string {
+  switch (status) {
+    case "Sealing":
+      return "Time left to send sealed answers";
+    case "Revealing":
+      return "Time left to open the sealed answers";
+    case "Deciding":
+      return "Time left for the extra answer";
+    default:
+      return "";
+  }
+}
+
+/** The status the indexed events imply, so the API can tell when its index is behind the chain. */
+export function derivedStatus(events: IndexedEvent[]): Status | null {
+  let status: Status | null = null;
+  for (const e of events) {
+    if (e.name === "created") status = "Sealing";
+    else if (e.name === "reveal_open") status = "Revealing";
+    else if (e.name === "assigned") status = e.data.sealed_round ? "Sealing" : "Deciding";
+    else if (e.name === "final") status = "Final";
+    else if (e.name === "refunded") status = "Refunded";
+  }
+  return status;
+}
+
+export interface Reliability {
+  score: number;
+  jobs: number;
+  label: Tier;
+}
+
+/** Jobs a checker needs before its score is shown as more than "New". Same as the contract. */
+export const SCORE_MIN_JOBS = 5;
+
+/**
+ * A checker's public reliability, from the counters the contract keeps. Same formula as
+ * `reliability_of` in the contract: round(100 * (right + 1) / (jobs + 2 * testsFailed + 2)).
+ * Informational: it moves no money.
+ */
+export function reliability(right: number, wrong: number, noShows: number, testsFailed: number): Reliability {
+  const jobs = right + wrong + noShows;
+  const denom = jobs + 2 * testsFailed + 2;
+  const score = Math.floor((200 * (right + 1) + denom) / (2 * denom));
+  const label: Tier = jobs < SCORE_MIN_JOBS ? "New" : score >= 90 ? "Good" : score >= 70 ? "Fair" : "Poor";
+  return { score, jobs, label };
+}
+
+// --- Demo plans -----------------------------------------------------------------
+//
+// DEMO ONLY. A simulated checker asks the API what to do on a check. "honest" is the
+// default. The others exist so a person can watch the contract deal with a checker
+// who lies, stays away, or seals an answer and hides it.
+
+export type Behaviour = "honest" | "lie" | "absent" | "hide";
+export const BEHAVIOURS: Behaviour[] = ["honest", "lie", "absent", "hide"];
+
+/** Presets a requester can pick in the demo. `first` and `second` are the two sealed-round checkers in pick order; `extra` is anyone picked later. */
+export type Scenario = "honest" | "one_lies" | "one_absent" | "one_hides" | "both_lie" | "liar_wins";
+export const SCENARIOS: Record<Scenario, { label: string; note: string; first: Behaviour; second: Behaviour; extra: Behaviour }> = {
+  honest: { label: "Both go and look", note: "The two answers match and both checkers are paid at once.", first: "honest", second: "honest", extra: "honest" },
+  one_lies: { label: "One lies", note: "The answers differ, a third checker decides, and the liar pays the two who were right.", first: "lie", second: "honest", extra: "honest" },
+  one_absent: { label: "One stays away", note: "It is charged a no-show penalty and replaced when the time to seal runs out.", first: "absent", second: "honest", extra: "honest" },
+  one_hides: { label: "One hides its answer", note: "It seals, then never opens. That costs the same as a wrong answer, and one more checker answers.", first: "hide", second: "honest", extra: "honest" },
+  both_lie: { label: "Both lie the same way", note: "They match, so they are paid. Only a hidden test catches this: try it with a hidden test.", first: "lie", second: "lie", extra: "lie" },
+  liar_wins: { label: "A liar wins the vote", note: "One honest checker loses to two liars. Only a hidden test puts it right, and repays the honest one.", first: "honest", second: "lie", extra: "lie" },
+};
+
+/**
+ * What a simulated checker should do on a check. An explicit per-checker plan wins; otherwise the
+ * check's scenario decides by pick order. `sealedOrder` is this checker's position among the
+ * sealed-round checkers ever picked for the check (0 = first), or -1 if it was picked as an extra.
+ */
+export function planFor(scenario: Scenario | null, explicit: Behaviour | null, sealedOrder: number): Behaviour {
+  if (explicit) return explicit;
+  if (!scenario) return "honest";
+  const sc = SCENARIOS[scenario];
+  if (sealedOrder === 0) return sc.first;
+  if (sealedOrder === 1) return sc.second;
+  if (sealedOrder < 0) return sc.extra;
+  // A replacement in the sealed round (after a no-show) just does its job.
+  return "honest";
+}
+
+// --- Relaying -------------------------------------------------------------------
 
 export interface AllowArgs {
   passphrase: string;
@@ -157,7 +191,11 @@ export interface AllowArgs {
   tokenIssuer: string;
 }
 
-/** Only relay transactions that touch our contract, our token, or add a trustline to our token. */
+/**
+ * The API relays signed transactions for wallets, but only ones that touch Landed: a call on the
+ * Landed contract or the demo token's contract, or a trustline to the demo token. It is not an
+ * open relay.
+ */
 export function transactionAllowed(envelopeXdr: string, a: AllowArgs): { ok: true } | { ok: false; reason: string } {
   let ops: xdr.Operation[];
   try {
@@ -186,25 +224,18 @@ export function transactionAllowed(envelopeXdr: string, a: AllowArgs): { ok: tru
   return { ok: true };
 }
 
+/** Text limits for a question, so the public record stays small and readable. */
+export const LIMITS = { place: 140, question: 200, evidenceBytes: 1_500_000 };
 
-/** Jobs a provider needs before its score is shown as more than "New". */
-export const SCORE_MIN_JOBS = 5;
-
-export interface Reliability {
-  /** 0 to 100. Delivered jobs over all jobs, with one imagined success and one imagined failure so a provider with no history starts at 50. */
-  score: number;
-  jobs: number;
-  label: "New" | "Good" | "Fair" | "Poor";
+/** Trim, collapse whitespace and drop control characters. */
+export function cleanText(s: unknown): string {
+  return typeof s === "string" ? s.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim() : "";
 }
 
-/**
- * A provider's public reliability, computed only from the counters the contract
- * keeps (delivered, missed, disputes lost). It changes no money rule: it is shown
- * to users and used to break ties when two providers offer the same naira.
- */
-export function reliability(delivered: number, missed: number, disputesLost: number): Reliability {
-  const jobs = delivered + missed + disputesLost;
-  const score = Math.round((100 * (delivered + 1)) / (jobs + 2));
-  const label = jobs < SCORE_MIN_JOBS ? "New" : score >= 90 ? "Good" : score >= 70 ? "Fair" : "Poor";
-  return { score, jobs, label };
+/** What kind of picture is this? Only real raster images are accepted from people. */
+export function sniffImage(b: Uint8Array): "image/jpeg" | "image/png" | "image/webp" | null {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b.length > 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "image/webp";
+  return null;
 }

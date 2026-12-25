@@ -1,159 +1,100 @@
 // Shared types. Money is always a bigint in token base units (7 decimals) and
 // travels as an integer string in JSON. Never a floating-point number.
 
-export type Currency = "NGN";
+export type Status = "Sealing" | "Revealing" | "Deciding" | "Final" | "Refunded";
+export type SlotState = "Assigned" | "Sealed" | "Revealed" | "NoShow";
+export type Answer = "yes" | "no" | null;
+export type Tier = "New" | "Good" | "Fair" | "Poor";
 
-export interface Quote {
-  kind: "quote_v1";
-  networkId: Buffer;
-  contract: string;
-  payoutId: Buffer;
-  provider: string;
-  attempt: number;
-  sender: string;
-  amount: bigint;
-  fee: bigint;
-  fiatMinor: bigint;
-  currency: Currency;
-  termsHash: Buffer;
-  expiresAt: bigint;
-}
-
-export interface Attestation {
-  kind: "paid_v1" | "bad_dest_v1";
-  networkId: Buffer;
-  contract: string;
-  payoutId: Buffer;
-  provider: string;
-  attempt: number;
-  fiatMinor: bigint;
-  currency: Currency;
-  termsHash: Buffer;
-  receiptHash: Buffer;
-  paidAt: bigint;
-  expiresAt: bigint;
-}
-
-export interface Funding {
-  kind: "funded_v1";
-  networkId: Buffer;
-  contract: string;
-  payoutId: Buffer;
-  depositId: bigint;
-  amount: bigint;
-  txHash: Buffer;
-  expiresAt: bigint;
-}
-
-export interface Stray {
-  kind: "stray_v1";
-  networkId: Buffer;
-  contract: string;
-  txHash: Buffer;
-  to: string;
-  amount: bigint;
-  expiresAt: bigint;
-}
-
-export interface Recipient {
-  name: string;
-  bank_code: string;
-  account_number: string;
-}
-
+/** Windows are seconds, percentages are basis points. Mirrors `Rules` in contracts/landed/src/types.rs. */
 export interface Rules {
-  primaryWindow: bigint;
-  backupWindow: bigint;
-  proofGrace: bigint;
-  disputeWindow: bigint;
-  arbiterWindow: bigint;
-  fundingWindow: bigint;
-  disputeBondBps: number;
-  latePenaltyBps: number;
-  fraudSlashBps: number;
+  minFee: bigint;
+  maxFee: bigint;
+  /** Stake reserved from each checker for one check = fee x this. */
+  stakeMultiple: number;
+  /** Of the stake: lost by a checker whose answer loses, or who seals and never reveals. */
+  wrongBps: number;
+  /** Of the stake: lost by a checker who never answers. */
+  noShowBps: number;
+  /** Of the stake: lost by a checker whose answer a hidden test proves wrong. */
+  testFailBps: number;
+  /** Of the fee: kept by the protocol when an answer is reached. */
   protocolFeeBps: number;
-  reserveBps: number;
-  minAmount: bigint;
-  maxAmount: bigint;
+  sealWindow: bigint;
+  revealWindow: bigint;
+  decideWindow: bigint;
+  /** After the answer, winners' stakes stay reserved this long. */
+  holdPeriod: bigint;
+  maxCheckers: number;
+  maxFailedTests: number;
 }
 
-export type Status =
-  | "ActivePrimary"
-  | "ActiveBackup"
-  | "ProofSubmitted"
-  | "Disputed"
-  | "Settled"
-  | "Refunded"
-  | "AwaitingFunds"
-  | "Cancelled";
+export interface SlotView {
+  checker: string;
+  state: SlotState;
+  /** True for the two independent, sealed answers. False for an extra answer given in the open. */
+  sealedRound: boolean;
+  /** Hex. All zeros until sealed. */
+  commitment: string;
+  answer: Answer;
+  /** Hex SHA-256 of the photo. All zeros until revealed. */
+  evidence: string;
+  lost: bigint;
+  stakeHeld: boolean;
+}
 
-export interface PayoutView {
-  id: string; // hex
-  sender: string;
-  confirmer: string | null;
-  primary: string;
-  backup: string;
-  attempt: number;
-  amount: bigint;
+export interface CheckView {
+  id: string;
+  requester: string;
+  zone: number;
+  questionHash: string;
+  seal: string;
   fee: bigint;
-  fiatMinor: bigint;
-  currency: string;
-  termsHash: string;
-  status: Status;
-  attemptStartedAt: bigint;
-  currentDeadline: bigint;
-  disputeDeadline: bigint;
-  arbiterDeadline: bigint;
-  heldPenalty: bigint;
+  stake: bigint;
   rules: Rules;
-  receiptHash: string;
-  depositId: bigint;
-  fundingDeadline: bigint;
-  quotesValidUntil: bigint;
-  bond: bigint;
-  bondHolder: string | null;
-  primaryTbill: boolean;
-  backupTbill: boolean;
-  tbillPrice: bigint;
-  heldPenaltyT: bigint;
+  status: Status;
+  deadline: bigint;
+  slots: SlotView[];
+  answer: Answer;
+  held: bigint;
+  createdAt: bigint;
+  decidedAt: bigint;
+  releaseAfter: bigint;
+  stakesReleased: boolean;
+  testRevealed: boolean;
 }
 
-export interface ProviderView {
-  quoteKey: string; // hex
-  active: boolean;
+export interface CheckerView {
+  zone: number;
   deposit: bigint;
   reserved: bigint;
-  delivered: number;
-  missed: number;
-  disputesLost: number;
-  tbillDeposit: bigint;
-  tbillReserved: bigint;
+  available: boolean;
+  suspended: boolean;
+  right: number;
+  wrong: number;
+  noShows: number;
+  testsPassed: number;
+  testsFailed: number;
 }
 
+/** Every token the contract holds is in exactly one of these. */
 export interface Totals {
   deposits: bigint;
-  activeFunds: bigint;
-  heldPenalties: bigint;
-  claimable: bigint;
+  activeFees: bigint;
+  held: bigint;
   protocolFees: bigint;
   insurance: bigint;
-  bonds: bigint;
-  tbillDeposits: bigint;
-  tbillHeld: bigint;
-  tbillClaimable: bigint;
-  tbillInsurance: bigint;
+  claimable: bigint;
 }
 
-/** A transfer as the simulated bank reports it. */
-export type BankStatus = "pending" | "success" | "failed" | "invalid_account";
-
-export interface BankTransfer {
-  reference: string; // idempotency key: payout_id + attempt
-  provider: string;
-  amountMinor: string; // kobo, integer string
-  currency: Currency;
-  destination: { bank_code: string; account_number: string };
-  status: BankStatus;
-  createdAt: number; // unix seconds
-  finalAt: number | null;
+/** What a requester asks. Public: checkers have to read it. Its SHA-256 goes on chain. */
+export interface QuestionRecord {
+  v: 1;
+  zone: number;
+  /** Where to go, in words. */
+  place: string;
+  /** Set only for the demo's made-up places, so simulated checkers can look up a made-up truth. */
+  place_id?: string;
+  /** A yes/no question. */
+  question: string;
 }

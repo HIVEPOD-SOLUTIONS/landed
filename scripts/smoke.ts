@@ -1,22 +1,28 @@
-// npm run smoke
+// npm run smoke [scenario]
 //
-// Runs the headline scenario against a demo that is ALREADY running (npm run demo):
-// create a payout, press "Kill provider A" through the demo API, and wait for
-// provider B to take over and the payout to settle. Exits non-zero on failure.
+// Runs one scenario against a demo that is ALREADY running (./landed): by default the
+// headline one, where a checker lies, a third checker decides and the liar pays the two
+// who were right. Exits non-zero on failure.
+//   scenarios: normal, liar, noshow, hide, refund, hiddentest, repaid, people, ownership, multisig
 
 import { loadState } from "@landed/shared";
-import { Driver, runScenario } from "./scenarios.js";
+import { ALL_SCENARIOS, Driver, runScenario, type Scenario } from "./scenarios.js";
 
 const s = loadState();
 const apiUrl = process.env.API_URL ?? `http://127.0.0.1:${s.ports.api}`;
-const which = (process.argv[2] ?? "failover") as Parameters<typeof runScenario>[1];
+const which = (process.argv[2] ?? "liar") as Scenario;
+if (!ALL_SCENARIOS.includes(which)) {
+  console.error(`[smoke] unknown scenario "${which}". Pick one of: ${ALL_SCENARIOS.join(", ")}`);
+  process.exit(1);
+}
 
 const d = new Driver(s, apiUrl);
 console.log(`[smoke] ${which} against ${apiUrl} (contract ${s.contractId})`);
 runScenario(d, which)
   .then((r) => {
+    for (const n of r.notes) console.log(`  ${n}`);
+    for (const t of r.txs) console.log(`  ${t.kind.slice(0, 96).padEnd(96)} ${t.url}`);
     console.log(`[smoke] ${r.ok ? "PASS" : "FAIL"} ${r.name}: ${r.finalStatus} in ${r.seconds}s`);
-    for (const t of r.txs) console.log(`  ${t.kind.padEnd(44)} ${t.url}`);
     process.exit(r.ok ? 0 : 1);
   })
   .catch((e) => {

@@ -1,4 +1,4 @@
-// Thin client for the Landed contract on Stellar testnet.
+// Thin client for the Landed check contract on Stellar testnet.
 // Reads go through simulation. Writes are built, simulated, signed and sent.
 // Nothing in here holds a secret except the signer you pass to `invoke`.
 
@@ -8,28 +8,14 @@ import {
   Keypair,
   TransactionBuilder,
   hash,
-  nativeToScVal,
   rpc,
   scValToNative,
   xdr,
   BASE_FEE,
 } from "@stellar/stellar-sdk";
-import { addr, bytes, i128, quoteScVal, attestationScVal, structScVal, sym, u32, u64, unhex, hex } from "./encoding.js";
-import { fundingScVal, strayScVal } from "./encoding.js";
+import { addr, bool, bytes, i128, structScVal, u32, u64, unhex, hex } from "./encoding.js";
 import { SubmitError, submitAndConfirm } from "./submit.js";
-import type { Attestation, Funding, PayoutView, ProviderView, Quote, Rules, Status, Stray, Totals } from "./types.js";
-
-export interface PayoutRequestInput {
-  id: Buffer;
-  confirmer: string | null;
-  primary: string;
-  backup: string;
-  amount: bigint;
-  fee: bigint;
-  fiatMinor: bigint;
-  currency: string;
-  termsHash: Buffer;
-}
+import type { Answer, CheckView, CheckerView, Rules, SlotState, SlotView, Status, Tier, Totals } from "./types.js";
 
 export interface TxResult {
   hash: string;
@@ -38,123 +24,117 @@ export interface TxResult {
 
 export function rulesScVal(r: Rules): xdr.ScVal {
   return structScVal({
-    primary_window: u64(r.primaryWindow),
-    backup_window: u64(r.backupWindow),
-    proof_grace: u64(r.proofGrace),
-    dispute_window: u64(r.disputeWindow),
-    arbiter_window: u64(r.arbiterWindow),
-    funding_window: u64(r.fundingWindow),
-    dispute_bond_bps: u32(r.disputeBondBps),
-    late_penalty_bps: u32(r.latePenaltyBps),
-    fraud_slash_bps: u32(r.fraudSlashBps),
+    min_fee: i128(r.minFee),
+    max_fee: i128(r.maxFee),
+    stake_multiple: u32(r.stakeMultiple),
+    wrong_bps: u32(r.wrongBps),
+    no_show_bps: u32(r.noShowBps),
+    test_fail_bps: u32(r.testFailBps),
     protocol_fee_bps: u32(r.protocolFeeBps),
-    reserve_bps: u32(r.reserveBps),
-    min_amount: i128(r.minAmount),
-    max_amount: i128(r.maxAmount),
-  });
-}
-
-export function payoutRequestScVal(r: PayoutRequestInput): xdr.ScVal {
-  return structScVal({
-    id: bytes(r.id),
-    confirmer: r.confirmer ? addr(r.confirmer) : xdr.ScVal.scvVoid(),
-    primary: addr(r.primary),
-    backup: addr(r.backup),
-    amount: i128(r.amount),
-    fee: i128(r.fee),
-    fiat_minor: i128(r.fiatMinor),
-    currency: sym(r.currency),
-    terms_hash: bytes(r.termsHash),
+    seal_window: u64(r.sealWindow),
+    reveal_window: u64(r.revealWindow),
+    decide_window: u64(r.decideWindow),
+    hold_period: u64(r.holdPeriod),
+    max_checkers: u32(r.maxCheckers),
+    max_failed_tests: u32(r.maxFailedTests),
   });
 }
 
 const big = (v: unknown): bigint => BigInt(v as bigint | number | string);
+/** A unit enum arrives as ["Name"]. */
+const unit = <T extends string>(v: unknown): T => (Array.isArray(v) ? v[0] : v) as T;
+const answerOf = (n: unknown): Answer => (Number(n) === 1 ? "yes" : Number(n) === 2 ? "no" : null);
 
-function rulesFromNative(n: any): Rules {
+export function rulesFromNative(n: any): Rules {
   return {
-    primaryWindow: big(n.primary_window),
-    backupWindow: big(n.backup_window),
-    proofGrace: big(n.proof_grace),
-    disputeWindow: big(n.dispute_window),
-    arbiterWindow: big(n.arbiter_window),
-    fundingWindow: big(n.funding_window),
-    disputeBondBps: Number(n.dispute_bond_bps),
-    latePenaltyBps: Number(n.late_penalty_bps),
-    fraudSlashBps: Number(n.fraud_slash_bps),
+    minFee: big(n.min_fee),
+    maxFee: big(n.max_fee),
+    stakeMultiple: Number(n.stake_multiple),
+    wrongBps: Number(n.wrong_bps),
+    noShowBps: Number(n.no_show_bps),
+    testFailBps: Number(n.test_fail_bps),
     protocolFeeBps: Number(n.protocol_fee_bps),
-    reserveBps: Number(n.reserve_bps),
-    minAmount: big(n.min_amount),
-    maxAmount: big(n.max_amount),
+    sealWindow: big(n.seal_window),
+    revealWindow: big(n.reveal_window),
+    decideWindow: big(n.decide_window),
+    holdPeriod: big(n.hold_period),
+    maxCheckers: Number(n.max_checkers),
+    maxFailedTests: Number(n.max_failed_tests),
   };
 }
 
-export function payoutFromNative(n: any): PayoutView {
-  const status = (Array.isArray(n.status) ? n.status[0] : n.status) as Status;
+function slotFromNative(n: any): SlotView {
+  return {
+    checker: String(n.checker),
+    state: unit<SlotState>(n.state),
+    sealedRound: Boolean(n.sealed_round),
+    commitment: hex(n.commitment),
+    answer: answerOf(n.answer),
+    evidence: hex(n.evidence),
+    lost: big(n.lost),
+    stakeHeld: Boolean(n.stake_held),
+  };
+}
+
+export function checkFromNative(n: any): CheckView {
   return {
     id: hex(n.id),
-    sender: n.sender,
-    confirmer: n.confirmer ?? null,
-    primary: n.primary,
-    backup: n.backup,
-    attempt: Number(n.attempt),
-    amount: big(n.amount),
+    requester: String(n.requester),
+    zone: Number(n.zone),
+    questionHash: hex(n.question_hash),
+    seal: hex(n.seal),
     fee: big(n.fee),
-    fiatMinor: big(n.fiat_minor),
-    currency: String(n.currency),
-    termsHash: hex(n.terms_hash),
-    status,
-    attemptStartedAt: big(n.attempt_started_at),
-    currentDeadline: big(n.current_deadline),
-    disputeDeadline: big(n.dispute_deadline),
-    arbiterDeadline: big(n.arbiter_deadline),
-    heldPenalty: big(n.held_penalty),
+    stake: big(n.stake),
     rules: rulesFromNative(n.rules),
-    receiptHash: hex(n.receipt_hash),
-    depositId: big(n.deposit_id),
-    fundingDeadline: big(n.funding_deadline),
-    quotesValidUntil: big(n.quotes_valid_until),
-    bond: big(n.bond),
-    bondHolder: n.bond_holder ?? null,
-    primaryTbill: Boolean(n.primary_tbill),
-    backupTbill: Boolean(n.backup_tbill),
-    tbillPrice: big(n.tbill_price),
-    heldPenaltyT: big(n.held_penalty_t),
+    status: unit<Status>(n.status),
+    deadline: big(n.deadline),
+    slots: (n.slots as unknown[]).map(slotFromNative),
+    answer: answerOf(n.answer),
+    held: big(n.held),
+    createdAt: big(n.created_at),
+    decidedAt: big(n.decided_at),
+    releaseAfter: big(n.release_after),
+    stakesReleased: Boolean(n.stakes_released),
+    testRevealed: Boolean(n.test_revealed),
   };
 }
 
-export function providerFromNative(n: any): ProviderView {
+export function checkerFromNative(n: any): CheckerView {
   return {
-    quoteKey: hex(n.quote_key),
-    active: Boolean(n.active),
+    zone: Number(n.zone),
     deposit: big(n.deposit),
     reserved: big(n.reserved),
-    delivered: Number(n.delivered),
-    missed: Number(n.missed),
-    disputesLost: Number(n.disputes_lost),
-    tbillDeposit: big(n.tbill_deposit),
-    tbillReserved: big(n.tbill_reserved),
+    available: Boolean(n.available),
+    suspended: Boolean(n.suspended),
+    right: Number(n.right),
+    wrong: Number(n.wrong),
+    noShows: Number(n.no_shows),
+    testsPassed: Number(n.tests_passed),
+    testsFailed: Number(n.tests_failed),
   };
 }
 
 export function totalsFromNative(n: any): Totals {
   return {
     deposits: big(n.deposits),
-    activeFunds: big(n.active_funds),
-    heldPenalties: big(n.held_penalties),
-    claimable: big(n.claimable),
+    activeFees: big(n.active_fees),
+    held: big(n.held),
     protocolFees: big(n.protocol_fees),
     insurance: big(n.insurance),
-    bonds: big(n.bonds),
-    tbillDeposits: big(n.tbill_deposits),
-    tbillHeld: big(n.tbill_held),
-    tbillClaimable: big(n.tbill_claimable),
-    tbillInsurance: big(n.tbill_insurance),
+    claimable: big(n.claimable),
   };
 }
 
+/** Is the check still running? */
+export const isLive = (s: Status): boolean => s === "Sealing" || s === "Revealing" || s === "Deciding";
+
 export interface ChainEvent {
+  /** The event's name in snake_case, for example "created" or "no_show". */
   name: string;
-  payoutId: string | null;
+  /** The check this event belongs to, when its topic is a check id. */
+  checkId: string | null;
+  /** The checker (or owner) this event is about, when its topic is an address. */
+  subject: string | null;
   data: Record<string, unknown>;
   ledger: number;
   txHash: string;
@@ -202,52 +182,48 @@ export class LandedChain {
   private viewSource: string | null = null;
   setViewSource(publicKey: string): void {
     this.viewSource = publicKey;
+    this.viewAccount = null;
   }
+  private viewAccount: { at: number; account: Awaited<ReturnType<rpc.Server["getAccount"]>> } | null = null;
   private async anyAccount() {
     if (!this.viewSource) throw new Error("call setViewSource(publicKey) with any funded testnet account");
-    return this.server.getAccount(this.viewSource);
+    // A simulation does not care about the sequence number, so the account is fetched once a minute, not once a read.
+    if (!this.viewAccount || Date.now() - this.viewAccount.at > 60_000) {
+      this.viewAccount = { at: Date.now(), account: await this.server.getAccount(this.viewSource) };
+    }
+    return this.viewAccount.account;
   }
 
-  async getPayout(idHex: string): Promise<PayoutView | null> {
+  async getCheck(idHex: string): Promise<CheckView | null> {
     try {
-      return payoutFromNative(await this.view("get_payout", bytes(unhex(idHex))));
+      return checkFromNative(await this.view("get_check", bytes(unhex(idHex))));
     } catch (e) {
-      if (e instanceof ChainError && /Error\(Contract, #3\)/.test(e.message)) return null;
+      if (e instanceof ChainError && e.contractCode === ContractError.CheckNotFound) return null;
       throw e;
     }
   }
 
-  async getProvider(address: string): Promise<ProviderView> {
-    return providerFromNative(await this.view("get_provider", addr(address)));
-  }
-
-  /** Reserve (basis points of a payout) this provider must hold for its next payout. Version 4+; older contracts answer with the rule. */
-  async getReserveBps(address: string): Promise<number> {
+  async getChecker(address: string): Promise<CheckerView | null> {
     try {
-      return Number(await this.view("get_reserve_bps", addr(address)));
-    } catch {
-      return (await this.getRules()).reserveBps;
+      return checkerFromNative(await this.view("get_checker", addr(address)));
+    } catch (e) {
+      if (e instanceof ChainError && e.contractCode === ContractError.CheckerNotFound) return null;
+      throw e;
     }
   }
 
-  /** The reserve basis points actually taken from (primary, backup) for a payout; null if the contract cannot say. */
-  async getPayoutReserveBps(idHex: string): Promise<[number, number] | null> {
-    try {
-      const [a, b] = await this.view<[number, number]>("get_payout_reserve_bps", bytes(unhex(idHex)));
-      return [Number(a), Number(b)];
-    } catch {
-      return null;
-    }
+  async getZone(zone: number): Promise<string[]> {
+    return ((await this.view<unknown[]>("get_zone", u32(zone))) ?? []).map(String);
   }
 
-  /** Disputes an address opened and how they ended (version 4+). */
-  async getClaimant(who: string): Promise<{ opened: number; rejected: number; upheld: number; flagged: boolean } | null> {
+  /** Reliability as the contract computes it: score out of 100, jobs counted and a label. */
+  async getReliability(address: string): Promise<{ score: number; jobs: number; label: Tier } | null> {
     try {
-      const r = await this.view<{ opened: number; rejected: number; upheld: number }>("get_claimant", addr(who));
-      const flagged = Boolean(await this.view("is_flagged_claimant", addr(who)));
-      return { opened: Number(r.opened), rejected: Number(r.rejected), upheld: Number(r.upheld), flagged };
-    } catch {
-      return null;
+      const [score, jobs, label] = await this.view<[number, number, string]>("get_reliability", addr(address));
+      return { score: Number(score), jobs: Number(jobs), label: String(label) as Tier };
+    } catch (e) {
+      if (e instanceof ChainError && e.contractCode === ContractError.CheckerNotFound) return null;
+      throw e;
     }
   }
 
@@ -259,17 +235,9 @@ export class LandedChain {
     return rulesFromNative(await this.view("get_rules"));
   }
 
-  /** Token balance of the contract itself, via the token contract. */
+  /** A token balance, via the token contract. */
   async tokenBalance(tokenId: string, holder: string): Promise<bigint> {
-    const source = await this.anyAccount();
-    const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: this.passphrase })
-      .addOperation(new Contract(tokenId).call("balance", addr(holder)))
-      .setTimeout(30)
-      .build();
-    const sim = await this.server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim)) throw new ChainError("balance", sim.error);
-    const ret = (sim as rpc.Api.SimulateTransactionSuccessResponse).result?.retval;
-    return BigInt(scValToNative(ret!) as bigint);
+    return BigInt((await this.viewOn<bigint>(tokenId, "balance", addr(holder))) ?? 0n);
   }
 
   /** Build an unsigned, simulated transaction (what the API returns to a wallet). */
@@ -323,100 +291,59 @@ export class LandedChain {
     }
   }
 
-  // ----- Typed wrappers for each contract function --------------------------------
+  // ----- The arguments of each contract function, in order -----------------------
 
-  createPayoutArgs(
-    sender: string,
-    req: PayoutRequestInput,
-    pq: Quote,
-    psig: Uint8Array,
-    bq: Quote,
-    bsig: Uint8Array,
-  ): xdr.ScVal[] {
-    return [addr(sender), payoutRequestScVal(req), quoteScVal(pq), bytes(psig), quoteScVal(bq), bytes(bsig)];
+  createCheckArgs(requester: string, checkId: Uint8Array, zone: number, questionHash: Uint8Array, seal: Uint8Array, fee: bigint): xdr.ScVal[] {
+    return [addr(requester), bytes(checkId), u32(zone), bytes(questionHash), bytes(seal), i128(fee)];
   }
-
-  createDepositPayoutArgs(
-    sender: string,
-    req: PayoutRequestInput,
-    depositId: bigint,
-    pq: Quote,
-    psig: Uint8Array,
-    bq: Quote,
-    bsig: Uint8Array,
-  ): xdr.ScVal[] {
-    return [addr(sender), payoutRequestScVal(req), u64(depositId), quoteScVal(pq), bytes(psig), quoteScVal(bq), bytes(bsig)];
+  sealAnswerArgs(checkId: Uint8Array, checker: string, commitment: Uint8Array): xdr.ScVal[] {
+    return [bytes(checkId), addr(checker), bytes(commitment)];
+  }
+  revealAnswerArgs(checkId: Uint8Array, checker: string, yes: boolean, salt: Uint8Array, evidence: Uint8Array): xdr.ScVal[] {
+    return [bytes(checkId), addr(checker), bool(yes), bytes(salt), bytes(evidence)];
+  }
+  decideArgs(checkId: Uint8Array, checker: string, yes: boolean, evidence: Uint8Array): xdr.ScVal[] {
+    return [bytes(checkId), addr(checker), bool(yes), bytes(evidence)];
   }
 
-  fundFromDeposit(secret: string, payoutId: Buffer, f: Funding, sigs: Uint8Array[]) {
-    return this.invoke(secret, "fund_from_deposit", bytes(payoutId), fundingScVal(f), xdr.ScVal.scvVec(sigs.map((x) => bytes(x))));
-  }
-  cancelUnfunded(secret: string, payoutId: Buffer) {
-    return this.invoke(secret, "cancel_unfunded", bytes(payoutId));
-  }
-  refundStray(secret: string, s: Stray, sigs: Uint8Array[]) {
-    return this.invoke(secret, "refund_stray", strayScVal(s), xdr.ScVal.scvVec(sigs.map((x) => bytes(x))));
-  }
-  async isTxUsed(txHashHex: string): Promise<boolean> {
-    return Boolean(await this.view("is_tx_used", bytes(unhex(txHashHex))));
-  }
-  /** The registered attestor public keys (hex, slot order) and the threshold. */
-  async getAttestors(): Promise<{ keys: string[]; threshold: number }> {
-    const [keys, threshold] = await this.view<[Uint8Array[], number]>("get_attestors");
-    return { keys: keys.map((k) => hex(k)), threshold: Number(threshold) };
-  }
+  // ----- Signed calls (for services that hold their own testnet key) ------------
 
-  /** The T-bill collateral config, or null if none is set. */
-  async getTbillConfig(): Promise<{ token: string; oracle: string; haircutBps: number; maxAge: bigint } | null> {
-    const c = await this.view<any>("get_tbill_config");
-    return c ? { token: c.token, oracle: c.oracle, haircutBps: Number(c.haircut_bps), maxAge: big(c.max_age) } : null;
+  createCheck(secret: string, checkId: Uint8Array, zone: number, questionHash: Uint8Array, seal: Uint8Array, fee: bigint) {
+    return this.invoke(secret, "create_check", ...this.createCheckArgs(Keypair.fromSecret(secret).publicKey(), checkId, zone, questionHash, seal, fee));
   }
-
-  /** Oracle price (7 decimals) and the ledger time it was set. */
-  async oraclePrice(oracleId: string): Promise<{ price: bigint; updated: bigint }> {
-    const source = await this.anyAccount();
-    const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: this.passphrase })
-      .addOperation(new Contract(oracleId).call("price"))
-      .setTimeout(30)
-      .build();
-    const sim = await this.server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim)) throw new ChainError("price", sim.error);
-    const [price, updated] = scValToNative((sim as rpc.Api.SimulateTransactionSuccessResponse).result!.retval) as [bigint, bigint];
-    return { price: big(price), updated: big(updated) };
+  registerChecker(secret: string, zone: number) {
+    return this.invoke(secret, "register_checker", addr(Keypair.fromSecret(secret).publicKey()), u32(zone));
   }
-
-  async getUnaccounted(): Promise<bigint> {
-    return BigInt(await this.view<bigint>("get_unaccounted"));
+  deposit(secret: string, amount: bigint) {
+    return this.invoke(secret, "deposit", addr(Keypair.fromSecret(secret).publicKey()), i128(amount));
   }
-
-  submitProof(secret: string, payoutId: Buffer, a: Attestation, sigs: Uint8Array[]) {
-    return this.invoke(secret, "submit_proof", bytes(payoutId), attestationScVal(a), xdr.ScVal.scvVec(sigs.map((x) => bytes(x))));
+  withdraw(secret: string, amount: bigint) {
+    return this.invoke(secret, "withdraw", addr(Keypair.fromSecret(secret).publicKey()), i128(amount));
   }
-
-  reportBadDestination(secret: string, payoutId: Buffer, a: Attestation, sigs: Uint8Array[]) {
-    return this.invoke(secret, "report_bad_destination", bytes(payoutId), attestationScVal(a), xdr.ScVal.scvVec(sigs.map((x) => bytes(x))));
+  setAvailable(secret: string, available: boolean) {
+    return this.invoke(secret, "set_available", addr(Keypair.fromSecret(secret).publicKey()), bool(available));
   }
-
-  failOver(secret: string, payoutId: Buffer) {
-    return this.invoke(secret, "fail_over", bytes(payoutId));
+  sealAnswer(secret: string, checkId: Uint8Array, commitment: Uint8Array) {
+    return this.invoke(secret, "seal_answer", ...this.sealAnswerArgs(checkId, Keypair.fromSecret(secret).publicKey(), commitment));
   }
-  refundExpired(secret: string, payoutId: Buffer) {
-    return this.invoke(secret, "refund_expired", bytes(payoutId));
+  /** Needs no signature from the checker: `payerSecret` only pays the fee. */
+  revealAnswer(payerSecret: string, checkId: Uint8Array, checker: string, yes: boolean, salt: Uint8Array, evidence: Uint8Array) {
+    return this.invoke(payerSecret, "reveal_answer", ...this.revealAnswerArgs(checkId, checker, yes, salt, evidence));
   }
-  finalize(secret: string, payoutId: Buffer) {
-    return this.invoke(secret, "finalize", bytes(payoutId));
+  decide(secret: string, checkId: Uint8Array, yes: boolean, evidence: Uint8Array) {
+    return this.invoke(secret, "decide", ...this.decideArgs(checkId, Keypair.fromSecret(secret).publicKey(), yes, evidence));
   }
-  resolveTimeout(secret: string, payoutId: Buffer) {
-    return this.invoke(secret, "resolve_timeout", bytes(payoutId));
+  /** Time-based: anyone can call it after a deadline. */
+  advance(payerSecret: string, checkId: Uint8Array) {
+    return this.invoke(payerSecret, "advance", bytes(checkId));
   }
-  confirmReceived(secret: string, payoutId: Buffer, caller: string) {
-    return this.invoke(secret, "confirm_received", bytes(payoutId), addr(caller));
+  /** Anyone can call it after the hold period. */
+  releaseStakes(payerSecret: string, checkId: Uint8Array) {
+    return this.invoke(payerSecret, "release_stakes", bytes(checkId));
   }
-  openDispute(secret: string, payoutId: Buffer, caller: string, reasonHash: Buffer) {
-    return this.invoke(secret, "open_dispute", bytes(payoutId), addr(caller), bytes(reasonHash));
-  }
-  resolveDispute(secret: string, payoutId: Buffer, providerWins: boolean) {
-    return this.invoke(secret, "resolve_dispute", bytes(payoutId), nativeToScVal(providerWins, { type: "bool" }));
+  /** Examiner only. */
+  revealTest(examinerSecret: string, checkId: Uint8Array, yes: boolean, salt: Uint8Array) {
+    return this.invoke(examinerSecret, "reveal_test", bytes(checkId), bool(yes), bytes(salt));
   }
 
   // ----- Events ------------------------------------------------------------
@@ -462,7 +389,8 @@ export class LandedChain {
       const idTopic = topics[1];
       out.push({
         name,
-        payoutId: idTopic && Buffer.isBuffer(idTopic) ? hex(idTopic) : idTopic instanceof Uint8Array ? hex(idTopic) : null,
+        checkId: idTopic instanceof Uint8Array ? hex(idTopic) : null,
+        subject: typeof idTopic === "string" ? idTopic : null,
         data: (scValToNative(e.value) ?? {}) as Record<string, unknown>,
         ledger: e.ledger,
         txHash: e.txHash,
@@ -496,53 +424,76 @@ export class ChainError extends Error {
 /** Contract error codes, mirrored from contracts/landed/src/types.rs. */
 export const ContractError = {
   Paused: 1,
-  PayoutExists: 2,
-  PayoutNotFound: 3,
-  ProviderNotFound: 4,
-  ProviderInactive: 5,
-  ProviderExists: 6,
-  SamePrimaryBackup: 7,
-  ProviderIsSender: 8,
-  AmountOutOfRange: 9,
-  InvalidFee: 10,
-  InvalidFiatAmount: 11,
-  BadQuote: 12,
-  QuoteExpired: 13,
-  InsufficientDeposit: 14,
-  WrongStatus: 15,
-  TooLate: 16,
-  TooEarly: 17,
-  NotActiveProvider: 18,
-  BadAttestation: 19,
-  AttestationExpired: 20,
-  PaidAtOutOfRange: 21,
-  NotParty: 22,
-  NothingClaimable: 23,
-  InvalidAmount: 24,
-  InvalidRules: 25,
-  NoPendingAdmin: 26,
-  Overflow: 27,
-  InsufficientProtocolFees: 28,
-  InsufficientUnreserved: 29,
-  DepositIdInvalid: 30,
-  DepositIdUsed: 31,
-  TxAlreadyUsed: 32,
-  FundingMismatch: 33,
-  FundsNotFound: 34,
-  FundingClosed: 35,
-  BadSignatureSet: 36,
-  NotEnoughSignatures: 37,
-  InvalidAttestorSet: 38,
-  TbillNotConfigured: 39,
-  StalePrice: 40,
-  InvalidPrice: 41,
+  CheckExists: 2,
+  CheckNotFound: 3,
+  CheckerNotFound: 4,
+  CheckerExists: 5,
+  ZoneFull: 6,
+  NotEnoughCheckers: 7,
+  FeeOutOfRange: 8,
+  WrongStatus: 9,
+  TooLate: 10,
+  TooEarly: 11,
+  NotAssigned: 12,
+  AlreadyAnswered: 13,
+  BadReveal: 14,
+  BadTestSeal: 15,
+  TestAlreadyRevealed: 16,
+  NothingClaimable: 17,
+  InvalidAmount: 18,
+  InvalidRules: 19,
+  Overflow: 20,
+  InsufficientProtocolFees: 21,
+  InsufficientUnreserved: 22,
+  NothingToRelease: 23,
+  InvalidZone: 24,
+  NoUpgradePending: 42,
+  UpgradeNotReady: 43,
+  UpgradePending: 44,
+  InvalidUpgradeDelay: 45,
+  OwnershipCannotBeRenounced: 47,
+  NotOwner: 48,
 } as const;
+
+/** Plain words for each contract error, for the people who hit them. */
+export const CONTRACT_ERROR_TEXT: Record<number, string> = {
+  1: "New checks are paused right now.",
+  2: "That check already exists.",
+  3: "That check does not exist.",
+  4: "That account is not registered as a checker.",
+  5: "That account is already a checker.",
+  6: "That zone is full.",
+  7: "This zone does not have two checkers free for this check right now. Try a smaller fee, another zone, or later.",
+  8: "The fee is outside the allowed range.",
+  9: "The check is not at that step.",
+  10: "The deadline for that step has passed.",
+  11: "It is too early for that.",
+  12: "That account was not picked for this step of the check.",
+  13: "That checker has already answered.",
+  14: "The revealed answer does not match the sealed answer.",
+  15: "That is not the answer this hidden test was sealed with.",
+  16: "This hidden test was already opened.",
+  17: "There is nothing to claim.",
+  18: "The amount must be more than zero.",
+  19: "Those rules are not valid.",
+  20: "The amount is too large.",
+  21: "There are not that many protocol fees.",
+  22: "That much of the deposit is not free: part of it is reserved for live checks.",
+  23: "The stakes were already released.",
+  24: "That zone is not valid.",
+  42: "No upgrade is announced.",
+  43: "The upgrade's waiting time is not over.",
+  44: "An upgrade is already announced.",
+  45: "The waiting time can only be made longer.",
+  47: "Ownership cannot be given up, only handed over.",
+  48: "Only the owner can do that.",
+};
 
 /** "Already done" counts as success for the keeper (two keepers can race). */
 export function isAlreadyDone(e: unknown): boolean {
   if (!(e instanceof ChainError)) return false;
   const c = e.contractCode;
-  return c === ContractError.WrongStatus || c === ContractError.TooEarly || c === ContractError.PayoutNotFound;
+  return c === ContractError.WrongStatus || c === ContractError.TooEarly || c === ContractError.CheckNotFound || c === ContractError.NothingToRelease;
 }
 
 export { Address };

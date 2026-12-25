@@ -1,7 +1,7 @@
 // npm run upgrade [-- --wasm path/to/landed.wasm] [-- --cancel]
 //
 // Upgrade the deployed Landed contract IN PLACE, through its timelock, so you do
-// not have to redeploy: the contract address, payouts, deposits and balances stay.
+// not have to redeploy: the contract address, checks, deposits and balances stay.
 //
 //   1. build the new code:   npm run build:contract
 //   2. run this:             npm run upgrade
@@ -10,7 +10,7 @@
 // the upgrade and checks that the new code can read the stored data.
 //
 // WARNING: new code must keep the stored data layout. Adding a function is safe;
-// changing a stored struct (the Payout, Provider, Rules, Totals fields) is not,
+// changing a stored struct (the Check, Checker, Rules, Totals fields) is not,
 // and the check at the end will fail. Keep the old WASM hash from the output so
 // you can announce it again if you need to go back.
 
@@ -30,11 +30,10 @@ async function main() {
     log(`cancelled the announced upgrade (${r.hash})`);
     return;
   }
-  if (s.tokenMode === "circle") log("this is the Circle USDC instance");
   const wasmPath = flag("wasm");
   const previous = s.wasmHash;
   const up = await upgradeContract(rpcServer(), s.admin, s.contractId, { wasm: wasmPath ? readFileSync(wasmPath) : undefined, log });
-  saveState({ ...s, wasmHash: up.wasmHash, upgradeable: true });
+  saveState({ ...s, wasmHash: up.wasmHash });
   console.log(`
 Upgraded ${s.contractId}
   now running code ${up.wasmHash} (version ${up.version})

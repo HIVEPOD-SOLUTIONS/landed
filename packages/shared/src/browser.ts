@@ -3,5 +3,6 @@
 export * from "./types.js";
 export * from "./money.js";
 export * from "./constants.js";
+export * from "./encoding.js";
+export * from "./demo-world.js";
 export * from "./passkey.js";
-export * from "./cctp.js";
