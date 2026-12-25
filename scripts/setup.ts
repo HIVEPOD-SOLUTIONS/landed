@@ -31,6 +31,7 @@ import {
   deployContract,
   deployedDataLayout,
   ensureAssetContract,
+  errorText,
   handBackFromMultisig,
   multisigFor,
   u32,
@@ -128,7 +129,8 @@ export async function setup(opts: { fresh?: boolean; newContract?: boolean } = {
           log("the contract was left paused by an interrupted run: unpaused");
         }
         log(`reusing contract ${existing.contractId}`);
-        await topUp(existing, chain);
+        // Safe to do again from the top: each step first reads what is already there.
+        await retry(() => topUp(existing!, chain), 3);
         return existing;
       }
       // Nobody here can pause it, lift a suspension or upgrade it any more. The demo needs a contract it can look after.
@@ -228,7 +230,7 @@ export async function setup(opts: { fresh?: boolean; newContract?: boolean } = {
 
   const chain = new LandedChain(state.network.rpc, state.network.passphrase, state.contractId);
   chain.setViewSource(state.keeper.public);
-  await topUp(state, chain);
+  await retry(() => topUp(state, chain), 3);
   log("setup complete");
   return state;
 }
@@ -333,7 +335,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   setup({ fresh: args.has("--fresh"), newContract: args.has("--new-contract") })
     .then((s) => console.log(`\nContract: ${s.contractId}\nToken:    ${s.tokenId}`))
     .catch((e) => {
-      console.error(`\n[setup] failed: ${e instanceof Error ? e.message : e}`);
+      console.error(`\n[setup] failed: ${errorText(e)}`);
       process.exit(1);
     });
 }

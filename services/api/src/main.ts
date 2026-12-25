@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import { LandedChain, REPO_ROOT, STATE_DIR, installCrashGuard, loadState } from "@landed/shared";
+import { LandedChain, REPO_ROOT, STATE_DIR, errorText, installCrashGuard, loadState } from "@landed/shared";
 import { createApi } from "./app.js";
 
 installCrashGuard("api");
@@ -34,7 +34,7 @@ setInterval(async () => {
   try {
     await indexTick();
   } catch (e) {
-    console.log(`[api] indexer: ${e instanceof Error ? e.message : e}`);
+    console.log(`[api] indexer: ${errorText(e)}`);
   } finally {
     running = false;
   }

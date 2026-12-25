@@ -15,7 +15,7 @@
 // the output so you can announce it again if you need to go back.
 
 import { readFileSync } from "node:fs";
-import { LandedChain, loadState, rpcServer, saveState, upgradeContract } from "@landed/shared";
+import { LandedChain, errorText, loadState, rpcServer, saveState, upgradeContract } from "@landed/shared";
 
 const args = process.argv.slice(2);
 const flag = (n: string) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : undefined);
@@ -43,6 +43,6 @@ Upgraded ${s.contractId}
 }
 
 main().catch((e) => {
-  console.error(`\n[upgrade] failed: ${e instanceof Error ? e.message : e}`);
+  console.error(`\n[upgrade] failed: ${errorText(e)}`);
   process.exit(1);
 });

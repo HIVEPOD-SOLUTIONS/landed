@@ -1,4 +1,4 @@
-import { LandedChain, installCrashGuard, loadState } from "@landed/shared";
+import { LandedChain, errorText, installCrashGuard, loadState } from "@landed/shared";
 import { createKeeper } from "./keeper.js";
 
 installCrashGuard("keeper");
@@ -39,7 +39,7 @@ setInterval(async () => {
   try {
     await keeper.tick();
   } catch (e) {
-    console.log(`[keeper ${which}] tick failed: ${e instanceof Error ? e.message : e}`);
+    console.log(`[keeper ${which}] tick failed: ${errorText(e)}`);
   } finally {
     running = false;
   }

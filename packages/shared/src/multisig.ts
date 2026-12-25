@@ -30,7 +30,7 @@ import {
 import { addr, bytes, u32 } from "./encoding.js";
 import { LandedChain, ChainError } from "./chain.js";
 import { STATE_DIR, deployWasm, rpcServer, type KeyPair } from "./node.js";
-import { getAccountSteady } from "./submit.js";
+import { errorText, getAccountSteady } from "./submit.js";
 
 export const MULTISIG_FILE = join(STATE_DIR, "multisig.json");
 
@@ -107,7 +107,7 @@ export async function invokeAsMultisig(
   try {
     assembled = await server.prepareTransaction(tx);
   } catch (e) {
-    throw new ChainError(method, e instanceof Error ? e.message : String(e));
+    throw new ChainError(method, errorText(e));
   }
   const op = assembled.operations[0] as { func: xdr.HostFunction; auth?: xdr.SorobanAuthorizationEntry[] };
   const validUntil = (await server.getLatestLedger()).sequence + 100;
@@ -134,7 +134,7 @@ export async function invokeAsMultisig(
     // too few or wrong signatures fail HERE, before anything is sent.
     prepared = await server.prepareTransaction(rebuilt);
   } catch (e) {
-    throw new ChainError(method, e instanceof Error ? e.message : String(e));
+    throw new ChainError(method, errorText(e));
   }
   prepared.sign(kp);
   return chain.submitSigned(prepared.toXDR());

@@ -9,7 +9,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { REPO_ROOT, STATE_DIR } from "@landed/shared";
+import { REPO_ROOT, STATE_DIR, errorText } from "@landed/shared";
 import { setup } from "./setup.js";
 import { startStack } from "./stack.js";
 
@@ -50,6 +50,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(`\n[demo] ${e instanceof Error ? e.message : e}`);
+  console.error(`\n[demo] ${errorText(e)}`);
   process.exit(1);
 });
