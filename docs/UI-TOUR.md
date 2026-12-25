@@ -1,6 +1,6 @@
 # Browser tour
 
-Generated 2026-12-25T18:01:48.162Z by `npm run ui-tour`: headless Chrome driving the real web app at `http://localhost:4000`, against the testnet contract `CBD4ACFFJ3OH5LG5CM3HTOGISUWZJYUG7AHCLAXQAFNKNHT5XUIL2LEP`.
+Generated 2026-12-25T20:25:46.427Z by `npm run ui-tour`: headless Chrome driving the real web app at `http://localhost:4000`, against the testnet contract `CBD4ACFFJ3OH5LG5CM3HTOGISUWZJYUG7AHCLAXQAFNKNHT5XUIL2LEP`.
 
 Passkeys came from Chrome's software authenticator and the camera from Chrome's fake camera device. So this shows the app's own passkey and camera code working with the contract. It does not show a particular phone's fingerprint sensor or camera working.
 
@@ -10,7 +10,7 @@ Passkeys came from Chrome's software authenticator and the camera from Chrome's 
 |---|---|---|
 | passed | browser exposes WebAuthn |  |
 | passed | signed out, the app shows no sidebar |  |
-| passed | requester created an account with a passkey (a C… smart account only the passkey controls) | CCZWPJYC2T… |
+| passed | requester created an account with a passkey (a C… smart account only the passkey controls) | CCPSQYA2A4… |
 | passed | fee locked with the requester's passkey signature (network fee sponsored) |  |
 | passed | the answer on chain is the made-up truth (Yes), even though one checker lied |  |
 | passed | the liar was charged and the two who were right were paid more |  |
@@ -19,12 +19,12 @@ Passkeys came from Chrome's software authenticator and the camera from Chrome's 
 | passed | an honest check settles with the made-up truth (phone UI) |  |
 | passed | both checkers were paid at once |  |
 | passed | no horizontal scroll at 375 px on the live check page |  |
-| passed | signing in again with the passkey opens the same account | CDYQYT4YP5… |
+| passed | signing in again with the passkey opens the same account | CAHDE7AQE4… |
 | passed | the join panel asks for an ID number from the simulated ID desk |  |
-| passed | registered as a checker with the passkey and the ID desk's statement (fee sponsored) | CDSYIURFCY… |
+| passed | registered as a checker with the passkey and the ID desk's statement (fee sponsored) | CDDEUVOMSY… |
 | passed | the account shows it is ID-verified and has a private-draw key |  |
 | passed | deposited 20 test tokens into the contract with the passkey |  |
-| passed | the person was picked and sees a one-time code for this check | 8QYVR7 |
+| passed | the person was picked and sees a one-time code for this check | CBAWR3 |
 | passed | a live photo was taken through the camera and stamped with the code (Chrome's fake camera device) |  |
 | passed | the answer was sealed on chain with the passkey; the answer and photo stayed on the device |  |
 | passed | the page opened the sealed answer by itself, the answers matched and the person was paid |  |
