@@ -1,4 +1,4 @@
-# One image runs the whole Landed demo: the API (which also serves the web app), four simulated
+# One image runs the whole Landed demo: the API (which also serves the web app), seven simulated
 # checkers, the keeper and the examiner, started by scripts/demo.ts. TESTNET ONLY.
 # State (throwaway testnet keys, SQLite) lives in /data, a volume, so restarts keep the same contract.
 # The contract is not compiled here: the reviewed WASM in artifacts/ is used as it is.
