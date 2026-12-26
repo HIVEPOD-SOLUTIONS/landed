@@ -34,7 +34,7 @@ describe("who holds each role", () => {
       owner: { address: s.admin.public, kind: "account", held_here: true },
       upgrade: { delay_seconds: 60, pending: false },
       examiner: { address: s.examiner.public, held_here: true },
-      desk: { public_key: DESK, set_on_chain: true, simulated: true, label: "Simulated ID desk", provider: null, held_here: true },
+      desk: { public_key: DESK, set_on_chain: true, simulated: true, label: "Simulated ID desk", provider: null, held_here: true, recovery: false },
       keepers: [s.keeper.public, s.keeper2.public],
       sponsor: s.sponsor.public,
       gateway: s.gateway.public,
@@ -60,10 +60,13 @@ describe("who holds each role", () => {
   it("falls back to the desk this server holds when the contract has none, and says so", async () => {
     const s = state();
     const none = await rolesOf(chainOf({ get_owner: s.admin.public, get_examiner: s.examiner.public, get_upgrade_delay: 60n }, null), s, DESK);
-    expect(none.desk).toEqual({ public_key: DESK, set_on_chain: false, simulated: true, label: "Simulated ID desk", provider: null, held_here: true });
+    expect(none.desk).toEqual({ public_key: DESK, set_on_chain: false, simulated: true, label: "Simulated ID desk", provider: null, held_here: true, recovery: false });
     // The contract trusts a different desk key than the one this server holds.
     const foreign = await rolesOf(chainOf({ get_owner: s.admin.public, get_examiner: s.examiner.public, get_upgrade_delay: 60n }, "cd".repeat(32)), s, DESK);
-    expect(foreign.desk).toEqual({ public_key: "cd".repeat(32), set_on_chain: true, simulated: true, label: "Simulated ID desk", provider: null, held_here: false });
+    expect(foreign.desk).toEqual({ public_key: "cd".repeat(32), set_on_chain: true, simulated: true, label: "Simulated ID desk", provider: null, held_here: false, recovery: false });
+    // Where recovery by ID check is on, the desk entry says so: the desk's key can then start a recovery.
+    const on = await rolesOf(chainOf({ get_owner: s.admin.public, get_examiner: s.examiner.public, get_upgrade_delay: 60n }, DESK), s, DESK, { simulated: true, label: "Fake Dojah (local test server)", provider: "dojah", recovery: true });
+    expect(on.desk).toMatchObject({ provider: "dojah", recovery: true });
   });
 
   it("reports a read that fails as unknown and still answers with the rest", async () => {

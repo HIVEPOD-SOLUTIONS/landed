@@ -5,9 +5,11 @@
 // is. The one exception is starting a recovery: that is signed by the recovery code, in this browser, with no passkey at all.
 
 import {
+  MAX_GUARDIANS,
   RECOVERY_CODE_PREFIX,
   accountUserHandle,
   bytesToHex,
+  formatHelpRequest,
   formatRecoveryCode,
   hexToBytes,
   newRecoverySeed,
@@ -15,7 +17,8 @@ import {
   recoveryPublicKey,
   recoverySignatureScVal,
 } from "@landed/shared-browser";
-import { api, type AccountStatus } from "./api";
+import { StrKey } from "@stellar/stellar-sdk";
+import { api, type AccountStatus, type DeskRecoveryCheck } from "./api";
 import { createPasskey, credentialKeyId, signPayload } from "./passkey";
 import type { Session } from "./session";
 
@@ -71,6 +74,65 @@ export async function createBackupPasskey(s: PasskeySession, name?: string): Pro
 /** Step two: the passkey in use adds the new one to the account. */
 export async function addBackupPasskey(s: PasskeySession, b: BackupPasskey, onStep?: Step): Promise<void> {
   await changeAccount(s, { action: "add_passkey", credential_id: b.credentialId, public_key: b.publicKeyHex }, onStep);
+}
+
+// ---------------------------------------------------------------- guardians and the ID check (the owner's side)
+
+/** Name the guardians, and how many must agree. A passkey of the account signs it. */
+export async function saveGuardians(s: PasskeySession, guardians: string[], threshold: number, onStep?: Step): Promise<void> {
+  await changeAccount(s, { action: "set_guardians", guardians, threshold }, onStep);
+}
+
+export async function removeGuardians(s: PasskeySession, onStep?: Step): Promise<void> {
+  await changeAccount(s, { action: "clear_guardians" }, onStep);
+}
+
+/** Turn recovery by ID check on or off for this account. A passkey of the account signs it. */
+export async function setDeskRecovery(s: PasskeySession, enabled: boolean, onStep?: Step): Promise<void> {
+  await changeAccount(s, { action: "set_desk", enabled }, onStep);
+}
+
+/**
+ * The guardians a person typed: one address on each line (commas and spaces work too). Null reason when it is a list the account will take.
+ * The server and the contract check again; this saves a round trip and says what is wrong in the person's words.
+ */
+export function parseGuardianInput(text: string, own: string): { ok: true; addresses: string[] } | { ok: false; reason: string } {
+  const addresses = text
+    .split(/[\s,;]+/)
+    .map((a) => a.trim())
+    .filter((a) => a !== "");
+  if (addresses.length === 0) return { ok: false, reason: "Paste the address of each guardian, one on each line." };
+  const bad = addresses.find((a) => !StrKey.isValidContract(a));
+  if (bad) return { ok: false, reason: `${bad.slice(0, 8)}… is not a Landed account address. It starts with C and is 56 characters long: ask your guardian to copy it from Your account.` };
+  if (new Set(addresses).size !== addresses.length) return { ok: false, reason: "Each guardian can be named once." };
+  if (addresses.includes(own)) return { ok: false, reason: "Your own address is not a guardian: it is the account being recovered." };
+  if (addresses.length > MAX_GUARDIANS) return { ok: false, reason: `At most ${MAX_GUARDIANS} guardians.` };
+  return { ok: true, addresses };
+}
+
+/** What a person keeps about their guardians: the account address they will need, who the guardians are, and what to do. */
+export function guardianFileText(account: string, guardians: string[], threshold: number, waitLabel: string, made: Date): string {
+  return [
+    "LANDED GUARDIANS",
+    "================",
+    "",
+    "This is how your Landed account can be recovered if you lose every passkey AND your recovery code.",
+    "",
+    `Account:   ${account}`,
+    `Saved:     ${made.toISOString().slice(0, 10)}`,
+    `Guardians: ${threshold} of ${guardians.length} must agree`,
+    ...guardians.map((g, i) => `  ${i + 1}. ${g}`),
+    `A recovery they start waits ${waitLabel} before it takes effect. Any passkey of the account can cancel it until then.`,
+    "",
+    "To use it:",
+    `  1. Open Landed, press "Lost your passkey?" on the sign-in page, choose "Ask my guardians" and type the account address above.`,
+    "  2. This device makes a new passkey and gives you a help request. Send it to your guardians.",
+    '  3. Each guardian opens Landed, signs in, opens "Help a friend", pastes the request and approves it, after speaking to you.',
+    "  4. When enough have approved, the recovery starts and waits. Then the new passkey replaces the old ones.",
+    "",
+    "Your guardians can do nothing else to your account. This is a TESTNET demo account.",
+    "",
+  ].join("\n");
 }
 
 // ---------------------------------------------------------------- losing every passkey
@@ -162,4 +224,53 @@ export function downloadText(filename: string, text: string): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+// ---------------------------------------------------------------- losing everything: guardians
+
+/** A passkey made on this device for an account that is being recovered, and the line to send to its guardians. */
+export interface HelpRequestMade {
+  credentialId: string;
+  publicKeyHex: string;
+  /** SHA-256 of the credential id, hex: how the account names this passkey. */
+  keyId: string;
+  /** `LANDED-HELP-1:…`: the account and the new passkey. Nothing in it is secret. */
+  request: string;
+}
+
+/** Make the new passkey here, for `account`, and the help request that names it. Nothing is sent anywhere yet. */
+export async function makeHelpRequest(account: string, deviceName: string): Promise<HelpRequestMade> {
+  const made = await createPasskey(deviceName.trim() || "Landed (recovered)", { userHandle: accountUserHandle(account) });
+  return { credentialId: made.credentialId, publicKeyHex: made.publicKeyHex, keyId: bytesToHex(await credentialKeyId(made.credentialId)), request: formatHelpRequest(account, made.credentialId, made.publicKeyHex) };
+}
+
+/** How many of the guardians needed have approved the passkey `keyId`. */
+export function guardianProgress(status: AccountStatus, keyId: string): { approved: number; needed: number } | null {
+  if (!status.guardians) return null;
+  return { approved: (status.approvals ?? []).filter((a) => a.signer === keyId).length, needed: status.guardians.threshold };
+}
+
+/** A guardian approves the recovery in `request`. The GUARDIAN's passkey signs; the sponsor pays. Refused, in words, when it is not allowed. */
+export async function approveRecovery(guardian: PasskeySession, request: { account: string; credentialId: string; publicKey: string }, onStep?: Step): Promise<{ hash: string; explorer_url: string }> {
+  onStep?.("Preparing…");
+  const prep = await api.accountApprove(request.account, { guardian: guardian.account, credential_id: request.credentialId, public_key: request.publicKey });
+  onStep?.("Waiting for your passkey…");
+  const signatures: { index: number; signature_scval: string }[] = [];
+  for (const sg of prep.signers) signatures.push({ index: sg.index, signature_scval: await signPayload(guardian.credentialId, sg.payload, guardian.version ?? 1) });
+  onStep?.("Waiting for Stellar to confirm…");
+  return api.sponsoredSubmit(prep.xdr, prep.valid_until, signatures);
+}
+
+// ---------------------------------------------------------------- losing everything: the ID check
+
+/** Step one: the ID number and a live selfie. The server checks them with its ID provider and answers with the account and a token. */
+export async function checkIdForRecovery(document: string, selfie: string): Promise<DeskRecoveryCheck> {
+  return api.deskRecoverVerify({ document, selfie });
+}
+
+/** Step two: make the new passkey here and have the ID desk start the recovery. */
+export async function startDeskRecovery(check: DeskRecoveryCheck, deviceName: string): Promise<{ account: string; credentialId: string; keyId: string }> {
+  const made = await createPasskey(deviceName.trim() || "Landed (recovered)", { userHandle: accountUserHandle(check.account) });
+  await api.deskRecoverStart({ token: check.token, credential_id: made.credentialId, public_key: made.publicKeyHex });
+  return { account: check.account, credentialId: made.credentialId, keyId: bytesToHex(await credentialKeyId(made.credentialId)) };
 }

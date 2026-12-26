@@ -139,6 +139,64 @@ else
   done
 fi
 
+# --- Recovery by ID check. Off unless ID_DESK_RECOVERY=on. It lets whoever passes the ID provider's check as an account's owner start a recovery
+# --- of an account that opted in, so it needs a real provider (never the simulated desk), and a sandbox provider only checks made-up data.
+rec="$(value ID_DESK_RECOVERY | lower)"
+if has ID_DESK_RECOVERY; then
+  case "$rec" in
+    on | off | '') ;; # empty is read as off, as Landed reads it
+    *) fail "ID_DESK_RECOVERY must be on or off" ;;
+  esac
+fi
+if [ "$rec" = on ]; then
+  if [ "$desk" != dojah ]; then
+    fail "ID_DESK_RECOVERY=on needs ID_DESK=dojah: with the simulated desk anyone could type an ID number and take over an account that opted in"
+  else
+    case "$(value DOJAH_ENV | lower)" in
+      production) warn "ID_DESK_RECOVERY=on with DOJAH_ENV=production: whoever passes Dojah's check as an account's owner can start a recovery of it. That trusts the ID desk" ;;
+      *) warn "ID_DESK_RECOVERY=on with a Dojah sandbox (or a fake) checks made-up data, so it protects nothing: for testing only" ;;
+    esac
+  fi
+fi
+
+# --- The Ask assistant. Left out, the Ask page checks a question with built-in rules only and sends nothing anywhere. ASK_ASSISTANT=claude
+# --- also sends the place and question a person types to Anthropic, bills every use to ANTHROPIC_API_KEY, and needs that key: the other
+# --- secret this file may hold. Values are never printed.
+assist="$(value ASK_ASSISTANT | lower)"
+if has ASK_ASSISTANT; then
+  case "$assist" in
+    rules | off | claude | '') ;; # empty is read as rules, as Landed reads it
+    *) fail "ASK_ASSISTANT must be rules or claude" ;;
+  esac
+fi
+if [ "$assist" = claude ]; then
+  v="$(value ANTHROPIC_API_KEY)"
+  if [ -z "$v" ]; then
+    fail "ASK_ASSISTANT=claude needs ANTHROPIC_API_KEY (a key from the Anthropic Console)"
+  else
+    case "$v" in
+      *[[:space:]\"\'\\]*) fail "ANTHROPIC_API_KEY has a space, a quote or a backslash: write the key exactly as the Anthropic Console shows it, without quotes" ;;
+    esac
+    warn "ANTHROPIC_API_KEY is in this file: keep the file readable by you only (chmod 600 $file) and never commit it. Every use of the assistant is billed to this key, and the place and question people type are sent to Anthropic"
+  fi
+  case "$(value ASSIST_MODEL)" in
+    '') ;;
+    claude-) fail "ASSIST_MODEL must be a Claude model id such as claude-opus-5-5" ;;
+    claude-*[!a-z0-9.-]*) fail "ASSIST_MODEL must be a Claude model id such as claude-opus-5-5" ;;
+    claude-*) ;;
+    *) fail "ASSIST_MODEL must be a Claude model id such as claude-opus-5-5" ;;
+  esac
+  case "$(value ASSIST_BASE_URL)" in
+    '') ;;
+    http://?* | https://?*) warn "ASSIST_BASE_URL is set, which points the assistant at a fake Anthropic for tests: on a server it should not be set" ;;
+    *) fail "ASSIST_BASE_URL must start with http:// or https:// (it is only for a fake Anthropic in tests)" ;;
+  esac
+else
+  for k in ANTHROPIC_API_KEY ASSIST_MODEL ASSIST_BASE_URL; do
+    if has "$k" && [ -n "$(value "$k")" ]; then warn "$k is set but ASK_ASSISTANT is not claude, so Landed ignores it"; fi
+  done
+fi
+
 # --- Set by the image. Changing them moves the state out of its volume, or away from where Caddy looks.
 for k in LANDED_STATE_DIR LANDED_WASM API_HOST API_PORT API_URL API_DB EXAMINER_PORT EXAMINER_URL EXAMINER_DB CHECKER_PORT CHECKER_ID CHECKER_DB KEEPER KEEPER_START_LEDGER DEMO_MODE NODE_ENV; do
   has "$k" && fail "$k is set by the image and must not be set here: remove it"
@@ -149,6 +207,7 @@ sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$file" | sort -u | w
   case "$k" in
     DOMAIN | PUBLIC_URL | PUSH_SUBJECT | PUSH_EXTRA_HOSTS | CHECKER_TRAVEL_S | EXAMINER_EVERY_S | CHECKER_DEPOSIT | UPGRADE_DELAY_S) ;;
     ID_DESK | DOJAH_APP_ID | DOJAH_SECRET_KEY | DOJAH_ENV | DOJAH_THRESHOLD | DOJAH_BASE_URL | RECOVERY_DELAY_S) ;;
+    ASK_ASSISTANT | ANTHROPIC_API_KEY | ASSIST_MODEL | ASSIST_BASE_URL | ID_DESK_RECOVERY) ;;
     LANDED_STATE_DIR | LANDED_WASM | API_HOST | API_PORT | API_URL | API_DB | EXAMINER_PORT | EXAMINER_URL | EXAMINER_DB) ;;
     CHECKER_PORT | CHECKER_ID | CHECKER_DB | KEEPER | KEEPER_START_LEDGER | DEMO_MODE | NODE_ENV) ;;
     *) warn "$k is not a setting Landed reads" ;;

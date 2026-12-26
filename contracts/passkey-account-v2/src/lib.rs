@@ -14,9 +14,24 @@
 //!      REPLACES every passkey with the new one and clears the recovery key, because the code was just used
 //!      somewhere and the owner should make a new one.
 //!
-//! What this does not do: it does not help anyone who has lost every passkey AND the recovery code, and the
-//! recovery code is a bearer secret (whoever holds it can start a recovery; the delay and the cancel are
-//! what stand in their way). The account address does not change, so everything held under it stays.
+//! Two more ways back, for someone who has lost every passkey AND the recovery code. Both are the owner's
+//! choice, made with a passkey while one still works, and both end in the same delayed, cancellable recovery:
+//!
+//!   4. GUARDIANS. Up to five other accounts the owner trusts, and how many of them (the threshold) must
+//!      approve. Each guardian calls `approve_recovery` with its OWN authorisation, naming the new passkey.
+//!      At the threshold a recovery starts and waits its delay. A guardian has one live approval at a time
+//!      (approving another passkey moves it), approvals count for a week, and a passkey that cancels also
+//!      clears them. A guardian cannot do anything else to the account.
+//!   5. AN ID DESK KEY. An ed25519 key the owner opts into, held by an identity-checking service. Like the
+//!      recovery key it can sign exactly one call, `start_desk_recovery(new_passkey)`. The service signs it
+//!      only after it has checked that the person at the screen is the one whose identity is on file for this
+//!      account. THIS TRUSTS THE DESK: whoever controls that key, and the checks it makes, can start a
+//!      recovery of every account that opted in. The delay and the cancel are what stand in their way.
+//!
+//! What this does not do: it does not help anyone who has lost every passkey AND the recovery code AND has no
+//! guardians or desk, and the recovery code is a bearer secret (whoever holds it can start a recovery; the
+//! delay and the cancel are what stand in their way). The account address does not change, so everything
+//! held under it stays.
 //!
 //! NOT AUDITED. Like version 1 it does not check the relying-party id hash or the origin. Testnet only.
 #![no_std]
@@ -25,7 +40,7 @@ use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
     contract, contracterror, contractevent, contractimpl, contracttype,
     crypto::Hash,
-    Bytes, BytesN, Env, Symbol, Vec,
+    Address, Bytes, BytesN, Env, Symbol, Vec,
 };
 
 #[contracterror]
@@ -48,10 +63,26 @@ pub enum Error {
     NoPending = 11,
     NotReady = 12,
     DelayTooShort = 13,
+    /// The caller is not one of the account's guardians.
+    NotGuardian = 14,
+    /// The account has no guardians.
+    NoGuardians = 15,
+    /// The guardians cannot be used as given: none, too many, a repeat, the account itself, a threshold that cannot be met.
+    BadGuardians = 16,
+    /// This guardian has already approved this very passkey.
+    AlreadyApproved = 17,
+    /// The owner has not made the ID desk a way back for this account.
+    NoDesk = 18,
+    /// The ID desk key signed something other than starting a desk recovery of this account.
+    DeskNotAllowed = 19,
 }
 
 /// Most passkeys one account can hold. `__check_auth` looks one up by id, so this only bounds storage.
 pub const MAX_SIGNERS: u32 = 5;
+/// Most guardians one account can name.
+pub const MAX_GUARDIANS: u32 = 5;
+/// How long a guardian's approval counts, in seconds (a week): the guardians must reach the threshold within it.
+pub const APPROVAL_WINDOW: u64 = 7 * 86_400;
 /// The shortest recovery delay, in seconds. A delay of nothing would make the recovery key a second owner key.
 pub const MIN_DELAY: u64 = 60;
 const TTL_THRESHOLD: u32 = 100_000; // about 5.8 days of ledgers
@@ -82,6 +113,25 @@ pub struct Pending {
     pub ready_at: u64,
 }
 
+/// Who may help recover the account without any passkey or code, how many of them must agree, and how long the recovery they
+/// start waits.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuardianSet {
+    pub guardians: Vec<Address>,
+    pub threshold: u32,
+    pub delay: u64,
+}
+
+/// One guardian's approval of one new passkey, and when it was given (ledger time, seconds).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Approval {
+    pub guardian: Address,
+    pub signer: Signer,
+    pub at: u64,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PasskeySignature {
@@ -99,6 +149,8 @@ pub enum Signature {
     Passkey(PasskeySignature),
     /// ed25519 by the recovery key over the 32-byte authorisation payload.
     Recovery(BytesN<64>),
+    /// ed25519 by the ID desk key over the 32-byte authorisation payload. Accepted only for `start_desk_recovery`.
+    Desk(BytesN<64>),
 }
 
 #[contracttype]
@@ -106,6 +158,9 @@ enum Key {
     Signers,
     Recovery,
     Pending,
+    Guardians,
+    Approvals,
+    Desk,
 }
 
 #[contractevent]
@@ -139,6 +194,26 @@ pub struct RecoveryFinished {
     pub signer: BytesN<32>,
 }
 
+/// `threshold` is 0 when the guardians were removed.
+#[contractevent]
+pub struct GuardiansSet {
+    pub count: u32,
+    pub threshold: u32,
+}
+
+#[contractevent]
+pub struct GuardianApproved {
+    pub guardian: Address,
+    pub signer: BytesN<32>,
+}
+
+/// `delay` is 0 when the ID desk was removed as a way back.
+#[contractevent]
+pub struct DeskSet {
+    pub enabled: bool,
+    pub delay: u64,
+}
+
 fn extend(env: &Env) {
     env.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
 }
@@ -149,6 +224,19 @@ fn read_signers(env: &Env) -> Vec<Signer> {
 
 fn find_signer(env: &Env, id: &BytesN<32>) -> Option<Signer> {
     read_signers(env).iter().find(|s| &s.id == id)
+}
+
+/// The guardian approvals that still count, oldest first.
+fn live_approvals(env: &Env) -> Vec<Approval> {
+    let now = env.ledger().timestamp();
+    let mut live: Vec<Approval> = Vec::new(env);
+    let all: Vec<Approval> = env.storage().instance().get(&Key::Approvals).unwrap_or(Vec::new(env));
+    for a in all.iter() {
+        if now < a.at + APPROVAL_WINDOW {
+            live.push_back(a);
+        }
+    }
+    live
 }
 
 /// Only the account itself (through `__check_auth`) may change the account.
@@ -195,6 +283,27 @@ impl PasskeyAccountV2 {
 
     pub fn pending(env: Env) -> Option<Pending> {
         env.storage().instance().get(&Key::Pending)
+    }
+
+    /// Everything in one read: passkeys, recovery key, a started recovery, guardians, the guardian approvals that still count, and the
+    /// ID desk. (A tuple, like `status`: a struct cannot hold an `Option` of another struct in the SDK's test builds.)
+    pub fn status_ext(env: Env) -> (Vec<Signer>, Option<Recovery>, Option<Pending>, Option<GuardianSet>, Vec<Approval>, Option<Recovery>) {
+        (
+            read_signers(&env),
+            env.storage().instance().get(&Key::Recovery),
+            env.storage().instance().get(&Key::Pending),
+            env.storage().instance().get(&Key::Guardians),
+            live_approvals(&env),
+            env.storage().instance().get(&Key::Desk),
+        )
+    }
+
+    pub fn guardians(env: Env) -> Option<GuardianSet> {
+        env.storage().instance().get(&Key::Guardians)
+    }
+
+    pub fn desk(env: Env) -> Option<Recovery> {
+        env.storage().instance().get(&Key::Desk)
     }
 
     /// Add a passkey (a second device, a security key). Signed by any passkey the account already has.
@@ -263,12 +372,115 @@ impl PasskeyAccountV2 {
         Ok(())
     }
 
-    /// Stop a started recovery. Signed by a passkey.
+    /// Name the guardians, or remove them with `None`. Only a passkey can. Open approvals and a started recovery stop, because the
+    /// guardian who gave one may be the one being replaced.
+    pub fn set_guardians(env: Env, set: Option<GuardianSet>) -> Result<(), Error> {
+        own_auth(&env);
+        let (count, threshold) = match &set {
+            Some(g) => {
+                if g.delay < MIN_DELAY {
+                    return Err(Error::DelayTooShort);
+                }
+                if g.guardians.is_empty() || g.guardians.len() > MAX_GUARDIANS || g.threshold == 0 || g.threshold > g.guardians.len() {
+                    return Err(Error::BadGuardians);
+                }
+                let me = env.current_contract_address();
+                for (i, a) in g.guardians.iter().enumerate() {
+                    if a == me || g.guardians.iter().skip(i + 1).any(|b| b == a) {
+                        return Err(Error::BadGuardians);
+                    }
+                }
+                env.storage().instance().set(&Key::Guardians, g);
+                (g.guardians.len(), g.threshold)
+            }
+            None => {
+                env.storage().instance().remove(&Key::Guardians);
+                (0, 0)
+            }
+        };
+        env.storage().instance().remove(&Key::Approvals);
+        env.storage().instance().remove(&Key::Pending);
+        extend(&env);
+        GuardiansSet { count, threshold }.publish(&env);
+        Ok(())
+    }
+
+    /// A guardian approves replacing every passkey with `signer`. The GUARDIAN authorises this call (its own account's passkey), not
+    /// this account. Each guardian has one live approval: approving another passkey moves it. When `threshold` guardians have approved
+    /// the same passkey, a recovery starts and waits the guardians' delay; any passkey can cancel it.
+    pub fn approve_recovery(env: Env, guardian: Address, signer: Signer) -> Result<(), Error> {
+        guardian.require_auth();
+        let set: GuardianSet = env.storage().instance().get(&Key::Guardians).ok_or(Error::NoGuardians)?;
+        if !set.guardians.iter().any(|g| g == guardian) {
+            return Err(Error::NotGuardian);
+        }
+        let now = env.ledger().timestamp();
+        let mut live: Vec<Approval> = Vec::new(&env);
+        for a in live_approvals(&env).iter() {
+            if a.guardian == guardian {
+                if a.signer == signer {
+                    return Err(Error::AlreadyApproved);
+                }
+                continue; // this guardian now approves a different passkey: the old approval is replaced
+            }
+            live.push_back(a);
+        }
+        live.push_back(Approval { guardian: guardian.clone(), signer: signer.clone(), at: now });
+        GuardianApproved { guardian, signer: signer.id.clone() }.publish(&env);
+        // The whole passkey must match (id AND key): approvals for the same id with another key are not the same approval.
+        let agreeing = live.iter().filter(|a| a.signer == signer).count() as u32;
+        if agreeing >= set.threshold {
+            let ready_at = now + set.delay;
+            let id = signer.id.clone();
+            env.storage().instance().set(&Key::Pending, &Pending { signer, ready_at });
+            env.storage().instance().remove(&Key::Approvals);
+            RecoveryStarted { signer: id, ready_at }.publish(&env);
+        } else {
+            env.storage().instance().set(&Key::Approvals, &live);
+        }
+        extend(&env);
+        Ok(())
+    }
+
+    /// Make the ID desk a way back, or take it away with `None`. Only a passkey can. A recovery already started stops.
+    pub fn set_desk(env: Env, desk: Option<Recovery>) -> Result<(), Error> {
+        own_auth(&env);
+        match &desk {
+            Some(d) => {
+                if d.delay < MIN_DELAY {
+                    return Err(Error::DelayTooShort);
+                }
+                env.storage().instance().set(&Key::Desk, d);
+            }
+            None => env.storage().instance().remove(&Key::Desk),
+        }
+        env.storage().instance().remove(&Key::Pending);
+        extend(&env);
+        DeskSet { enabled: desk.is_some(), delay: desk.map(|d| d.delay).unwrap_or(0) }.publish(&env);
+        Ok(())
+    }
+
+    /// Start replacing every passkey with `signer`, as the ID desk. The desk key may sign this (and nothing else), once its service
+    /// has checked who is asking. Takes effect after the desk's delay; any passkey can cancel until then.
+    pub fn start_desk_recovery(env: Env, signer: Signer) -> Result<(), Error> {
+        own_auth(&env);
+        let d: Recovery = env.storage().instance().get(&Key::Desk).ok_or(Error::NoDesk)?;
+        let ready_at = env.ledger().timestamp() + d.delay;
+        let id = signer.id.clone();
+        env.storage().instance().set(&Key::Pending, &Pending { signer, ready_at });
+        extend(&env);
+        RecoveryStarted { signer: id, ready_at }.publish(&env);
+        Ok(())
+    }
+
+    /// Stop a started recovery. Signed by a passkey. Open guardian approvals stop too.
     pub fn cancel_recovery(env: Env) -> Result<(), Error> {
         own_auth(&env);
-        if !env.storage().instance().has(&Key::Pending) {
+        // A recovery under way, or guardian approvals that could start one, can both be stopped.
+        if !env.storage().instance().has(&Key::Pending) && live_approvals(&env).is_empty() {
             return Err(Error::NoPending);
         }
+        env.storage().instance().remove(&Key::Approvals);
         env.storage().instance().remove(&Key::Pending);
         extend(&env);
         RecoveryCancelled {}.publish(&env);
@@ -288,6 +500,7 @@ impl PasskeyAccountV2 {
         v.push_back(p.signer);
         env.storage().instance().set(&Key::Signers, &v);
         env.storage().instance().remove(&Key::Pending);
+        env.storage().instance().remove(&Key::Approvals);
         env.storage().instance().remove(&Key::Recovery);
         extend(&env);
         RecoveryFinished { signer: id }.publish(&env);
@@ -393,6 +606,19 @@ impl CustomAccountInterface for PasskeyAccountV2 {
                     _ => return Err(Error::RecoveryNotAllowed),
                 }
                 env.crypto().ed25519_verify(&r.key, &Bytes::from(signature_payload.to_bytes()), &sig);
+                Ok(())
+            }
+            // The ID desk key may authorise exactly one call: this account's `start_desk_recovery`.
+            Signature::Desk(sig) => {
+                let d: Recovery = env.storage().instance().get(&Key::Desk).ok_or(Error::NoDesk)?;
+                if auth_contexts.len() != 1 {
+                    return Err(Error::DeskNotAllowed);
+                }
+                match auth_contexts.get(0).unwrap() {
+                    Context::Contract(c) if c.contract == env.current_contract_address() && c.fn_name == Symbol::new(&env, "start_desk_recovery") => {}
+                    _ => return Err(Error::DeskNotAllowed),
+                }
+                env.crypto().ed25519_verify(&d.key, &Bytes::from(signature_payload.to_bytes()), &sig);
                 Ok(())
             }
         }

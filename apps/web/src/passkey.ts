@@ -36,6 +36,12 @@ export const passkeyProblemText = (): string | null => passkeyProblem(readEnv())
 
 const friendly = (e: unknown, ctx: ErrorContext): ExplainedError => (e instanceof ExplainedError ? e : new ExplainedError(explainError(e, ctx, readEnv())));
 
+/**
+ * The fixed input a passkey turns into a secret (the WebAuthn "prf" extension). The sealed-answer backup (backup.ts) is encrypted with a key made
+ * from what the passkey returns for it. It must never change: a different input gives a different secret, and the backup could not be opened.
+ */
+export const PRF_SALT = new TextEncoder().encode("landed.sealed-backup.v1");
+
 /** Where the credential can be reached, as the device told us at creation: a hint for the browser when we ask for it again. */
 const TRANSPORT_KEY = "landed.passkey.transports.v1";
 const KNOWN_TRANSPORTS: AuthenticatorTransport[] = ["ble", "hybrid", "internal", "nfc", "usb"];
@@ -110,6 +116,9 @@ export async function createPasskey(name?: string, opts: { userHandle?: Uint8Arr
         ...(opts.exclude?.length ? { excludeCredentials: opts.exclude.map((id) => ({ type: "public-key" as const, id: fromBase64Url(id), transports: transportsFor(id) })) } : {}),
         // A discoverable passkey, so signing in later needs no username. Older browsers know only requireResidentKey.
         authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "preferred" },
+        // Ask a security key to keep a secret for this passkey (hmac-secret), which the sealed-answer backup can then use. A browser or device
+        // that does not know this just ignores it.
+        extensions: { prf: {} },
         timeout: 60_000,
       },
     })) as PublicKeyCredential | null;
@@ -147,6 +156,8 @@ export interface RawAssertion {
   attachment: string | null;
   /** The browser's own object, for the conversion the contract needs (assertionFromWebAuthn). */
   response: AuthenticatorAssertionResponse;
+  /** What this passkey made of PRF_SALT (32 bytes), when the device can: the key for the sealed-answer backup. Null when it cannot. */
+  prf: Uint8Array | null;
 }
 
 /**
@@ -164,6 +175,8 @@ export async function getAssertion(opts: { challenge: Uint8Array; credentialId?:
         rpId: location.hostname,
         userVerification: "preferred",
         timeout: 60_000,
+        // Ask for the passkey's secret in the same tap that signs, when we know which passkey (a browser without it ignores the request).
+        ...(opts.credentialId ? { extensions: { prf: { eval: { first: PRF_SALT } } } } : {}),
         ...(opts.credentialId ? { allowCredentials: [{ type: "public-key" as const, id: fromBase64Url(opts.credentialId), transports: transportsFor(opts.credentialId) }] } : {}),
       },
     })) as PublicKeyCredential | null;
@@ -172,7 +185,9 @@ export async function getAssertion(opts: { challenge: Uint8Array; credentialId?:
   }
   if (!got) throw new ExplainedError({ code: "no-credential", message: "No passkey was used.", next: "Try again.", text: "No passkey was used. Try again.", cancelled: true });
   const r = got.response as AuthenticatorAssertionResponse;
+  const first = (got.getClientExtensionResults?.() as { prf?: { results?: { first?: ArrayBuffer } } } | undefined)?.prf?.results?.first;
   return {
+    prf: first && first.byteLength >= 16 ? new Uint8Array(first) : null,
     credentialId: new Uint8Array(got.rawId),
     authenticatorData: new Uint8Array(r.authenticatorData),
     clientDataJson: new Uint8Array(r.clientDataJSON),
@@ -216,7 +231,36 @@ export async function signPayload(credentialId: string, payloadHex: string, vers
     throw new Error("The payload to sign is not valid hex, so the passkey was not asked.");
   }
   const a = await getAssertion({ challenge, credentialId });
+  rememberPrf(credentialId, a.prf);
   const assertion = assertionFromWebAuthn(a.response);
   if (version === 2) return passkeySignatureV2ScVal(await credentialKeyId(credentialId), assertion).toXDR("base64");
   return passkeySignatureScVal(assertion).toXDR("base64");
+}
+
+// ---------------------------------------------------------------- the passkey's secret, for a moment
+
+/** The secret the last signature's tap also returned. Held in memory for a minute at most, for the one caller that asked, and never stored. */
+let lastPrf: { credentialId: string; secret: Uint8Array; at: number } | null = null;
+
+function rememberPrf(credentialId: string, secret: Uint8Array | null): void {
+  const mine = secret ? { credentialId, secret, at: Date.now() } : null;
+  lastPrf = mine;
+  // An action that never asks for it (most signatures) does not leave it lying in memory.
+  if (mine) setTimeout(() => (lastPrf === mine ? (lastPrf = null) : undefined), 60_000);
+}
+
+/**
+ * The secret the most recent signature with this passkey also returned, or null (the device did not give one, or it is old). Taking it
+ * clears it: a secret is held only for the action that is about to use it.
+ */
+export function takePrf(credentialId: string, nowMs = Date.now()): Uint8Array | null {
+  const v = lastPrf;
+  lastPrf = null;
+  return v && v.credentialId === credentialId && nowMs - v.at < 60_000 ? v.secret : null;
+}
+
+/** Ask the passkey for its secret on its own (one tap): to open a sealed-answer backup on a device that lost the answer. Null when it cannot. */
+export async function readPrf(credentialId: string): Promise<Uint8Array | null> {
+  const a = await getAssertion({ challenge: crypto.getRandomValues(new Uint8Array(32)), credentialId });
+  return a.prf;
 }

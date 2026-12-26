@@ -10,7 +10,9 @@
 import { useSyncExternalStore } from "react";
 import { bytesToHex, formatRecoveryCode, newRecoverySeed, recoveryPublicKey } from "@landed/shared-browser";
 import { api, type Action } from "./api";
-import { createPasskey, passkeySupported, signInAssertion, signPayload } from "./passkey";
+import { encryptSealed } from "./backup";
+import { createPasskey, passkeySupported, signInAssertion, signPayload, takePrf } from "./passkey";
+import { markBackedUp, type SealedAnswer } from "./sealed";
 import { forget } from "./push";
 import { getWallet, importDemoKey, resetWallet } from "./wallet";
 
@@ -122,16 +124,35 @@ export { passkeySupported };
  * signs the authorisation, the sponsor submits and pays. With the demo key: the key signs the whole
  * transaction and pays its own fee.
  */
-export async function authorize(s: Session, a: Action, onStep?: (label: string) => void): Promise<{ hash: string; explorer_url: string; appeal_id?: string }> {
+export async function authorize(
+  s: Session,
+  a: Action,
+  onStep?: (label: string) => void,
+  /** `backup`: a sealed answer to keep an encrypted copy of, with the seal (backup.ts). Only a passkey that can make the secret gives one. */
+  opts: { backup?: { checkId: string; record: SealedAnswer } } = {},
+): Promise<{ hash: string; explorer_url: string; appeal_id?: string; backed_up?: boolean }> {
   if (s.kind === "passkey") {
     onStep?.("Preparing…");
     const prep = await api.sponsoredPrepare({ ...a, caller: s.account });
     onStep?.("Waiting for your passkey…");
     const signatures: { index: number; signature_scval: string }[] = [];
     for (const sg of prep.signers) signatures.push({ index: sg.index, signature_scval: await signPayload(s.credentialId, sg.payload, s.version ?? 1) });
+    // The tap that signed also returned the passkey's secret, when the device can make one: an encrypted copy of the answer goes with the seal.
+    let backup: { check_id: string; blob: string } | undefined;
+    if (opts.backup) {
+      const secret = takePrf(s.credentialId);
+      if (secret) {
+        try {
+          backup = { check_id: opts.backup.checkId, blob: await encryptSealed(secret, s.account, opts.backup.checkId, opts.backup.record) };
+        } catch {
+          backup = undefined; // no copy; the seal itself goes ahead
+        }
+      }
+    }
     onStep?.("Waiting for Stellar to confirm…");
-    const done = await api.sponsoredSubmit(prep.xdr, prep.valid_until, signatures);
-    return { ...done, appeal_id: prep.appeal_id };
+    const done = await api.sponsoredSubmit(prep.xdr, prep.valid_until, signatures, backup);
+    if (opts.backup && done.backed_up) markBackedUp(s.account, opts.backup.checkId);
+    return { ...done, appeal_id: prep.appeal_id, backed_up: done.backed_up === true };
   }
   const wallet = getWallet();
   onStep?.("Building the transaction…");
@@ -140,6 +161,27 @@ export async function authorize(s: Session, a: Action, onStep?: (label: string) 
   const signed = wallet.sign(built.xdr, built.network_passphrase);
   onStep?.("Waiting for Stellar to confirm…");
   return { ...(await api.submit(signed)), appeal_id: built.appeal_id };
+}
+
+/**
+ * Send tokens to another wallet address. A passkey account signs with its passkey and the sponsor pays the fee; a demo key signs the
+ * whole transaction and pays its own. Nothing is sent that the person did not sign for.
+ */
+export async function sendTokens(s: Session, to: string, amount: string, onStep?: (label: string) => void): Promise<{ hash: string; explorer_url: string }> {
+  onStep?.("Preparing…");
+  const prep = await api.transfer({ from: s.account, to, amount });
+  if (prep.kind === "classic") {
+    onStep?.("Signing with the demo key…");
+    const signed = getWallet().sign(prep.xdr, prep.network_passphrase);
+    onStep?.("Waiting for Stellar to confirm…");
+    return api.submit(signed);
+  }
+  if (s.kind !== "passkey") throw new Error("This account cannot sign that transfer.");
+  onStep?.("Waiting for your passkey…");
+  const signatures: { index: number; signature_scval: string }[] = [];
+  for (const sg of prep.signers) signatures.push({ index: sg.index, signature_scval: await signPayload(s.credentialId, sg.payload, s.version ?? 1) });
+  onStep?.("Waiting for Stellar to confirm…");
+  return api.sponsoredSubmit(prep.xdr, prep.valid_until, signatures);
 }
 
 /** Give this account test tokens (demo only). A classic demo key first needs test XLM and a trustline. */

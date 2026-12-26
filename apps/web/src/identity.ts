@@ -47,10 +47,12 @@ export function idProblem(d: DeskView, doc: string, selfie: string | null): stri
 }
 
 /** What the "Who runs what" card says the ID desk cannot do, and what it does with a number, for the desk this server runs. */
-export function deskCannot(desk: { simulated: boolean; label: string; provider: string | null } | null | undefined): string {
+export function deskCannot(desk: { simulated: boolean; label: string; provider: string | null; recovery?: boolean } | null | undefined): string {
+  // Where recovery by ID check is on, the desk's key can start a recovery of an account whose owner opted in. It still cannot move money by itself.
+  const recovers = desk?.recovery ? " It can start a recovery of an account whose owner turned on recovery by ID check: that waits, and a passkey of the account can cancel it." : "";
   if (!desk || desk.provider === null) return "Move money. In this demo it checks nothing: it accepts any ID number you type, once, and keeps only a salted hash.";
-  if (desk.simulated) return `Move money. Its provider is "${desk.label}", so nothing real is verified: its data is made up. It sends one number and one selfie for each check and keeps only a salted hash of the number.`;
-  return `Move money. It sends one number and one selfie to ${desk.label} for each check, and keeps only a salted hash of the number, never the picture.`;
+  if (desk.simulated) return `Move money by itself. Its provider is "${desk.label}", so nothing real is verified: its data is made up. It sends one number and one selfie for each check and keeps only a salted hash of the number.${recovers}`;
+  return `Move money by itself. It sends one number and one selfie to ${desk.label} for each check, and keeps only a salted hash of the number, never the picture.${recovers}`;
 }
 
 /** The short word on the ID desk card: "Simulated" at the simulated desk, otherwise the provider's own name for the desk. */

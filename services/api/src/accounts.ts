@@ -7,7 +7,7 @@
 // by it) or, for a passkey added later, by the account address its WebAuthn user handle carries.
 
 import { StrKey, type xdr } from "@stellar/stellar-sdk";
-import { MAX_PASSKEYS, MIN_RECOVERY_DELAY_S, accountFromUserHandle, bytes, credentialKeyId, fromBase64Url, hex, optionalRecoveryScVal, signerScVal, unhex } from "@landed/shared";
+import { MAX_GUARDIANS, MAX_PASSKEYS, MIN_RECOVERY_DELAY_S, accountFromUserHandle, bytes, credentialKeyId, fromBase64Url, hex, optionalGuardianSetScVal, optionalRecoveryScVal, signerScVal, unhex } from "@landed/shared";
 
 export interface PasskeyRef {
   /** SHA-256 of the credential id, hex. Null for a version 1 account, which does not store one. */
@@ -23,6 +23,14 @@ export interface AccountView {
   recovery: { delaySeconds: number } | null;
   /** A recovery that has been started: this passkey replaces the others at `readyAt` (ledger time, seconds). */
   pending: { signer: string; readyAt: number } | null;
+  /** The account has the guardian and ID desk functions (`status_ext`). A version 2 account made before they existed does not. */
+  extended: boolean;
+  /** The account's guardians (contract accounts), how many must agree, and how long a recovery they start waits. */
+  guardians: { addresses: string[]; threshold: number; delaySeconds: number } | null;
+  /** Guardian approvals that still count: who approved which new passkey (its id, hex), and when (ledger time, seconds). */
+  approvals: { guardian: string; signer: string; at: number }[];
+  /** The ID desk is a way back for this account: the desk's public key (hex) and how long a recovery it starts waits. */
+  desk: { key: string; delaySeconds: number } | null;
 }
 
 export interface ViewChain {
@@ -51,6 +59,40 @@ function fromStatus(native: unknown): AccountView | null {
     passkeys,
     recovery: r && (typeof r.delay === "bigint" || typeof r.delay === "number") ? { delaySeconds: Number(r.delay) } : null,
     pending: p && pid && (typeof p.ready_at === "bigint" || typeof p.ready_at === "number") ? { signer: hex(pid), readyAt: Number(p.ready_at) } : null,
+    extended: false,
+    guardians: null,
+    approvals: [],
+    desk: null,
+  };
+}
+
+const isNumber = (v: unknown): v is number | bigint => typeof v === "bigint" || typeof v === "number";
+
+/** What `status_ext()` returns, read back: [signers, recovery, pending, guardians, approvals, desk], each optional one null when not set. */
+function fromStatusExt(native: unknown): AccountView | null {
+  if (!Array.isArray(native) || native.length !== 6) return null;
+  const base = fromStatus(native.slice(0, 3));
+  if (!base) return null;
+  const [, , , guardians, approvals, desk] = native as [unknown, unknown, unknown, unknown, unknown, unknown];
+  const g = guardians as { guardians?: unknown; threshold?: unknown; delay?: unknown } | null;
+  const d = desk as { key?: unknown; delay?: unknown } | null;
+  const deskKey = d ? asBytes(d.key) : null;
+  if (!Array.isArray(approvals)) return null;
+  const open: AccountView["approvals"] = [];
+  for (const a of approvals as { guardian?: unknown; signer?: { id?: unknown }; at?: unknown }[]) {
+    const id = asBytes(a?.signer?.id);
+    if (typeof a?.guardian !== "string" || !id || !isNumber(a.at)) return null;
+    open.push({ guardian: a.guardian, signer: hex(id), at: Number(a.at) });
+  }
+  return {
+    ...base,
+    extended: true,
+    guardians:
+      g && Array.isArray(g.guardians) && g.guardians.every((x) => typeof x === "string") && isNumber(g.threshold) && isNumber(g.delay)
+        ? { addresses: g.guardians as string[], threshold: Number(g.threshold), delaySeconds: Number(g.delay) }
+        : null,
+    approvals: open,
+    desk: d && deskKey && isNumber(d.delay) ? { key: hex(deskKey), delaySeconds: Number(d.delay) } : null,
   };
 }
 
@@ -61,6 +103,12 @@ function fromStatus(native: unknown): AccountView | null {
 export async function readAccount(chain: ViewChain, account: string): Promise<AccountView | null> {
   if (!StrKey.isValidContract(account)) return null;
   try {
+    const full = fromStatusExt(await chain.viewOn<unknown>(account, "status_ext"));
+    if (full) return full;
+  } catch {
+    /* a version 2 account made before guardians existed has no status_ext: try status */
+  }
+  try {
     const v2 = fromStatus(await chain.viewOn<unknown>(account, "status"));
     if (v2) return v2;
   } catch {
@@ -68,7 +116,7 @@ export async function readAccount(chain: ViewChain, account: string): Promise<Ac
   }
   try {
     const key = asBytes(await chain.viewOn<unknown>(account, "public_key"));
-    return key ? { version: 1, passkeys: [{ id: null, key }], recovery: null, pending: null } : null;
+    return key ? { version: 1, passkeys: [{ id: null, key }], recovery: null, pending: null, extended: false, guardians: null, approvals: [], desk: null } : null;
   } catch {
     return null;
   }
@@ -105,7 +153,10 @@ export type Change =
   | { action: "remove_passkey"; passkeyId: string }
   | { action: "set_recovery"; recoveryKey: string | null }
   | { action: "cancel_recovery" }
-  | { action: "start_recovery"; credentialId: string; publicKey: string };
+  | { action: "start_recovery"; credentialId: string; publicKey: string }
+  | { action: "set_guardians"; guardians: string[]; threshold: number }
+  | { action: "clear_guardians" }
+  | { action: "set_desk"; enabled: boolean };
 
 const validCredential = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{16,1400}$/.test(v);
 const validPoint = (v: unknown): v is string => typeof v === "string" && /^04[0-9a-f]{128}$/i.test(v);
@@ -127,13 +178,27 @@ export function parseChange(body: unknown): Change | string {
       return hex32(b.recovery_key) ? { action: "set_recovery", recoveryKey: b.recovery_key.toLowerCase() } : "recovery_key (64 hex characters) or null is required.";
     case "cancel_recovery":
       return { action: "cancel_recovery" };
+    case "set_guardians": {
+      if (!Array.isArray(b.guardians) || b.guardians.length === 0) return "guardians must be a list of account addresses (C…).";
+      if (b.guardians.length > MAX_GUARDIANS) return `An account can have ${MAX_GUARDIANS} guardians.`;
+      if (!b.guardians.every((g) => typeof g === "string" && StrKey.isValidContract(g.trim()))) return "A guardian is a Landed account (an address that starts with C and is 56 characters long).";
+      if (typeof b.threshold !== "number" || !Number.isInteger(b.threshold)) return "threshold must be a whole number.";
+      return { action: "set_guardians", guardians: (b.guardians as string[]).map((g) => g.trim()), threshold: b.threshold };
+    }
+    case "clear_guardians":
+      return { action: "clear_guardians" };
+    case "set_desk":
+      return typeof b.enabled === "boolean" ? { action: "set_desk", enabled: b.enabled } : "enabled must be true or false.";
     default:
-      return "action must be add_passkey, remove_passkey, set_recovery, cancel_recovery or start_recovery.";
+      return "action must be add_passkey, remove_passkey, set_recovery, cancel_recovery, start_recovery, set_guardians, clear_guardians or set_desk.";
   }
 }
 
-/** The call on the account that makes `c`, with its arguments. `delaySeconds` is how long a recovery started with the new recovery key waits. */
-export function accountCall(c: Change, delaySeconds: number): { fn: string; args: xdr.ScVal[] } {
+/**
+ * The call on the account that makes `c`, with its arguments. `delaySeconds` is how long a recovery started with the new recovery
+ * key, by the guardians or by the ID desk waits; `deskKey` is the ID desk's public key, for opting in to it.
+ */
+export function accountCall(c: Change, delaySeconds: number, deskKey: Uint8Array | null = null): { fn: string; args: xdr.ScVal[] } {
   switch (c.action) {
     case "add_passkey":
       return { fn: "add_signer", args: [signerScVal(credentialKeyId(c.credentialId), unhex(c.publicKey))] };
@@ -145,11 +210,24 @@ export function accountCall(c: Change, delaySeconds: number): { fn: string; args
       return { fn: "set_recovery", args: [optionalRecoveryScVal(c.recoveryKey ? unhex(c.recoveryKey) : null, delaySeconds)] };
     case "cancel_recovery":
       return { fn: "cancel_recovery", args: [] };
+    case "set_guardians":
+      return { fn: "set_guardians", args: [optionalGuardianSetScVal({ guardians: c.guardians, threshold: c.threshold }, delaySeconds)] };
+    case "clear_guardians":
+      return { fn: "set_guardians", args: [optionalGuardianSetScVal(null, delaySeconds)] };
+    case "set_desk":
+      if (c.enabled && !deskKey) throw new Error("the ID desk's key is needed to opt in to it");
+      return { fn: "set_desk", args: [optionalRecoveryScVal(c.enabled ? deskKey : null, delaySeconds)] };
   }
 }
 
-/** Why `change` cannot be made to this account, in plain words; null when it can. The contract enforces every one of these too. */
-export function refuseChange(view: AccountView, c: Change, keyIdOf: (credentialId: string) => string): string | null {
+const BEFORE_GUARDIANS = "This account was made before guardians and ID-check recovery existed, so it cannot add them. Make a new account to get them.";
+
+/**
+ * Why `change` cannot be made to this account, in plain words; null when it can. The contract enforces every one of these too.
+ * `o.account` is the account's own address (a guardian cannot be the account itself); `o.deskOffered` is whether this server offers
+ * recovery by ID check (it needs a real ID provider).
+ */
+export function refuseChange(view: AccountView, c: Change, keyIdOf: (credentialId: string) => string, o: { account?: string; deskOffered?: boolean } = {}): string | null {
   if (view.version !== 2) return "This account was made before recovery existed, so it has one passkey and cannot be changed. Make a new account to get recovery.";
   switch (c.action) {
     case "add_passkey": {
@@ -165,10 +243,38 @@ export function refuseChange(view: AccountView, c: Change, keyIdOf: (credentialI
     case "set_recovery":
       return null;
     case "cancel_recovery":
-      return view.pending ? null : "No recovery has been started on this account.";
+      return view.pending || view.approvals.length > 0 ? null : "No recovery has been started on this account.";
     case "start_recovery":
       return view.recovery ? null : "This account has no recovery code, so a recovery cannot be started.";
+    case "set_guardians": {
+      if (!view.extended) return BEFORE_GUARDIANS;
+      if (c.guardians.length < 1 || c.guardians.length > MAX_GUARDIANS) return `Name one to ${MAX_GUARDIANS} guardians.`;
+      if (new Set(c.guardians).size !== c.guardians.length) return "Each guardian can be named once.";
+      if (o.account && c.guardians.includes(o.account)) return "An account cannot be its own guardian.";
+      if (c.threshold < 1 || c.threshold > c.guardians.length) return `Choose how many guardians must agree: from 1 to ${c.guardians.length}.`;
+      return null;
+    }
+    case "clear_guardians":
+      if (!view.extended) return BEFORE_GUARDIANS;
+      return view.guardians ? null : "This account has no guardians to remove.";
+    case "set_desk":
+      if (!view.extended) return BEFORE_GUARDIANS;
+      if (c.enabled && !o.deskOffered) return "This server does not offer recovery by ID check: it needs a real ID provider behind the ID desk.";
+      if (!c.enabled && !view.desk) return "ID-check recovery is not turned on for this account.";
+      return null;
   }
+}
+
+/**
+ * Why a guardian cannot approve a recovery of this account to the passkey (`signerIdHex`, `publicKeyHex`), in plain words; null when
+ * it can. The contract enforces every one of these too.
+ */
+export function refuseApproval(view: AccountView, guardian: string, signerIdHex: string, publicKeyHex: string): string | null {
+  if (view.version !== 2 || !view.extended || !view.guardians) return "This account has no guardians.";
+  if (!view.guardians.addresses.includes(guardian)) return "Your account is not one of this account's guardians.";
+  if (view.passkeys.some((p) => p.id === signerIdHex || hex(p.key) === publicKeyHex)) return "That passkey is already on the account: there is nothing to recover.";
+  if (view.approvals.some((a) => a.guardian === guardian && a.signer === signerIdHex)) return "You have already approved this passkey.";
+  return null;
 }
 
 /** What the contract's own error numbers (contracts/passkey-account-v2) mean, for a call that failed there. */
@@ -186,6 +292,12 @@ const ACCOUNT_ERRORS: Record<number, string> = {
   11: "No recovery has been started.",
   12: "The recovery is not ready yet: its waiting time has not passed.",
   13: `A recovery waits at least ${MIN_RECOVERY_DELAY_S} seconds.`,
+  14: "Your account is not one of this account's guardians.",
+  15: "This account has no guardians.",
+  16: `Guardians must be one to ${MAX_GUARDIANS} different accounts, with a threshold of at least one and no more than the number of guardians, and not the account itself.`,
+  17: "You have already approved this passkey.",
+  18: "ID-check recovery is not turned on for this account.",
+  19: "The ID desk can only start a recovery.",
 };
 
 export function accountErrorText(code: number | null | undefined, fallback: string): string {

@@ -109,6 +109,9 @@ describe("what the roles panel says about the ID desk", () => {
   });
 
   it("says a real provider is sent the number and the selfie, and that only a hash is kept", () => {
+    expect(deskCannot({ simulated: true, label: "Fake Dojah (local test server)", provider: "dojah", recovery: true })).toMatch(/can start a recovery of an account whose owner turned on recovery by ID check.*a passkey of the account can cancel it/);
+    expect(deskCannot({ simulated: true, label: "Fake Dojah (local test server)", provider: "dojah", recovery: false })).not.toMatch(/start a recovery/);
+    expect(deskCannot({ simulated: false, label: "Dojah", provider: "dojah", recovery: true })).toMatch(/start a recovery/);
     const t = deskCannot({ simulated: false, label: "Dojah", provider: "dojah" });
     expect(t).toMatch(/sends one number and one selfie to Dojah/);
     expect(t).toMatch(/never the picture/);

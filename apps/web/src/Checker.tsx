@@ -8,7 +8,10 @@ import { deskBadge, deskView, idProblem } from "./identity";
 import { Badge, Busy, Notice, Row, Skeleton, StatusPill, mmss, tok, useNow } from "./ui";
 import { BlockIcon, CheckIcon, ClockIcon, LockIcon } from "./icons";
 import { authorize, type Session } from "./session";
-import { dataUrlBytes, dropSealed, fromHex, loadSealed, saveSealed, sha256, toHex } from "./sealed";
+import { decryptSealed, matchesCommitment, parseSavedCopy, savedCopyText } from "./backup";
+import { readPrf } from "./passkey";
+import { downloadText } from "./recovery";
+import { dataUrlBytes, dropSealed, fromHex, loadSealed, saveSealed, sha256, toHex, wasBackedUp, type SealedAnswer } from "./sealed";
 import { drawChainEnd, hasDrawRoot, nextLink } from "./draw-keys";
 import { currentReading, describeReading, whyNoReading } from "./location";
 
@@ -454,7 +457,7 @@ function JobCard({ job, session, code, serverOffset, onChange }: { job: Job; ses
       {job.todo === "decide" && <AnswerForm job={job} session={session} sealed={false} onChange={onChange} />}
       {job.todo === "reveal" && <Reveal job={job} session={session} onChange={onChange} />}
 
-      {!job.todo && job.my.state === "Sealed" && <p className="status status-quiet"><LockIcon size={14} />Your answer is sealed. Waiting for the other checker.</p>}
+      {!job.todo && job.my.state === "Sealed" && <SealedNote job={job} session={session} />}
       {!job.todo && job.my.state === "Assigned" && <p className="status status-quiet"><ClockIcon size={14} />Waiting for the earlier answers.</p>}
       {job.my.state === "Revealed" && (
         <p className={`status ${job.status === "Final" ? (job.answer === job.my.answer ? "status-ok" : "status-error") : "status-quiet"}`}>
@@ -520,12 +523,15 @@ function AnswerForm({ job, session, sealed, claim, onChange }: { job: Answerable
         const salt = crypto.getRandomValues(new Uint8Array(32));
         const commitment = sealHash(fromHex(job.check_id), session.account, yes, salt, evidence, r);
         // Keep what is needed to open the answer BEFORE anything goes on chain.
-        if (!saveSealed(session.account, job.check_id, { yes, salt: toHex(salt), evidenceHash: toHex(evidence), photo, reading: r })) {
+        const record: SealedAnswer = { yes, salt: toHex(salt), evidenceHash: toHex(evidence), photo, reading: r };
+        if (!saveSealed(session.account, job.check_id, record)) {
           throw new Error("This browser cannot keep your sealed answer, so it could not be opened later. Leave private browsing and try again.");
         }
         try {
-          if (claim) await authorize(session, { action: "claim_seal", check_id: job.check_id, secret: claim.link, commitment: toHex(commitment) }, setBusy);
-          else await authorize(session, { action: "seal", check_id: job.check_id, commitment: toHex(commitment) }, setBusy);
+          // A passkey that can make a secret also gets an encrypted copy kept with the seal (backup.ts): the answer survives losing this device.
+          const backup = { backup: { checkId: job.check_id, record } };
+          if (claim) await authorize(session, { action: "claim_seal", check_id: job.check_id, secret: claim.link, commitment: toHex(commitment) }, setBusy, backup);
+          else await authorize(session, { action: "seal", check_id: job.check_id, commitment: toHex(commitment) }, setBusy, backup);
         } catch (e) {
           // Nothing was sealed: do not keep an answer for a seat that was never taken.
           if (claim) dropSealed(session.account, job.check_id);
@@ -643,7 +649,7 @@ function Reveal({ job, session, onChange }: { job: Job; session: Session; onChan
   }, [open]);
 
   if (state === "missing") {
-    return <Notice kind="error">This device does not hold the sealed answer for this check. It was sealed on another device, or this browser's data was cleared. It cannot be opened from here, and the contract will treat it as hidden.</Notice>;
+    return <RestoreSealed job={job} session={session} onRestored={() => { tried.current = false; void open(); }} />;
   }
   if (state === "failed") {
     return (
@@ -656,4 +662,126 @@ function Reveal({ job, session, onChange }: { job: Job; session: Session; onChan
     );
   }
   return <p className="status status-quiet" role="status"><span className="spinner" aria-hidden="true" />Both answers are sealed. Opening yours…</p>;
+}
+
+/** Your answer is sealed: what keeps it safe if this device is lost, and a way to keep a copy yourself. */
+function SealedNote({ job, session }: { job: Job; session: Session }) {
+  const kept = loadSealed(session.account, job.check_id);
+  const backed = wasBackedUp(session.account, job.check_id);
+  function save() {
+    if (kept) downloadText(`landed-sealed-${job.check_id.slice(0, 8)}.txt`, savedCopyText(session.account, job.check_id, kept, new Date()));
+  }
+  return (
+    <div className="stack-8" data-testid="sealed-note">
+      <p className="status status-quiet"><LockIcon size={14} />Your answer is sealed. Waiting for the other checker.</p>
+      {kept && (
+        <>
+          <p className="caption" data-testid="backup-status" data-backed-up={backed ? "yes" : "no"}>
+            {backed
+              ? "An encrypted copy is kept for you. If you lose this device before your answer is opened, your passkey can bring it back."
+              : "No encrypted copy could be kept (this passkey cannot make the secret for one). If you lose this device before your answer is opened, it counts as hidden. You can save a copy yourself."}
+          </p>
+          <div>
+            <button className="btn btn-ghost btn-compact" onClick={save} data-testid="save-copy">Save a copy of my answer</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * This device does not hold the answer it sealed (a new phone, cleared data). Two ways back: the encrypted copy, opened by the passkey that
+ * sealed it, or a copy the person saved. Either is checked against what was sealed on chain before it is kept, so a wrong file cannot cost a stake.
+ */
+function RestoreSealed({ job, session, onRestored }: { job: Job; session: Session; onRestored: () => void }) {
+  const [busy, setBusy] = useState<"passkey" | "copy" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [showCopy, setShowCopy] = useState(false);
+
+  /** Keep `record` here if it is the answer sealed on chain. */
+  async function keep(record: SealedAnswer, commitment: string | null): Promise<boolean> {
+    if (!commitment) {
+      setError("Could not read what was sealed on chain just now, so the answer was not checked. Try again.");
+      return false;
+    }
+    const r = record.reading ?? NO_READING;
+    const matches = matchesCommitment(record, commitment, (rec, salt) => toHex(sealHash(fromHex(job.check_id), session.account, rec.yes, salt, fromHex(rec.evidenceHash), r)));
+    if (!matches) {
+      setError("That is not the answer sealed for this check: its hash does not match what is on chain. Nothing was changed.");
+      return false;
+    }
+    if (!saveSealed(session.account, job.check_id, record)) {
+      setError("This browser cannot keep your answer. Leave private browsing and try again.");
+      return false;
+    }
+    return true;
+  }
+
+  async function fromPasskey() {
+    if (session.kind !== "passkey") return;
+    setError(null);
+    setBusy("passkey");
+    try {
+      const got = await api.sealedBackup(job.check_id, session.account);
+      if (!got.has_backup || !got.blob) throw new Error("No encrypted copy was kept for this answer. If you saved a copy yourself, use that.");
+      const secret = await readPrf(session.credentialId);
+      if (!secret) throw new Error("This passkey cannot make the secret that opens the copy on this device. Use a saved copy instead.");
+      const record = await decryptSealed(secret, session.account, job.check_id, got.blob);
+      if (!record) throw new Error("This passkey could not open the copy: it was made with a different passkey. Use the passkey you sealed with, or a saved copy.");
+      if (await keep(record, got.commitment)) onRestored();
+    } catch (e) {
+      setError(fail(e, "Could not restore the answer."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function fromCopy() {
+    setError(null);
+    setBusy("copy");
+    try {
+      const p = parseSavedCopy(text);
+      if (!p.ok) throw new Error(p.reason);
+      if (p.checkId !== job.check_id || p.account !== session.account) throw new Error("That copy is for a different check or account.");
+      const got = await api.sealedBackup(job.check_id, session.account);
+      if (await keep(p.record, got.commitment)) onRestored();
+    } catch (e) {
+      setError(fail(e, "Could not restore the answer."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="stack-12" data-testid="restore-sealed">
+      <Notice kind="error">
+        This device does not hold the sealed answer for this check. It was sealed on another device, or this browser's data was cleared. Unless you bring it back before the time is up, the contract treats it as hidden.
+      </Notice>
+      {session.kind === "passkey" && (
+        <div>
+          <button className="btn btn-primary" onClick={() => void fromPasskey()} disabled={busy !== null} aria-busy={busy !== null} data-testid="restore-passkey">
+            {busy === "passkey" ? <Busy label="Waiting for your passkey…" /> : "Restore my answer with my passkey"}
+          </button>
+        </div>
+      )}
+      {!showCopy ? (
+        <div>
+          <button className="btn btn-ghost btn-compact" onClick={() => setShowCopy(true)} data-testid="restore-copy-open">Restore from a saved copy</button>
+        </div>
+      ) : (
+        <div className="stack-8">
+          <label className="field" htmlFor="sealed-copy">
+            <span className="label">Your saved copy</span>
+            <textarea id="sealed-copy" className="input" rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="LANDED-SEALED-1:…" spellCheck={false} autoComplete="off" data-testid="restore-copy-input" style={{ fontFamily: "var(--mono, monospace)", fontSize: 12 }} />
+          </label>
+          <div>
+            <button className="btn btn-secondary btn-compact" onClick={() => void fromCopy()} disabled={busy !== null || text.trim().length < 20} data-testid="restore-copy-go">{busy === "copy" ? <Busy label="Checking…" /> : "Restore it"}</button>
+          </div>
+        </div>
+      )}
+      {error && <Notice kind="error">{error}</Notice>}
+    </div>
+  );
 }

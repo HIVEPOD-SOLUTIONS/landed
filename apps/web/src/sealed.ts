@@ -37,8 +37,26 @@ export function loadSealed(account: string, checkId: string): SealedAnswer | nul
   }
 }
 
+/** A note that an encrypted copy of this answer was kept by the server (backup.ts), so the page can say so. It holds no secret. */
+const backedKey = (account: string, checkId: string) => `landed.sealed.backed.v1:${account}:${checkId}`;
+export function markBackedUp(account: string, checkId: string): void {
+  try {
+    localStorage.setItem(backedKey(account, checkId), "1");
+  } catch {
+    /* only the page's note is lost */
+  }
+}
+export function wasBackedUp(account: string, checkId: string): boolean {
+  try {
+    return localStorage.getItem(backedKey(account, checkId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function dropSealed(account: string, checkId: string): void {
   try {
+    localStorage.removeItem(backedKey(account, checkId));
     localStorage.removeItem(key(account, checkId));
   } catch {
     /* nothing to drop */

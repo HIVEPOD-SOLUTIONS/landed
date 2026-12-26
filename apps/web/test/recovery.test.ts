@@ -2,7 +2,7 @@ import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { formatRecoveryCode } from "@landed/shared-browser";
 import { describe, expect, it } from "vitest";
 import type { AccountStatus } from "../src/api";
-import { recoveryFileText, recoveryProgress } from "../src/recovery";
+import { guardianFileText, guardianProgress, parseGuardianInput, recoveryFileText, recoveryProgress } from "../src/recovery";
 import { leftText, whenText } from "../src/RecoveryCard";
 import { exportDemoKey, importDemoKey } from "../src/wallet";
 
@@ -104,5 +104,69 @@ describe("backing up the demo key", () => {
       expect(() => importDemoKey(bad), bad).toThrow(/not a Stellar secret key/);
     }
     expect(exportDemoKey()).toBe(keep.secret());
+  });
+});
+
+describe("the guardians a person types", () => {
+  const OWN = StrKey.encodeContract(Buffer.alloc(32, 5));
+  const g = (n: number): string => StrKey.encodeContract(Buffer.alloc(32, 60 + n));
+
+  it("are read from lines, commas or spaces, in any mix", () => {
+    expect(parseGuardianInput(`${g(1)}\n${g(2)}, ${g(3)}  ${g(4)};${g(5)}`, OWN)).toEqual({ ok: true, addresses: [g(1), g(2), g(3), g(4), g(5)] });
+    expect(parseGuardianInput(`  ${g(1)}  `, OWN)).toEqual({ ok: true, addresses: [g(1)] });
+  });
+
+  it("say what is wrong, in plain words", () => {
+    const reason = (text: string): string => {
+      const r = parseGuardianInput(text, OWN);
+      if (r.ok) throw new Error("should not parse");
+      return r.reason;
+    };
+    expect(reason("")).toMatch(/one on each line/);
+    expect(reason("   \n ")).toMatch(/one on each line/);
+    expect(reason(`${g(1)}\nnot-an-address`)).toMatch(/not a Landed account address/);
+    expect(reason(Keypair.random().publicKey())).toMatch(/not a Landed account address/);
+    expect(reason(`${g(1)}\n${g(1)}`)).toMatch(/named once/);
+    expect(reason(`${g(1)}\n${OWN}`)).toMatch(/own address/);
+    expect(reason([1, 2, 3, 4, 5, 6].map(g).join("\n"))).toMatch(/At most 5/);
+  });
+});
+
+describe("how many guardians have approved", () => {
+  const withApprovals = (over: Partial<AccountStatus>): AccountStatus => status({ guardians: { addresses: ["Ca", "Cb", "Cc"], threshold: 2, delay_seconds: 120 }, ...over });
+
+  it("counts the approvals for this passkey and no other", () => {
+    const s = withApprovals({ approvals: [{ guardian: "Ca", signer: KEY, at: 1 }, { guardian: "Cb", signer: OTHER, at: 2 }, { guardian: "Cc", signer: KEY, at: 3 }] });
+    expect(guardianProgress(s, KEY)).toEqual({ approved: 2, needed: 2 });
+    expect(guardianProgress(s, OTHER)).toEqual({ approved: 1, needed: 2 });
+    expect(guardianProgress(s, "ee".repeat(32))).toEqual({ approved: 0, needed: 2 });
+  });
+
+  it("is nothing for an account without guardians, or from a server that does not say", () => {
+    expect(guardianProgress(status(), KEY)).toBeNull();
+    expect(guardianProgress(status({ guardians: null }), KEY)).toBeNull();
+    expect(guardianProgress(withApprovals({}), KEY)).toEqual({ approved: 0, needed: 2 });
+  });
+});
+
+describe("the guardian file", () => {
+  const account = StrKey.encodeContract(Buffer.alloc(32, 5));
+  const guardians = [StrKey.encodeContract(Buffer.alloc(32, 61)), StrKey.encodeContract(Buffer.alloc(32, 62)), StrKey.encodeContract(Buffer.alloc(32, 63))];
+  const text = guardianFileText(account, guardians, 2, "2 days", new Date(Date.UTC(2026, 11, 26)));
+
+  it("holds the account address a person will need, the guardians, the threshold and the waiting time", () => {
+    expect(text).toContain(`Account:   ${account}`);
+    expect(text).toContain("Saved:     2026-12-26");
+    expect(text).toContain("Guardians: 2 of 3 must agree");
+    guardians.forEach((x, i) => expect(text).toContain(`  ${i + 1}. ${x}`));
+    expect(text).toContain("waits 2 days before it takes effect");
+  });
+
+  it("says how to use it, and that guardians can do nothing else", () => {
+    expect(text).toMatch(/Ask my guardians/);
+    expect(text).toMatch(/Help a friend recover|"Help a friend"/);
+    expect(text).toMatch(/can do nothing else to your account/);
+    expect(text).toMatch(/TESTNET demo account/);
+    expect(text).not.toMatch(/undefined|NaN|\[object/);
   });
 });

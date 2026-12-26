@@ -1,6 +1,8 @@
 import { Keypair, StrKey, scValToNative } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import {
+  HELP_REQUEST_PREFIX,
+  MAX_GUARDIANS,
   MAX_PASSKEYS,
   MIN_RECOVERY_DELAY_S,
   RECOVERY_CODE_PREFIX,
@@ -8,8 +10,13 @@ import {
   accountUserHandle,
   base32Decode,
   base32Encode,
+  deskSignatureScVal,
+  formatHelpRequest,
   formatRecoveryCode,
+  guardianSetScVal,
+  optionalGuardianSetScVal,
   optionalRecoveryScVal,
+  parseHelpRequest,
   parseRecoveryCode,
   passkeySignatureV2ScVal,
   recoveryKeypair,
@@ -189,5 +196,78 @@ describe("what the v2 account is given", () => {
   it("keeps its limits next to the contract's", () => {
     expect(MAX_PASSKEYS).toBe(5);
     expect(MIN_RECOVERY_DELAY_S).toBe(60);
+  });
+});
+
+describe("guardians and the ID desk, as the account is given them", () => {
+  const G = (n: number): string => StrKey.encodeContract(Buffer.alloc(32, 40 + n));
+
+  it("writes the guardian set the contract reads: addresses, a threshold, a delay", () => {
+    const native = scValToNative(guardianSetScVal([G(1), G(2), G(3)], 2, 7200)) as { guardians: string[]; threshold: number; delay: bigint };
+    expect(native).toEqual({ guardians: [G(1), G(2), G(3)], threshold: 2, delay: 7200n });
+    expect(scValToNative(optionalGuardianSetScVal(null, 7200))).toBeNull();
+    expect(scValToNative(optionalGuardianSetScVal({ guardians: [G(1)], threshold: 1 }, 7200))).toMatchObject({ threshold: 1 });
+  });
+
+  it("makes the same checks as the contract before a signature is asked for", () => {
+    expect(() => guardianSetScVal([], 1, 7200)).toThrow(/one to 5 guardians/);
+    expect(() => guardianSetScVal(Array.from({ length: MAX_GUARDIANS + 1 }, (_, i) => G(i)), 2, 7200)).toThrow(/one to 5 guardians/);
+    expect(() => guardianSetScVal([G(1), G(1)], 1, 7200)).toThrow(/once/);
+    expect(() => guardianSetScVal([G(1), Keypair.random().publicKey()], 1, 7200)).toThrow(/contract account/);
+    expect(() => guardianSetScVal([G(1), G(2)], 0, 7200)).toThrow(/threshold/);
+    expect(() => guardianSetScVal([G(1), G(2)], 3, 7200)).toThrow(/threshold/);
+    expect(() => guardianSetScVal([G(1)], 1, MIN_RECOVERY_DELAY_S - 1)).toThrow(/at least 60 seconds/);
+    expect(() => guardianSetScVal([G(1)], 1.5, 7200)).toThrow(/threshold/);
+  });
+
+  it("writes the ID desk's signature the way the contract's Signature::Desk reads it", () => {
+    const sig = new Uint8Array(64).fill(7);
+    expect(scValToNative(deskSignatureScVal(sig))).toEqual(["Desk", Buffer.from(sig)]);
+    expect(() => deskSignatureScVal(new Uint8Array(63))).toThrow(/64 bytes/);
+    // And it is not the recovery code's signature: the contract tells them apart by the name.
+    expect(scValToNative(recoverySignatureScVal(sig))[0]).toBe("Recovery");
+  });
+});
+
+describe("the help request a guardian is sent", () => {
+  const credentialId = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+  const key = Buffer.from(point()).toString("hex");
+  const line = formatHelpRequest(ACCOUNT, credentialId, key);
+
+  it("is one line with the account, the new passkey and a check", () => {
+    expect(line.startsWith(`${HELP_REQUEST_PREFIX}:${ACCOUNT}:${credentialId}:${key}:`)).toBe(true);
+    expect(line).not.toMatch(/\s/);
+    expect(parseHelpRequest(line)).toEqual({ ok: true, account: ACCOUNT, credentialId, publicKey: key });
+  });
+
+  it("is read out of a message around it, with spaces and line breaks the chat put in", () => {
+    const wrapped = `Hi, it's me. Please approve this:\n\n${line.slice(0, 60)}\n${line.slice(60, 150)} ${line.slice(150)}\n\nThanks!`;
+    expect(parseHelpRequest(wrapped)).toEqual({ ok: true, account: ACCOUNT, credentialId, publicKey: key });
+    expect(parseHelpRequest(line.toLowerCase().replace(HELP_REQUEST_PREFIX.toLowerCase(), HELP_REQUEST_PREFIX))).toMatchObject({ ok: false });
+  });
+
+  it("is refused, with a reason, when it is damaged or not a help request", () => {
+    const bad = (text: string): string => {
+      const r = parseHelpRequest(text);
+      if (r.ok) throw new Error("should not parse");
+      return r.reason;
+    };
+    expect(bad("hello")).toMatch(/not a Landed help request/);
+    expect(bad(`${HELP_REQUEST_PREFIX}:${ACCOUNT}`)).toMatch(/cut short/);
+    expect(bad(line.replace(ACCOUNT, "CNOPE"))).toMatch(/account address/);
+    expect(bad(line.replace(credentialId, "short"))).toMatch(/passkey id/);
+    expect(bad(line.replace(key, `04${"zz".repeat(64)}`))).toMatch(/passkey key/);
+    // One character changed anywhere, or the check missing, or a different passkey under the same check.
+    expect(bad(line.replace(credentialId, `${credentialId.slice(0, -1)}${credentialId.endsWith("A") ? "B" : "A"}`))).toMatch(/check does not match/);
+    expect(bad(line.slice(0, -4) + (line.endsWith("AAAA") ? "BBBB" : "AAAA"))).toMatch(/check does not match/);
+    expect(bad(line.slice(0, -5))).toMatch(/cut short|check does not match/);
+    // A different account under the same check.
+    expect(bad(line.replace(ACCOUNT, OTHER))).toMatch(/check does not match/);
+  });
+
+  it("refuses to be made from something that is not an account, a credential id or a P-256 point", () => {
+    expect(() => formatHelpRequest("GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H", credentialId, key)).toThrow(/contract account/);
+    expect(() => formatHelpRequest(ACCOUNT, "short", key)).toThrow(/base64url/);
+    expect(() => formatHelpRequest(ACCOUNT, credentialId, "04ab")).toThrow(/130 hex/);
   });
 });

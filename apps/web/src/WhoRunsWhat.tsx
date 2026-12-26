@@ -69,7 +69,7 @@ export function WhoRunsWhat() {
       name: "Checker",
       who: (
         <span className="small">
-          Anyone, from <a href="#/checker">Be a checker</a>. The ones listed above are simulated.
+          Anyone, from <a href="#/checker">Be a checker</a>.
         </span>
       ),
       does: "Goes to the place, takes a live photo, seals an answer and then opens it. Puts a stake at risk.",

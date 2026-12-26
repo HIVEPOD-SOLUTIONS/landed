@@ -169,6 +169,9 @@ const SHOWS: Record<Scenario, string> = {
   appeal: "Two liars agree on a wrong answer and are paid. The requester appeals; a panel of three fresh checkers puts it right, the liars pay, the bond comes back.",
   x402: "An agent buys a check with one web request, paying with the stock x402 client. The gateway fronts the fee and names the agent as beneficiary.",
   recovery: "An account survives losing its passkey: a backup passkey, a replaced recovery code, a recovery cancelled by a passkey, then every passkey lost and the account recovered with the code. Same address, same balance.",
+  transfer: "Tokens move between wallet addresses. A passkey account sends to another passkey account and to a classic account, a classic account sends to a passkey account, and the sender and receiver change by exactly the amount. Sending to itself, the Landed contract, the token, its issuer, a classic address without the token, more than the account holds, or with another account's passkey is refused.",
+  guardians: "An account survives losing every passkey AND its recovery code, because its owner named three guardians, two of whom must agree. A stranger cannot approve, one guardian cannot approve twice, a passkey can cancel the approvals and a started recovery, and when two guardians agree the account waits and then the new passkey is its only passkey. Same address, same balance.",
+  deskrecovery: "An account whose owner opted in to recovery by ID check is recovered by someone who passes the ID provider's check as its owner: the ID desk starts the recovery, a passkey can cancel it, and after the wait the new passkey takes over. Needs the API started against a fake or real ID provider with ID_DESK_RECOVERY=on, so it is not in the full run.",
 };
 
 /** The one transaction that best stands for a scenario: where its check was settled, else its first step. */

@@ -5,6 +5,8 @@ import { LandedChain, REPO_ROOT, STATE_DIR, errorText, installCrashGuard, loadSt
 import { createApi } from "./app.js";
 import { deskFromEnv } from "./desk.js";
 import { recoveryDelayFromEnv } from "./accounts.js";
+import { assistantFromEnv } from "./assist.js";
+import { deskRecoveryFromEnv } from "./deskRecovery.js";
 
 installCrashGuard("api");
 
@@ -24,11 +26,29 @@ if (desk.problems.length > 0) {
 }
 if (desk.provider) console.log(`[api] ID desk: ${desk.provider.label}`);
 
+// Recovery by ID check is off unless ID_DESK_RECOVERY=on, and never runs on the simulated desk: with a check that checks nothing, anyone could
+// type an ID number and take over an account that opted in. A setting that cannot be used stops the API (deskRecovery.ts).
+const deskRecovery = deskRecoveryFromEnv(process.env, desk.provider);
+for (const w of deskRecovery.warnings) console.log(`[api] ${w}`);
+if (deskRecovery.problems.length > 0) {
+  for (const p of deskRecovery.problems) console.error(`[api] Recovery by ID check settings: ${p}`);
+  process.exit(1);
+}
+
 // How long a started account recovery waits. A setting that cannot be used stops the API: a recovery delay of nothing would turn the
 // recovery code into a second owner key, and quietly using another number would hide that the setting was wrong.
 const recoveryDelay = recoveryDelayFromEnv(process.env, demoMode);
 if (recoveryDelay.problem) {
   console.error(`[api] ${recoveryDelay.problem}`);
+  process.exit(1);
+}
+
+// The Ask assistant always has its built-in rules. Claude takes part only when ASK_ASSISTANT=claude. Turned on without a key, the API stops:
+// running on rules alone would let the owner believe an AI was helping.
+const assist = assistantFromEnv(process.env, { log: rateLimited(console.log) });
+for (const w of assist.warnings) console.log(`[api] ${w}`);
+if (assist.problems.length > 0) {
+  for (const p of assist.problems) console.error(`[api] Ask assistant settings: ${p}`);
   process.exit(1);
 }
 
@@ -40,6 +60,8 @@ const { app, indexTick, recoveryTick } = createApi({
   demoMode,
   idProvider: desk.provider,
   recoveryDelaySeconds: recoveryDelay.seconds,
+  assistant: assist.assistant,
+  deskRecovery: deskRecovery.offered,
   webDist: join(REPO_ROOT, "apps", "web", "dist"),
 });
 

@@ -28,6 +28,7 @@
     "smoke": "tsx scripts/smoke.ts",
     "agent": "tsx scripts/agent.ts",
     "fake-dojah": "tsx scripts/fake-dojah.ts",
+    "fake-anthropic": "tsx scripts/fake-anthropic.ts",
     "upgrade": "tsx scripts/upgrade.ts",
     "phone": "tsx scripts/phone.ts",
     "ui-tour": "tsx scripts/ui-tour.ts"

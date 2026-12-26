@@ -199,7 +199,7 @@ export function Landing({ info, signedIn }: { info: Info | null; signedIn: boole
               <a href={REPO} target="_blank" rel="noreferrer" className="text-action">Read the code <ExternalIcon size={14} /></a>
             </div>
             <p className="caption lp-rise lp-honest" style={{ "--d": 360 } as CSSProperties}>
-              Testnet demo. The checkers in the demo zone are simulated and the token is a test token. No real money moves.
+              Testnet demo with a test token. No real money moves.
             </p>
           </div>
           <div className="lp-hero-art lp-rise" style={{ "--d": 200 } as CSSProperties}>

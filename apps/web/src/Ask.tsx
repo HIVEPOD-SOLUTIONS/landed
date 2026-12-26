@@ -7,6 +7,9 @@ import { KeyIcon } from "./icons";
 import { Notifications } from "./Notifications";
 import { DemoKeyBackup } from "./DemoKeyBackup";
 import { RecoveryCard } from "./RecoveryCard";
+import { RecoveryWays } from "./RecoveryWays";
+import { AskAssistant } from "./AskAssistant";
+import { SendTokens } from "./SendTokens";
 import { authorize, getTestTokens, newDemoKey, signOut, type Session } from "./session";
 
 const fail = (e: unknown, fallback: string): string =>
@@ -79,7 +82,9 @@ export function AccountPanel({ info, session, onBalance }: { info: Info | null; 
       {session.kind === "demo-key" && <DemoKeyBackup />}
       {msg && <Notice kind="info">{msg}</Notice>}
     </section>
+    <SendTokens session={session} code={code} balance={balance} onSent={refresh} />
     {session.kind === "passkey" && <RecoveryCard info={info} session={session} />}
+    {session.kind === "passkey" && <RecoveryWays info={info} session={session} />}
     <Notifications info={info} session={session} />
     </>
   );
@@ -263,6 +268,17 @@ export function Ask({ info, session, onAsked }: { info: Info | null; session: Se
           <span className="label">Yes/no question</span>
           <input id="question" className="input" value={question} onChange={(e) => { setQuestion(e.target.value); setPreset(""); setDraft(null); }} maxLength={200} required placeholder="Is the roof on the building?" autoComplete="off" />
         </label>
+        {question.trim() !== "" && (
+          <AskAssistant
+            ai={info?.features?.assistant?.ai ?? null}
+            fake={info?.features?.assistant?.fake === true}
+            place={place}
+            question={question}
+            fee={fee}
+            onUseQuestion={(q) => { setQuestion(q); setPreset(""); setDraft(null); }}
+            onUseFee={(n) => { setFee(String(n)); setDraft(null); }}
+          />
+        )}
         {info?.demo_mode && hasSimulated && preset === "" && (
           <Notice kind="warn">The checkers in this zone are simulated. They cannot visit a real place, so they answer yes to a question of your own. For a real answer, real people have to be checkers: see Be a checker.</Notice>
         )}

@@ -13,11 +13,12 @@ import PhoneCheck from "./PhoneCheck";
 import { Notice } from "./ui";
 import { ExternalIcon, LandedMark, NavIcon } from "./icons";
 import { Auth } from "./Auth";
+import { HelpFriend } from "./HelpFriend";
 import { Landing } from "./Landing";
 import { signOut, useSession } from "./session";
 import "./landing.css";
 
-type Route = { name: "home" } | { name: "signin" } | { name: "ask" } | { name: "checker" } | { name: "network" } | { name: "phone-check" } | { name: "agent" } | { name: "notifications" } | { name: "check"; id: string };
+type Route = { name: "home" } | { name: "signin" } | { name: "ask" } | { name: "checker" } | { name: "network" } | { name: "phone-check" } | { name: "agent" } | { name: "notifications" } | { name: "help"; request: string } | { name: "check"; id: string };
 
 function parse(hash: string): Route {
   const m = /^#\/check\/([0-9a-f]{64})$/.exec(hash);
@@ -29,6 +30,17 @@ function parse(hash: string): Route {
   if (hash === "#/phone-check") return { name: "phone-check" };
   if (hash === "#/agent") return { name: "agent" };
   if (hash === "#/notifications") return { name: "notifications" };
+  // A guardian's page. The help request a friend sent may ride along in the address: #/help/<the request, encoded>.
+  const help = /^#\/help(?:\/(.*))?$/.exec(hash);
+  if (help) {
+    let request = "";
+    try {
+      request = decodeURIComponent(help[1] ?? "");
+    } catch {
+      request = help[1] ?? "";
+    }
+    return { name: "help", request };
+  }
   return { name: "home" };
 }
 
@@ -138,7 +150,7 @@ export function App() {
 
   if (route.name === "home") return <Landing info={info} signedIn={session !== null} />;
 
-  const needsAccount = route.name === "ask" || route.name === "checker" || route.name === "notifications";
+  const needsAccount = route.name === "ask" || route.name === "checker" || route.name === "notifications" || route.name === "help";
   const wide = route.name === "network" || route.name === "signin" || (needsAccount && !session);
   const page = (
     <main className={wide ? "col-wide" : "col"} key={route.name === "check" ? route.id : route.name}>
@@ -167,10 +179,16 @@ export function App() {
             <p className="support">What happened on your checks. Turn on alerts below to hear about it when this page is closed.</p>
           </header>
         )}
+        {route.name === "help" && session && (
+          <header className="stack-8">
+            <h1 className="page-heading">Help a friend recover</h1>
+            <p className="support">You are one of their guardians. Approve only what they told you, themselves, is theirs.</p>
+          </header>
+        )}
         {(route.name === "signin" || (needsAccount && !session)) && (
           <header className="stack-8">
             <h1 className="page-heading">Sign in to Landed</h1>
-            <p className="support">{route.name === "ask" ? "Sign in with a passkey to ask a question." : route.name === "checker" ? "Sign in with a passkey to be a checker." : route.name === "notifications" ? "Sign in with a passkey to see your notifications." : "Landed uses passkeys instead of passwords."}</p>
+            <p className="support">{route.name === "ask" ? "Sign in with a passkey to ask a question." : route.name === "checker" ? "Sign in with a passkey to be a checker." : route.name === "notifications" ? "Sign in with a passkey to see your notifications." : route.name === "help" ? "Sign in with your passkey to help a friend recover their account." : "Landed uses passkeys instead of passwords."}</p>
           </header>
         )}
         {infoError && (
@@ -182,6 +200,7 @@ export function App() {
         {route.name === "ask" && (session ? <Ask info={info} session={session} onAsked={asked} /> : <Auth />)}
         {route.name === "checker" && (session ? <Checker info={info} session={session} /> : <Auth />)}
         {route.name === "notifications" && (session ? <NotificationsPage info={info} session={session} /> : <Auth />)}
+        {route.name === "help" && (session ? <HelpFriend session={session} initial={route.request} /> : <Auth />)}
         {route.name === "network" && <Network info={info} />}
         {route.name === "phone-check" && <PhoneCheck />}
         {route.name === "agent" && <Agent info={info} onBought={asked} />}
@@ -218,7 +237,7 @@ export function App() {
             </nav>
             <div className="lp-nav-cta">
               <span className="env-pill banner public-pill" role="note" title="Stellar testnet. The checkers in the demo zone are simulated. No real money.">
-                Testnet · simulated checkers
+                Testnet demo
               </span>
               {!onAuth && <a href="#/signin" className="btn btn-primary btn-compact">Sign in</a>}
             </div>
@@ -293,7 +312,7 @@ export function App() {
           <div className="topbar-right">
             {session && <Bell account={session.account} />}
             <span className="env-pill banner" role="note" title="Stellar testnet. The checkers in the demo zone are simulated. No real money.">
-              Testnet · simulated checkers
+              Testnet demo
             </span>
           </div>
         </header>

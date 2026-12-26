@@ -33,12 +33,14 @@ export interface Info {
     /** Which ID desk this server runs and what the page must ask for. Absent from a server that predates the choice: simulated. */
     identity_desk?: { label: string; needs_selfie: boolean; id_name: string; simulated: boolean; checks?: string };
     /** Account recovery: how long a started recovery waits, and how many passkeys one account holds. Absent from a server that predates it. */
-    recovery?: { delay_seconds: number; max_passkeys: number };
+    recovery?: { delay_seconds: number; max_passkeys: number; guardians?: { max: number }; desk?: { offered: boolean; label: string; simulated: boolean } };
     private_draw: boolean;
     location: boolean;
     appeals: { bond_multiple: number; window_seconds: string; panel: number };
     x402?: { route: string; network: string; scheme: string; asset: string; pay_to: string };
     push?: { public_key: string };
+    /** The Ask assistant. Its built-in rules are always there; `ai` is the model's name when Claude is on, and null when it is not. `fake`: the "Claude" is a test server on the owner's machine. */
+    assistant?: { ai: string | null; fake?: boolean };
   };
   labels: string[];
 }
@@ -238,7 +240,7 @@ export interface Roles {
   upgrade: { delay_seconds: number | null; pending: boolean | null };
   examiner: { address: string; held_here: boolean } | null;
   /** `simulated` is true while nothing real is checked: the simulated desk, a provider's sandbox, or a fake. */
-  desk: { public_key: string; set_on_chain: boolean; simulated: boolean; label: string; provider: string | null; held_here: boolean };
+  desk: { public_key: string; set_on_chain: boolean; simulated: boolean; label: string; provider: string | null; held_here: boolean; /** This server lets the desk start a recovery of an account whose owner opted in. Absent from a server that predates it. */ recovery?: boolean };
   keepers: string[];
   sponsor: string;
   gateway: string;
@@ -255,8 +257,42 @@ export interface AccountStatus {
   recovery: { enabled: boolean; delay_seconds: number | null };
   /** A started recovery: this passkey replaces all the others at `ready_at` (ledger time, seconds). */
   pending: { signer: string; ready_at: number } | null;
+  /** The account has the guardian and ID-check functions. A version 2 account made before they existed does not. Absent from an older server. */
+  extended?: boolean;
+  /** Who may help recover without a passkey or code, how many must agree, and how long a recovery they start waits. */
+  guardians?: { addresses: string[]; threshold: number; delay_seconds: number } | null;
+  /** Guardian approvals that still count: `signer` is the id of the new passkey they approved. */
+  approvals?: { guardian: string; signer: string; at: number }[];
+  /** Recovery by ID check: turned on for this account, and whether it is the ID desk this server runs. */
+  desk?: { enabled: boolean; delay_seconds: number | null; ours: boolean };
+  /** This server offers recovery by ID check (it has a real ID provider and the owner switched it on). */
+  desk_offered?: boolean;
   server_time: number;
 }
+
+/** What a passed ID check earns: the account that identity is tied to, and a token to start the recovery with. */
+export interface DeskRecoveryCheck {
+  account: string;
+  token: string;
+  expires_in: number;
+  delay_seconds: number;
+  /** The provider's data is made up (a sandbox or a fake): nobody was really verified. */
+  simulated: boolean;
+  label: string;
+}
+
+/** What the Ask assistant says about a question. It is advice: nothing here changes the question or the fee until the person presses a button. */
+export interface AssistResult {
+  /** "ai": Claude took part. "rules": only the built-in checks ran. */
+  mode: "ai" | "rules";
+  question: string | null;
+  fee: { amount: number; why: string } | null;
+  warnings: string[];
+  note: string | null;
+}
+
+/** What sending tokens needs signed: a passkey account signs an authorisation (the sponsor pays), a demo key signs the whole transaction. */
+export type TransferPrep = ({ kind: "sponsored" } & SponsoredPrep) | { kind: "classic"; xdr: string; network_passphrase: string };
 
 export interface IdentityProof {
   identity: string;
@@ -374,6 +410,8 @@ type Tx = { hash: string; explorer_url: string };
 
 export const api = {
   info: () => req<Info>("GET", "/v1/info"),
+  /** Check a question, and ask for a clearer wording and a fee. The place and question are sent to Anthropic only when the server runs the AI part. */
+  assist: (b: { place: string; question: string; fee?: number }) => req<AssistResult>("POST", "/v1/ask/assist", b),
   draft: (b: { requester: string; zone: number; place: string; place_id?: string; question: string; fee: string; consent: boolean; scenario?: string; private?: boolean; location?: Geo }) => req<Draft>("POST", "/v1/checks", b),
   check: (id: string) => req<Snapshot>("GET", `/v1/checks/${id}`),
   recent: (requester: string) => req<{ checks: { id: string; zone_name: string; place: string; question: string; fee: string; created_at: number; status: CheckStatus; answer: Answer }[] }>("GET", `/v1/checks?requester=${requester}`),
@@ -391,7 +429,11 @@ export const api = {
   submit: (xdr: string) => req<Tx>("POST", "/v1/transactions", { xdr }),
   /** For a passkey account: the sponsor pays, the passkey signs the authorisation. */
   sponsoredPrepare: (b: Action & { caller: string }) => req<SponsoredPrep>("POST", "/v1/sponsored/prepare", b),
-  sponsoredSubmit: (xdr: string, validUntil: number, signatures: { index: number; signature_scval: string }[]) => req<Tx & { fee_paid_by: string }>("POST", "/v1/sponsored/submit", { xdr, valid_until: validUntil, signatures }),
+  /** `backup`: an encrypted copy of a sealed answer (backup.ts), kept with the seal; the server cannot read it. */
+  sponsoredSubmit: (xdr: string, validUntil: number, signatures: { index: number; signature_scval: string }[], backup?: { check_id: string; blob: string }) =>
+    req<Tx & { fee_paid_by: string; backed_up?: boolean }>("POST", "/v1/sponsored/submit", { xdr, valid_until: validUntil, signatures, ...(backup ? { backup } : {}) }),
+  /** The encrypted copy of a checker's sealed answer, if one was kept, and the commitment sealed on chain (to check what is restored against). */
+  sealedBackup: (checkId: string, checker: string) => req<{ has_backup: boolean; blob: string | null; commitment: string | null; state: string | null }>("GET", `/v1/checks/${checkId}/sealed-backup?checker=${checker}`),
   /** Opening a sealed answer needs no signature: the salt is the proof. The photo goes with it. */
   reveal: (id: string, b: { checker: string; yes: boolean; salt: string; evidence_hash: string; data?: string } & Partial<ReadingBody>) => req<Tx & { evidence_stored: boolean; evidence_note: string | null }>("POST", `/v1/checks/${id}/reveal`, b),
   evidence: (b: { check_id: string; checker: string; data: string }) => req<{ hash: string; url: string }>("POST", "/v1/evidence", b),
@@ -404,7 +446,15 @@ export const api = {
   account: (account: string) => req<AccountStatus>("GET", `/v1/accounts/${account}`),
   /** A change to the account (add or remove a passkey, set or cancel the recovery code, start a recovery): sign what comes back, then send it with `sponsoredSubmit`. */
   accountPrepare: (account: string, b: Record<string, unknown>) => req<SponsoredPrep>("POST", `/v1/accounts/${account}/prepare`, b),
+  /** A guardian approves a recovery of `account` to the new passkey: sign what comes back with the GUARDIAN's passkey, then send it with `sponsoredSubmit`. */
+  accountApprove: (account: string, b: { guardian: string; credential_id: string; public_key: string }) => req<SponsoredPrep>("POST", `/v1/accounts/${account}/approve`, b),
+  /** Recovery by ID check, step one: the ID number and a live selfie. The picture is sent once and not kept. */
+  deskRecoverVerify: (b: { document: string; selfie: string }) => req<DeskRecoveryCheck>("POST", "/v1/recover/desk/verify", b),
+  /** Step two: the new passkey, with the token from step one. The ID desk starts the recovery. */
+  deskRecoverStart: (b: { token: string; credential_id: string; public_key: string }) => req<{ hash: string; explorer_url: string; account: string; ready_at: number | null }>("POST", "/v1/recover/desk/start", b),
   finishRecovery: (account: string) => req<Tx>("POST", `/v1/accounts/${account}/finish-recovery`, {}),
+  /** Send the token to another wallet address: `amount` is in the token's smallest unit (7 decimals). Sign what comes back. */
+  transfer: (b: { from: string; to: string; amount: string }) => req<TransferPrep>("POST", "/v1/transfers", b),
   // --- demo only ---
   walletPrepare: (pub: string) => req<{ needs_trustline: boolean; xdr?: string; network_passphrase?: string }>("POST", "/demo/wallet/prepare", { public: pub }),
   walletFund: (pub: string) => req<{ funded: boolean; balance: string }>("POST", "/demo/wallet/fund", { public: pub }),

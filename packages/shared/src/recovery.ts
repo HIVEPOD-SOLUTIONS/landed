@@ -9,13 +9,17 @@
 // passkey say which account it belongs to.
 
 import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
-import { bytes, option, structScVal, sym, u64 } from "./encoding.js";
+import { addr, bytes, option, structScVal, sym, u32, u64 } from "./encoding.js";
 import type { PasskeyAssertion } from "./passkey.js";
 
 /** Most passkeys one account holds (`MAX_SIGNERS` in the contract). */
 export const MAX_PASSKEYS = 5;
 /** The shortest recovery delay the contract accepts, in seconds (`MIN_DELAY` in the contract). */
 export const MIN_RECOVERY_DELAY_S = 60;
+/** Most guardians one account names (`MAX_GUARDIANS` in the contract). */
+export const MAX_GUARDIANS = 5;
+/** How long a guardian's approval counts, in seconds (`APPROVAL_WINDOW` in the contract): a week. */
+export const APPROVAL_WINDOW_S = 7 * 86_400;
 
 // ---------------------------------------------------------------- what the contract is given
 
@@ -31,6 +35,12 @@ export function passkeySignatureV2ScVal(keyId: Uint8Array, a: PasskeyAssertion):
 export function recoverySignatureScVal(signature: Uint8Array): xdr.ScVal {
   if (signature.length !== 64) throw new Error("an ed25519 signature is 64 bytes");
   return xdr.ScVal.scvVec([sym("Recovery"), bytes(signature)]);
+}
+
+/** The v2 account's `Signature::Desk`: the ID desk key's ed25519 signature over the authorisation payload. Accepted only for `start_desk_recovery`. */
+export function deskSignatureScVal(signature: Uint8Array): xdr.ScVal {
+  if (signature.length !== 64) throw new Error("an ed25519 signature is 64 bytes");
+  return xdr.ScVal.scvVec([sym("Desk"), bytes(signature)]);
 }
 
 /** One passkey as the account stores it: `id` is SHA-256 of the credential id, `key` the 65-byte uncompressed P-256 point. */
@@ -49,6 +59,62 @@ export function recoveryScVal(key: Uint8Array, delaySeconds: number): xdr.ScVal 
 
 /** `Option<Recovery>` for a call or a constructor. */
 export const optionalRecoveryScVal = (key: Uint8Array | null, delaySeconds: number): xdr.ScVal => option(key ? recoveryScVal(key, delaySeconds) : null);
+
+/**
+ * The account's guardians: who may help, how many of them must agree, and how many seconds a recovery they start waits. The
+ * same checks the contract makes, so a mistake is caught before a signature is asked for. Guardians are contract accounts (C…).
+ */
+export function guardianSetScVal(guardians: string[], threshold: number, delaySeconds: number): xdr.ScVal {
+  if (guardians.length < 1 || guardians.length > MAX_GUARDIANS) throw new Error(`an account has one to ${MAX_GUARDIANS} guardians`);
+  if (guardians.some((g) => !StrKey.isValidContract(g))) throw new Error("a guardian is a contract account (C…)");
+  if (new Set(guardians).size !== guardians.length) throw new Error("a guardian is named once");
+  if (!Number.isInteger(threshold) || threshold < 1 || threshold > guardians.length) throw new Error("the threshold is from one to the number of guardians");
+  if (!Number.isInteger(delaySeconds) || delaySeconds < MIN_RECOVERY_DELAY_S) throw new Error(`a recovery delay is at least ${MIN_RECOVERY_DELAY_S} seconds`);
+  return structScVal({ guardians: xdr.ScVal.scvVec(guardians.map(addr)), threshold: u32(threshold), delay: u64(BigInt(delaySeconds)) });
+}
+
+/** `Option<GuardianSet>`: null removes the guardians. */
+export const optionalGuardianSetScVal = (set: { guardians: string[]; threshold: number } | null, delaySeconds: number): xdr.ScVal => option(set ? guardianSetScVal(set.guardians, set.threshold, delaySeconds) : null);
+
+// ---------------------------------------------------------------- asking guardians for help
+
+export const HELP_REQUEST_PREFIX = "LANDED-HELP-1";
+
+/** Four characters that catch a request damaged on its way through a chat. Not a secret: a typo guard. */
+function helpCheck(account: string, credentialId: string, publicKey: string): string {
+  const c = crc32(new TextEncoder().encode(`${HELP_REQUEST_PREFIX}:${account}:${credentialId}:${publicKey}`));
+  return base32Encode(Uint8Array.from([(c >>> 24) & 255, (c >>> 16) & 255, (c >>> 8) & 255])).slice(0, 4);
+}
+
+/**
+ * The line a person who lost every passkey sends to their guardians: the account to recover and the NEW passkey (made on their new
+ * device) to put in its place. Nothing in it is secret. A guardian who approves it is saying "this new passkey is my friend", so
+ * the guardian must check by another route (a call) that it really is.
+ */
+export function formatHelpRequest(account: string, credentialId: string, publicKeyHex: string): string {
+  if (!StrKey.isValidContract(account)) throw new Error("a help request names a contract account (C…)");
+  if (!/^[A-Za-z0-9_-]{16,1400}$/.test(credentialId)) throw new Error("a credential id is base64url");
+  if (!/^04[0-9a-f]{128}$/.test(publicKeyHex)) throw new Error("a passkey key is 130 hex characters");
+  return `${HELP_REQUEST_PREFIX}:${account}:${credentialId}:${publicKeyHex}:${helpCheck(account, credentialId, publicKeyHex)}`;
+}
+
+export type ParsedHelpRequest = { ok: true; account: string; credentialId: string; publicKey: string } | { ok: false; reason: string };
+
+/** Read a help request back from whatever a guardian pasted: the line, or a message around it. Spaces and line breaks inside it are dropped. */
+export function parseHelpRequest(text: string): ParsedHelpRequest {
+  const at = text.indexOf(HELP_REQUEST_PREFIX);
+  if (at < 0) return { ok: false, reason: `That is not a Landed help request. Paste the whole line that starts with ${HELP_REQUEST_PREFIX}.` };
+  const line = text.slice(at).split(/\s+/).join("");
+  const parts = line.split(":");
+  if (parts.length < 5) return { ok: false, reason: "The help request is cut short. Paste the whole line, with its five parts." };
+  const [, account, credentialId, publicKey, check] = parts as [string, string, string, string, string];
+  if (!StrKey.isValidContract(account)) return { ok: false, reason: "The account address in the help request is not valid." };
+  if (!/^[A-Za-z0-9_-]{16,1400}$/.test(credentialId)) return { ok: false, reason: "The passkey id in the help request is not valid." };
+  if (!/^04[0-9a-f]{128}$/i.test(publicKey)) return { ok: false, reason: "The passkey key in the help request is not valid." };
+  const key = publicKey.toLowerCase();
+  if (check.slice(0, 4).toUpperCase() !== helpCheck(account, credentialId, key)) return { ok: false, reason: "The help request has a typo or was cut: its check does not match. Ask for it again." };
+  return { ok: true, account, credentialId, publicKey: key };
+}
 
 // ---------------------------------------------------------------- the recovery code
 

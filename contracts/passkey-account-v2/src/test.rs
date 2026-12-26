@@ -6,7 +6,7 @@ use p256::ecdsa::{Signature as P256Signature, SigningKey};
 use sha2::{Digest, Sha256};
 use soroban_sdk::{
     auth::ContractContext,
-    testutils::{Address as _, Ledger},
+    testutils::{Address as _, Ledger, MockAuth, MockAuthInvoke},
     Address, IntoVal, Val,
 };
 use std::string::String;
@@ -74,6 +74,18 @@ fn assertion(env: &Env, p: &Passkey, challenge: &[u8; 32], flags: u8, cdj_challe
 
 fn recovery_sig(env: &Env, k: &EdKey, payload: &[u8; 32]) -> Signature {
     Signature::Recovery(BytesN::from_array(env, &k.sign(payload).to_bytes()))
+}
+
+fn desk_sig(env: &Env, k: &EdKey, payload: &[u8; 32]) -> Signature {
+    Signature::Desk(BytesN::from_array(env, &k.sign(payload).to_bytes()))
+}
+
+fn guardians_of(env: &Env, who: &[&Address], threshold: u32, delay: u64) -> GuardianSet {
+    let mut guardians: Vec<Address> = Vec::new(env);
+    for g in who {
+        guardians.push_back((*g).clone());
+    }
+    GuardianSet { guardians, threshold, delay }
 }
 
 /// What the host hands `__check_auth`: one authorised call on `contract`.
@@ -428,4 +440,348 @@ fn the_recovery_signature_must_be_the_current_keys_over_this_payload() {
     // And with no recovery key at all there is nothing to sign with.
     a.set_recovery(&None);
     assert_eq!(check(&env, &id, &payload, &recovery_sig(&env, &code, &payload), &start), Err(Ok(Error::NoRecovery)));
+}
+
+// ---------------------------------------------------------------- guardians
+
+#[test]
+fn guardians_are_named_by_a_passkey_and_checked() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (id, a) = new_account(&env, &passkey(), None);
+    let (g1, g2, g3) = (Address::generate(&env), Address::generate(&env), Address::generate(&env));
+    a.set_guardians(&Some(guardians_of(&env, &[&g1, &g2, &g3], 2, 3600)));
+    assert_eq!(a.guardians(), Some(guardians_of(&env, &[&g1, &g2, &g3], 2, 3600)));
+    assert_eq!(a.status_ext().3, a.guardians());
+
+    // None, too many, a repeat, the account itself, a threshold nobody can meet.
+    assert_eq!(a.try_set_guardians(&Some(guardians_of(&env, &[], 1, 3600))), Err(Ok(Error::BadGuardians)));
+    let six: std::vec::Vec<Address> = (0..6).map(|_| Address::generate(&env)).collect();
+    let refs: std::vec::Vec<&Address> = six.iter().collect();
+    assert_eq!(a.try_set_guardians(&Some(guardians_of(&env, &refs, 2, 3600))), Err(Ok(Error::BadGuardians)));
+    assert_eq!(a.try_set_guardians(&Some(guardians_of(&env, &[&g1, &g1], 1, 3600))), Err(Ok(Error::BadGuardians)));
+    assert_eq!(a.try_set_guardians(&Some(guardians_of(&env, &[&g1, &id], 1, 3600))), Err(Ok(Error::BadGuardians)));
+    assert_eq!(a.try_set_guardians(&Some(guardians_of(&env, &[&g1, &g2], 0, 3600))), Err(Ok(Error::BadGuardians)));
+    assert_eq!(a.try_set_guardians(&Some(guardians_of(&env, &[&g1, &g2], 3, 3600))), Err(Ok(Error::BadGuardians)));
+    // A delay of nothing would let the guardians act at once.
+    assert_eq!(a.try_set_guardians(&Some(guardians_of(&env, &[&g1], 1, MIN_DELAY - 1))), Err(Ok(Error::DelayTooShort)));
+    // Five is allowed, and so is removing them all.
+    let five: std::vec::Vec<Address> = (0..5).map(|_| Address::generate(&env)).collect();
+    let refs: std::vec::Vec<&Address> = five.iter().collect();
+    a.set_guardians(&Some(guardians_of(&env, &refs, 5, MIN_DELAY)));
+    a.set_guardians(&None);
+    assert_eq!(a.guardians(), None);
+}
+
+#[test]
+fn guardian_and_desk_changes_need_the_accounts_own_authorisation() {
+    let env = Env::default();
+    let (_, a) = new_account(&env, &passkey(), None);
+    let g = Address::generate(&env);
+    assert!(a.try_set_guardians(&Some(guardians_of(&env, &[&g], 1, 3600))).is_err());
+    assert!(a.try_set_desk(&Some(recovery_of(&env, &ed_key(), 3600))).is_err());
+}
+
+#[test]
+fn guardians_who_agree_start_a_recovery_that_waits_and_then_replaces_every_passkey() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(2_000_000);
+    let (old, fresh) = (passkey(), passkey());
+    let code = ed_key();
+    let (id, a) = new_account(&env, &old, Some(recovery_of(&env, &code, 3600)));
+    let (g1, g2, g3) = (Address::generate(&env), Address::generate(&env), Address::generate(&env));
+    a.set_guardians(&Some(guardians_of(&env, &[&g1, &g2, &g3], 2, 7200)));
+    let want = signer_of(&env, &fresh);
+
+    // One of two is not enough, and it is visible.
+    a.approve_recovery(&g1, &want);
+    assert_eq!(a.pending(), None);
+    let open = a.status_ext().4;
+    assert_eq!(open.len(), 1);
+    assert_eq!(open.get(0).unwrap(), Approval { guardian: g1.clone(), signer: want.clone(), at: 2_000_000 });
+
+    // The second starts it, with the guardians' delay (not the recovery code's), and clears the open approvals.
+    env.ledger().set_timestamp(2_000_100);
+    a.approve_recovery(&g2, &want);
+    assert_eq!(a.pending(), Some(Pending { signer: want.clone(), ready_at: 2_000_100 + 7200 }));
+    assert_eq!(a.status_ext().4.len(), 0);
+
+    env.ledger().set_timestamp(2_000_100 + 7199);
+    assert_eq!(a.try_finish_recovery(), Err(Ok(Error::NotReady)));
+    env.ledger().set_timestamp(2_000_100 + 7200);
+    a.finish_recovery();
+    assert_eq!(a.signers(), Vec::from_array(&env, [want.clone()]));
+    // The recovery code is cleared by any recovery; the guardians stay, they are the owner's standing choice.
+    assert_eq!(a.recovery(), None);
+    assert!(a.guardians().is_some());
+    let payload = [6u8; 32];
+    assert!(check(&env, &id, &payload, &assertion(&env, &fresh, &payload, 0x01, None), &[any_call(&env)]).is_ok());
+    assert_eq!(check(&env, &id, &payload, &assertion(&env, &old, &payload, 0x01, None), &[any_call(&env)]), Err(Ok(Error::UnknownSigner)));
+}
+
+#[test]
+fn only_a_guardian_can_approve_and_only_when_there_are_guardians() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, a) = new_account(&env, &passkey(), None);
+    let (g, stranger) = (Address::generate(&env), Address::generate(&env));
+    let want = signer_of(&env, &passkey());
+    assert_eq!(a.try_approve_recovery(&g, &want), Err(Ok(Error::NoGuardians)));
+    a.set_guardians(&Some(guardians_of(&env, &[&g], 1, 3600)));
+    assert_eq!(a.try_approve_recovery(&stranger, &want), Err(Ok(Error::NotGuardian)));
+    // The account itself is not a guardian either.
+    assert_eq!(a.try_approve_recovery(&a.address, &want), Err(Ok(Error::NotGuardian)));
+    a.approve_recovery(&g, &want);
+    assert!(a.pending().is_some());
+}
+
+#[test]
+fn an_approval_needs_the_guardians_own_authorisation_not_the_accounts() {
+    let env = Env::default();
+    let (id, a) = new_account(&env, &passkey(), None);
+    let (g1, g2) = (Address::generate(&env), Address::generate(&env));
+    env.mock_all_auths();
+    a.set_guardians(&Some(guardians_of(&env, &[&g1, &g2], 1, 3600)));
+    let want = signer_of(&env, &passkey());
+    // Nobody authorised anything: refused.
+    env.set_auths(&[]);
+    assert!(a.try_approve_recovery(&g1, &want).is_err());
+    // Guardian 2 authorising a call that names guardian 1: refused.
+    let args = (g1.clone(), want.clone()).into_val(&env);
+    env.mock_auths(&[MockAuth { address: &g2, invoke: &MockAuthInvoke { contract: &id, fn_name: "approve_recovery", args, sub_invokes: &[] } }]);
+    assert!(a.try_approve_recovery(&g1, &want).is_err());
+    // Guardian 1 authorising exactly this call: accepted.
+    let args = (g1.clone(), want.clone()).into_val(&env);
+    env.mock_auths(&[MockAuth { address: &g1, invoke: &MockAuthInvoke { contract: &id, fn_name: "approve_recovery", args, sub_invokes: &[] } }]);
+    a.approve_recovery(&g1, &want);
+    assert!(a.pending().is_some());
+}
+
+#[test]
+fn a_guardian_has_one_live_approval_and_it_moves_when_they_approve_another_passkey() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, a) = new_account(&env, &passkey(), None);
+    let (g1, g2, g3) = (Address::generate(&env), Address::generate(&env), Address::generate(&env));
+    a.set_guardians(&Some(guardians_of(&env, &[&g1, &g2, &g3], 2, 3600)));
+    let (mine, theirs) = (signer_of(&env, &passkey()), signer_of(&env, &passkey()));
+
+    a.approve_recovery(&g1, &theirs);
+    assert_eq!(a.try_approve_recovery(&g1, &theirs), Err(Ok(Error::AlreadyApproved)));
+    // g1 changes its mind: the approval for `theirs` is gone, one for `mine` stands.
+    a.approve_recovery(&g1, &mine);
+    assert_eq!(a.status_ext().4.len(), 1);
+    // g2 approves `theirs`: only g2 stands for it, so nothing starts.
+    a.approve_recovery(&g2, &theirs);
+    assert_eq!(a.pending(), None);
+    // g3 approves `mine`: now two stand for `mine`.
+    a.approve_recovery(&g3, &mine);
+    assert_eq!(a.pending().unwrap().signer, mine);
+}
+
+#[test]
+fn approvals_for_the_same_id_with_another_key_are_not_the_same_approval() {
+    // A guardian who wants its own key in place must not be able to ride on honest approvals of the same passkey id.
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, a) = new_account(&env, &passkey(), None);
+    let (g1, g2) = (Address::generate(&env), Address::generate(&env));
+    a.set_guardians(&Some(guardians_of(&env, &[&g1, &g2], 2, 3600)));
+    let honest = signer_of(&env, &passkey());
+    let mut swapped = signer_of(&env, &passkey());
+    swapped.id = honest.id.clone();
+    a.approve_recovery(&g1, &honest);
+    a.approve_recovery(&g2, &swapped);
+    assert_eq!(a.pending(), None);
+    assert_eq!(a.status_ext().4.len(), 2);
+}
+
+#[test]
+fn approvals_count_for_a_week() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(1_000);
+    let (_, a) = new_account(&env, &passkey(), None);
+    let (g1, g2) = (Address::generate(&env), Address::generate(&env));
+    a.set_guardians(&Some(guardians_of(&env, &[&g1, &g2], 2, 3600)));
+    let want = signer_of(&env, &passkey());
+    a.approve_recovery(&g1, &want);
+    // A moment before the week is out it still counts, and shows.
+    env.ledger().set_timestamp(1_000 + APPROVAL_WINDOW - 1);
+    assert_eq!(a.status_ext().4.len(), 1);
+    // At the week it no longer does: a second approval now is the only one, and starts nothing.
+    env.ledger().set_timestamp(1_000 + APPROVAL_WINDOW);
+    assert_eq!(a.status_ext().4.len(), 0);
+    a.approve_recovery(&g2, &want);
+    assert_eq!(a.pending(), None);
+    // g1 can approve again, and now both are live.
+    a.approve_recovery(&g1, &want);
+    assert!(a.pending().is_some());
+}
+
+#[test]
+fn a_passkey_can_stop_guardians_before_or_after_they_reach_the_threshold() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(500);
+    let (owner, thief) = (passkey(), passkey());
+    let (_, a) = new_account(&env, &owner, None);
+    let (g1, g2) = (Address::generate(&env), Address::generate(&env));
+    a.set_guardians(&Some(guardians_of(&env, &[&g1, &g2], 2, 3600)));
+    let want = signer_of(&env, &thief);
+    // Nothing to stop yet.
+    assert_eq!(a.try_cancel_recovery(), Err(Ok(Error::NoPending)));
+    // One approval is stopped by a cancel, and the second guardian then starts from nothing.
+    a.approve_recovery(&g1, &want);
+    a.cancel_recovery();
+    assert_eq!(a.status_ext().4.len(), 0);
+    a.approve_recovery(&g2, &want);
+    assert_eq!(a.pending(), None);
+    // A recovery that did start is stopped the same way, and stays stopped.
+    a.approve_recovery(&g1, &want);
+    assert!(a.pending().is_some());
+    a.cancel_recovery();
+    assert_eq!(a.pending(), None);
+    env.ledger().set_timestamp(500 + 100_000);
+    assert_eq!(a.try_finish_recovery(), Err(Ok(Error::NoPending)));
+    assert_eq!(a.signers(), Vec::from_array(&env, [signer_of(&env, &owner)]));
+}
+
+#[test]
+fn changing_the_guardians_stops_open_approvals_and_a_recovery_they_started() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, a) = new_account(&env, &passkey(), None);
+    let (g1, g2, g3) = (Address::generate(&env), Address::generate(&env), Address::generate(&env));
+    a.set_guardians(&Some(guardians_of(&env, &[&g1, &g2], 1, 3600)));
+    let want = signer_of(&env, &passkey());
+    a.approve_recovery(&g1, &want);
+    assert!(a.pending().is_some());
+    a.set_guardians(&Some(guardians_of(&env, &[&g2, &g3], 2, 3600)));
+    assert_eq!(a.pending(), None);
+    a.approve_recovery(&g2, &want);
+    assert_eq!(a.status_ext().4.len(), 1);
+    a.set_guardians(&None);
+    assert_eq!(a.status_ext().4.len(), 0);
+    assert_eq!(a.try_approve_recovery(&g2, &want), Err(Ok(Error::NoGuardians)));
+}
+
+#[test]
+fn the_whole_account_in_one_read() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(42);
+    let p = passkey();
+    let code = ed_key();
+    let (_, a) = new_account(&env, &p, Some(recovery_of(&env, &code, 3600)));
+    let (signers, recovery, pending, guardians, approvals, desk) = a.status_ext();
+    assert_eq!(signers, a.signers());
+    assert_eq!(recovery, a.recovery());
+    assert_eq!((pending, guardians, desk), (None, None, None));
+    assert_eq!(approvals.len(), 0);
+    let (g, desk) = (Address::generate(&env), ed_key());
+    a.set_guardians(&Some(guardians_of(&env, &[&g], 1, 3600)));
+    a.set_desk(&Some(recovery_of(&env, &desk, 900)));
+    let full = a.status_ext();
+    assert_eq!(full.3, Some(guardians_of(&env, &[&g], 1, 3600)));
+    assert_eq!(full.5, Some(recovery_of(&env, &desk, 900)));
+    assert_eq!(a.desk(), full.5);
+}
+
+// ---------------------------------------------------------------- the ID desk
+
+#[test]
+fn the_id_desk_key_may_start_a_desk_recovery_and_nothing_else() {
+    let env = Env::default();
+    let p = passkey();
+    let (id, a) = new_account(&env, &p, Some(recovery_of(&env, &ed_key(), 600)));
+    let desk = ed_key();
+    env.mock_all_auths();
+    a.set_desk(&Some(recovery_of(&env, &desk, 900)));
+    let payload = [4u8; 32];
+    let sig = desk_sig(&env, &desk, &payload);
+    // Starting a desk recovery of THIS account: accepted.
+    assert!(check(&env, &id, &payload, &sig, &[call(&env, &id, "start_desk_recovery")]).is_ok());
+    // Everything else, even with a perfect signature: refused. That includes the recovery code's own call.
+    for f in ["start_recovery", "add_signer", "remove_signer", "set_recovery", "set_desk", "set_guardians", "cancel_recovery", "finish_recovery", "approve_recovery"] {
+        assert_eq!(check(&env, &id, &payload, &sig, &[call(&env, &id, f)]), Err(Ok(Error::DeskNotAllowed)), "{f}");
+    }
+    assert_eq!(check(&env, &id, &payload, &sig, &[any_call(&env)]), Err(Ok(Error::DeskNotAllowed)));
+    assert_eq!(check(&env, &id, &payload, &sig, &[call(&env, &Address::generate(&env), "start_desk_recovery")]), Err(Ok(Error::DeskNotAllowed)));
+    assert_eq!(check(&env, &id, &payload, &sig, &[call(&env, &id, "start_desk_recovery"), any_call(&env)]), Err(Ok(Error::DeskNotAllowed)));
+    assert_eq!(check(&env, &id, &payload, &sig, &[]), Err(Ok(Error::DeskNotAllowed)));
+}
+
+#[test]
+fn the_desk_and_the_recovery_code_cannot_stand_in_for_each_other() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (id, a) = new_account(&env, &passkey(), None);
+    let (code, desk) = (ed_key(), ed_key());
+    a.set_recovery(&Some(recovery_of(&env, &code, 600)));
+    a.set_desk(&Some(recovery_of(&env, &desk, 900)));
+    let payload = [4u8; 32];
+    // The code may not start a desk recovery; the desk may not start a code recovery.
+    assert_eq!(check(&env, &id, &payload, &recovery_sig(&env, &code, &payload), &[call(&env, &id, "start_desk_recovery")]), Err(Ok(Error::RecoveryNotAllowed)));
+    assert_eq!(check(&env, &id, &payload, &desk_sig(&env, &desk, &payload), &[call(&env, &id, "start_recovery")]), Err(Ok(Error::DeskNotAllowed)));
+    // A key that is not the desk's, or a signature over another payload, is refused.
+    let start = [call(&env, &id, "start_desk_recovery")];
+    assert!(check(&env, &id, &payload, &desk_sig(&env, &ed_key(), &payload), &start).is_err());
+    assert!(check(&env, &id, &[5u8; 32], &desk_sig(&env, &desk, &payload), &start).is_err());
+    assert!(check(&env, &id, &payload, &desk_sig(&env, &code, &payload), &start).is_err());
+    // Without an opt-in there is no desk to sign with, and after taking it away the old signature is dead.
+    a.set_desk(&None);
+    assert_eq!(check(&env, &id, &payload, &desk_sig(&env, &desk, &payload), &start), Err(Ok(Error::NoDesk)));
+}
+
+#[test]
+fn a_desk_recovery_waits_its_delay_and_then_replaces_every_passkey() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(9_000);
+    let (old, fresh) = (passkey(), passkey());
+    let (id, a) = new_account(&env, &old, Some(recovery_of(&env, &ed_key(), 600)));
+    assert_eq!(a.try_start_desk_recovery(&signer_of(&env, &fresh)), Err(Ok(Error::NoDesk)));
+    a.set_desk(&Some(recovery_of(&env, &ed_key(), 300)));
+    a.start_desk_recovery(&signer_of(&env, &fresh));
+    assert_eq!(a.pending(), Some(Pending { signer: signer_of(&env, &fresh), ready_at: 9_300 }));
+    env.ledger().set_timestamp(9_299);
+    assert_eq!(a.try_finish_recovery(), Err(Ok(Error::NotReady)));
+    env.ledger().set_timestamp(9_300);
+    a.finish_recovery();
+    assert_eq!(a.signers(), Vec::from_array(&env, [signer_of(&env, &fresh)]));
+    assert_eq!(a.recovery(), None);
+    // The opt-in is the owner's standing choice, and survives.
+    assert!(a.desk().is_some());
+    let payload = [8u8; 32];
+    assert!(check(&env, &id, &payload, &assertion(&env, &fresh, &payload, 0x01, None), &[any_call(&env)]).is_ok());
+}
+
+#[test]
+fn a_passkey_can_cancel_a_desk_recovery() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (owner, thief) = (passkey(), passkey());
+    let (_, a) = new_account(&env, &owner, None);
+    a.set_desk(&Some(recovery_of(&env, &ed_key(), 120)));
+    a.start_desk_recovery(&signer_of(&env, &thief));
+    a.cancel_recovery();
+    assert_eq!(a.pending(), None);
+    assert_eq!(a.signers().len(), 1);
+}
+
+#[test]
+fn opting_in_to_the_desk_needs_a_real_delay_and_taking_it_away_stops_a_recovery_it_started() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, a) = new_account(&env, &passkey(), None);
+    assert_eq!(a.try_set_desk(&Some(recovery_of(&env, &ed_key(), MIN_DELAY - 1))), Err(Ok(Error::DelayTooShort)));
+    a.set_desk(&Some(recovery_of(&env, &ed_key(), MIN_DELAY)));
+    a.start_desk_recovery(&signer_of(&env, &passkey()));
+    assert!(a.pending().is_some());
+    a.set_desk(&None);
+    assert_eq!(a.pending(), None);
+    assert_eq!(a.desk(), None);
+    assert_eq!(a.try_start_desk_recovery(&signer_of(&env, &passkey())), Err(Ok(Error::NoDesk)));
 }

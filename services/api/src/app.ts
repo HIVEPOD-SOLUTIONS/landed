@@ -33,6 +33,7 @@ import {
   DEFAULT_GEO_RADIUS_M,
   DEMO_FEE,
   DEMO_PLACES,
+  DEMO_ZONES,
   DatabaseSync,
   EXPLORER_CONTRACT,
   EXPLORER_TX,
@@ -70,8 +71,10 @@ import {
   unhex,
   verifyLoginAssertion,
   credentialKeyId,
+  deskSignatureScVal,
   optionalRecoveryScVal,
   signerScVal,
+  MAX_GUARDIANS,
   MAX_PASSKEYS,
   type AppealView,
   type CheckView,
@@ -107,7 +110,11 @@ import { X402Refusal, readBodyCapped, registerX402, X402_ROUTE } from "./x402.js
 import { createNotifier, type Message } from "./notify.js";
 import { rolesOf } from "./roles.js";
 import { attest as deskAttest, describeDesk, slidingLimiter, type IdentityProvider } from "./desk.js";
-import { accountCall, accountErrorText, keysFor, loginCandidates, parseChange, readAccount, refuseChange } from "./accounts.js";
+import { accountCall, accountErrorText, keysFor, loginCandidates, parseChange, readAccount, refuseApproval, refuseChange } from "./accounts.js";
+import { createAssistant, parseAssistInput, type Assistant } from "./assist.js";
+import { checkStart, verifyForRecovery } from "./deskRecovery.js";
+import { backupFor } from "./sealedBackup.js";
+import { parseTransfer, refuseDestination } from "./transfers.js";
 import { generateVapidKeys, loadVapidKeys } from "./webpush.js";
 
 export interface ApiDeps {
@@ -121,6 +128,10 @@ export interface ApiDeps {
   idProvider?: IdentityProvider | null;
   /** Seconds a started account recovery waits before it can finish (RECOVERY_DELAY_S). Defaults to 120 on the demo and two days otherwise. */
   recoveryDelaySeconds?: number;
+  /** The Ask assistant. Without one only its built-in rules run: no AI, nothing sent to anyone. */
+  assistant?: Assistant;
+  /** Recovery by ID check is on (ID_DESK_RECOVERY=on with a real provider; main.ts has refused the other combinations). */
+  deskRecovery?: boolean;
   webDist?: string;
   fetchTimeoutMs?: number;
 }
@@ -133,6 +144,8 @@ export function createApi(deps: ApiDeps) {
   const s = deps.state;
   const chain = deps.chain;
   const recoveryDelay = deps.recoveryDelaySeconds ?? (deps.demoMode ? 120 : 172_800);
+  const assistant = deps.assistant ?? createAssistant({ create: null });
+  const deskOffered = deps.deskRecovery === true && (deps.idProvider ?? null) !== null;
   const db = new DatabaseSync(deps.dbPath);
   db.exec(`
     CREATE TABLE IF NOT EXISTS checks (
@@ -151,6 +164,8 @@ export function createApi(deps: ApiDeps) {
     CREATE TABLE IF NOT EXISTS claim_order (check_id TEXT NOT NULL, checker TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (check_id, checker));
     CREATE TABLE IF NOT EXISTS people (
       identity TEXT PRIMARY KEY, account TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS sealed_backups (
+      check_id TEXT NOT NULL, checker TEXT NOT NULL, blob TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (check_id, checker));
     CREATE TABLE IF NOT EXISTS recoveries (
       account TEXT PRIMARY KEY, signer TEXT NOT NULL, ready_at INTEGER NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, cancelled_at INTEGER);
   `);
@@ -494,7 +509,7 @@ export function createApi(deps: ApiDeps) {
         passphrase: s.network.passphrase,
         rpc: s.network.rpc,
         fee_payer: sponsor.public,
-        zones: s.zones.map((z) => ({ ...z, checkers: all.filter((m) => m.zone === z.id).length, on_duty: all.filter((m) => m.zone === z.id && m.profile.available && !m.profile.suspended).length })),
+        zones: s.zones.map((z) => ({ ...z, note: DEMO_ZONES.find((d) => d.id === z.id)?.note ?? z.note, checkers: all.filter((m) => m.zone === z.id).length, on_duty: all.filter((m) => m.zone === z.id && m.profile.available && !m.profile.suspended).length })),
         rules: r,
         places: deps.demoMode ? DEMO_PLACES.map(({ truth: _truth, sceneYes: _y, sceneNo: _n, ...p }) => p) : [],
         scenarios: deps.demoMode ? Object.entries(SCENARIOS).map(([id, v]) => ({ id, label: v.label, note: v.note })) : [],
@@ -502,7 +517,14 @@ export function createApi(deps: ApiDeps) {
         features: {
           x402: { route: X402_ROUTE, network: "stellar:testnet", scheme: "exact", asset: s.tokenId, pay_to: s.gateway.public },
           push: { public_key: notifier.publicKey },
-          recovery: { delay_seconds: recoveryDelay, max_passkeys: MAX_PASSKEYS },
+          recovery: {
+            delay_seconds: recoveryDelay,
+            max_passkeys: MAX_PASSKEYS,
+            guardians: { max: MAX_GUARDIANS },
+            // Recovery by ID check: offered only with a real provider and ID_DESK_RECOVERY=on. `simulated`: the provider's data is made up.
+            desk: { offered: deskOffered, label: deskInfo.label, simulated: deskInfo.simulated },
+          },
+          assistant: { ai: assistant.model, fake: assistant.fake },
           identity: (await chain.getAttester().catch(() => null)) !== null,
           identity_desk: { label: deskInfo.label, needs_selfie: deskInfo.needsSelfie, id_name: deskInfo.idName, simulated: deskInfo.simulated, checks: deskInfo.checks },
           private_draw: true,
@@ -996,7 +1018,7 @@ export function createApi(deps: ApiDeps) {
     const [all, online, totals, r] = await Promise.all([members(), simulatedOnline(), chain.getTotals().catch(() => null), rules()]);
     // A steady order (the contract's own list moves as checkers go on and off duty): simulated first, then by address.
     const rows = all.map((m) => checkerOut(m, online)).sort((x, y) => Number(y.simulated) - Number(x.simulated) || (x.simulated_id ?? x.address).localeCompare(y.simulated_id ?? y.address));
-    return c.json(safe({ checkers: rows, totals, rules: r, zones: s.zones, contract_id: s.contractId, contract_url: `${EXPLORER_CONTRACT}${s.contractId}` }));
+    return c.json(safe({ checkers: rows, totals, rules: r, zones: s.zones.map((z) => ({ ...z, note: DEMO_ZONES.find((d) => d.id === z.id)?.note ?? z.note })), contract_id: s.contractId, contract_url: `${EXPLORER_CONTRACT}${s.contractId}` }));
   });
 
   app.get("/v1/checkers/:addr", async (c) => {
@@ -1167,7 +1189,7 @@ export function createApi(deps: ApiDeps) {
   // Who holds each role: public addresses only (see roles.ts). A few chain reads, so kept for half a minute.
   let rolesCache: { at: number; v: Record<string, unknown> } | null = null;
   app.get("/v1/roles", async (c) => {
-    if (!rolesCache || Date.now() - rolesCache.at > 30_000) rolesCache = { at: Date.now(), v: safe(await rolesOf(chain, s, deskHex, { simulated: deskInfo.simulated, label: deskInfo.label, provider: deskInfo.provider })) };
+    if (!rolesCache || Date.now() - rolesCache.at > 30_000) rolesCache = { at: Date.now(), v: safe(await rolesOf(chain, s, deskHex, { simulated: deskInfo.simulated, label: deskInfo.label, provider: deskInfo.provider, recovery: deskOffered })) };
     return c.json(rolesCache.v);
   });
 
@@ -1420,39 +1442,87 @@ export function createApi(deps: ApiDeps) {
     return c.json({ xdr: p.xdr, valid_until: p.validUntil, signers: p.signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase, action: b.action, ...(call.extra ?? {}) });
   });
 
-  app.post("/v1/sponsored/submit", async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { xdr?: string; valid_until?: number; signatures?: { index: number; signature_scval: string }[] } | null;
-    if (!b || typeof b.xdr !== "string" || typeof b.valid_until !== "number" || !Array.isArray(b.signatures) || b.signatures.length === 0) return c.json({ error: "bad_request" }, 400);
+  /**
+   * Send a call this API prepared, once the signatures are on its authorisation entries. The sponsor pays the fee. Only a call this API
+   * built can be sent (`wasPrepared`). A refusal of the request is returned; a failure on the chain is thrown.
+   */
+  async function submitSponsored(b: { xdr?: unknown; valid_until?: unknown; signatures?: unknown; backup?: unknown } | null): Promise<{ ok: true; hash: string; ledger: number | undefined; backedUp?: boolean } | { ok: false; status: 400 | 403; error: string; message?: string }> {
+    if (!b || typeof b.xdr !== "string" || typeof b.valid_until !== "number" || !Array.isArray(b.signatures) || b.signatures.length === 0) return { ok: false, status: 400, error: "bad_request" };
+    const signatures = b.signatures as { index: number; signature_scval: string }[];
     let inner: Transaction;
     try {
       inner = TransactionBuilder.fromXDR(b.xdr, s.network.passphrase) as Transaction;
     } catch {
-      return c.json({ error: "bad_request", message: "not a transaction" }, 400);
+      return { ok: false, status: 400, error: "bad_request", message: "not a transaction" };
     }
     const op = inner.operations[0] as { type?: string; func?: xdr.HostFunction; auth?: xdr.SorobanAuthorizationEntry[] };
     const fn = op?.func;
     const ok = inner.operations.length === 1 && op.type === "invokeHostFunction" && fn !== undefined && wasPrepared(fn) && inner.source === sponsor.public;
-    if (!ok) return c.json({ error: "not_allowed", message: "Only a call prepared by this API can be sponsored. Prepare it again." }, 403);
+    if (!ok) return { ok: false, status: 403, error: "not_allowed", message: "Only a call prepared by this API can be sponsored. Prepare it again." };
     const auth = [...(op.auth ?? [])];
     try {
-      for (const sg of b.signatures) {
+      for (const sg of signatures) {
         const entry = auth[sg.index];
-        if (!entry) return c.json({ error: "bad_request", message: "no such authorisation entry" }, 400);
+        if (!entry) return { ok: false, status: 400, error: "bad_request", message: "no such authorisation entry" };
         const value = xdr.ScVal.fromXDR(sg.signature_scval, "base64");
         auth[sg.index] = await authorizeEntry(entry, async () => ({ signatureScVal: value }), b.valid_until, s.network.passphrase);
       }
     } catch (e) {
-      return c.json({ error: "bad_request", message: e instanceof Error ? e.message : String(e) }, 400);
+      return { ok: false, status: 400, error: "bad_request", message: e instanceof Error ? e.message : String(e) };
     }
+    const r = await sponsorSend(fn!, auth);
+    indexTick().catch(() => undefined);
+    membersCache = null;
+    afterSponsored(fn!);
+    // An encrypted copy of a sealed answer rides along with the seal (sealedBackup.ts). The seal is on chain by now, so a copy that cannot be kept
+    // never undoes it: the person is told it was not kept.
+    return { ok: true, hash: r.hash, ledger: r.ledger, ...(b.backup !== undefined ? { backedUp: keepBackup(fn!, b.backup) } : {}) };
+  }
+
+  /** Keep the encrypted copy of a sealed answer that came with the seal that just went on chain. False when it could not be kept. */
+  function keepBackup(fn: xdr.HostFunction, attached: unknown): boolean {
     try {
-      const r = await sponsorSend(fn!, auth);
-      indexTick().catch(() => undefined);
-      membersCache = null;
-      afterSponsored(fn!);
-      return c.json({ hash: r.hash, ledger: r.ledger, explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: sponsor.public });
+      const row = backupFor(fn, s.contractId, attached);
+      if ("problem" in row) {
+        console.log(`[sealed] backup not kept: ${row.problem}`);
+        return false;
+      }
+      const nowS = Math.floor(Date.now() / 1000);
+      db.prepare("INSERT INTO sealed_backups (check_id, checker, blob, created_at) VALUES (?,?,?,?) ON CONFLICT(check_id, checker) DO UPDATE SET blob = excluded.blob, created_at = excluded.created_at").run(row.checkId, row.checker, row.blob, nowS);
+      // A copy is only wanted until the answer is opened, which is a matter of minutes: keep it for two weeks at most.
+      db.prepare("DELETE FROM sealed_backups WHERE created_at < ?").run(nowS - 14 * 86_400);
+      return true;
+    } catch (e) {
+      console.log(`[sealed] backup not kept: ${errorText(e)}`);
+      return false;
+    }
+  }
+
+  app.post("/v1/sponsored/submit", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { xdr?: string; valid_until?: number; signatures?: { index: number; signature_scval: string }[]; backup?: unknown } | null;
+    try {
+      const out = await submitSponsored(b);
+      if (!out.ok) return c.json(out.message ? { error: out.error, message: out.message } : { error: out.error }, out.status);
+      return c.json({ hash: out.hash, ledger: out.ledger, explorer_url: `${EXPLORER_TX}${out.hash}`, fee_paid_by: sponsor.public, ...(out.backedUp !== undefined ? { backed_up: out.backedUp } : {}) });
     } catch (e) {
       return chainFail(c, e);
     }
+  });
+
+  /**
+   * The encrypted copy of a checker's sealed answer, if one was kept with the seal (sealedBackup.ts), and the commitment sealed on chain, so the
+   * page can check what it restores against it. The copy is unreadable without the passkey, so it is given to anyone who asks.
+   */
+  const backupRead = slidingLimiter(60, 3_600_000);
+  app.get("/v1/checks/:id/sealed-backup", async (c) => {
+    const id = c.req.param("id");
+    const checker = c.req.query("checker");
+    if (!HEX64.test(id) || !isAccount(checker)) return c.json({ error: "bad_request", message: "A check id (64 hex characters) and a checker address are required." }, 400);
+    if (!backupRead(addressOf(c))) return c.json({ error: "rate_limited", message: "Too many requests. Try again later." }, 429);
+    const row = db.prepare("SELECT blob FROM sealed_backups WHERE check_id = ? AND checker = ?").get(id, checker) as { blob: string } | undefined;
+    const ck = await chain.getCheck(id).catch(() => null);
+    const slot = ck?.slots.find((x) => x.checker === checker);
+    return c.json({ has_backup: row !== undefined, blob: row?.blob ?? null, commitment: slot && !/^0+$/.test(slot.commitment) ? slot.commitment : null, state: slot?.state ?? null });
   });
 
   /**
@@ -1584,6 +1654,12 @@ export function createApi(deps: ApiDeps) {
       max_passkeys: MAX_PASSKEYS,
       recovery: view.recovery ? { enabled: true, delay_seconds: view.recovery.delaySeconds } : { enabled: false, delay_seconds: null },
       pending: view.pending ? { signer: view.pending.signer, ready_at: view.pending.readyAt } : null,
+      // Guardians and ID-check recovery exist only on an account made after they were added (`extended`).
+      extended: view.extended,
+      guardians: view.guardians ? { addresses: view.guardians.addresses, threshold: view.guardians.threshold, delay_seconds: view.guardians.delaySeconds } : null,
+      approvals: view.approvals.map((a) => ({ guardian: a.guardian, signer: a.signer, at: a.at })),
+      desk: view.desk ? { enabled: true, delay_seconds: view.desk.delaySeconds, ours: view.desk.key === deskHex } : { enabled: false, delay_seconds: null, ours: false },
+      desk_offered: deskOffered,
       server_time: Math.floor(Date.now() / 1000),
     });
   });
@@ -1595,13 +1671,148 @@ export function createApi(deps: ApiDeps) {
     if (typeof change === "string") return c.json({ error: "bad_request", message: change }, 400);
     const view = await readAccount(chain, account);
     if (!view) return c.json({ error: "not_found", message: "There is no passkey account at that address." }, 404);
-    const refusal = refuseChange(view, change, keyIdHex);
+    const refusal = refuseChange(view, change, keyIdHex, { account, deskOffered });
     if (refusal) return c.json({ error: "refused", message: refusal }, 409);
-    const call = accountCall(change, recoveryDelay);
+    if (change.action === "set_guardians") {
+      // A guardian must be a Landed account that can answer: a mistyped address would leave guardians nobody can use.
+      for (const g of change.guardians) {
+        if (!(await readAccount(chain, g))) return c.json({ error: "refused", message: `${g.slice(0, 6)}…${g.slice(-4)} is not a Landed account. Ask your guardian to copy their address from Your account.` }, 409);
+      }
+    }
+    const call = accountCall(change, recoveryDelay, Buffer.from(deskHex, "hex"));
     const p = await prepareSponsored(account, call.fn, call.args, account);
     if (p.kind === "refused") return c.json({ error: "chain_error", message: accountErrorText(new ChainError(call.fn, p.simError).contractCode, errorText(p.simError)) }, 409);
     if (p.kind === "no_auth") return c.json({ error: "no_auth_needed", message: "That account does not need to sign this change." }, 409);
     return c.json({ xdr: p.xdr, valid_until: p.validUntil, signers: p.signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase, action: change.action });
+  });
+
+  // A guardian approves a recovery. The GUARDIAN signs (its own account's passkey), not the account being recovered: prepare here, sign in the
+  // guardian's browser, send with POST /v1/sponsored/submit. The sponsor pays, so a guardian needs no XLM.
+  const approveLimit = slidingLimiter(20, 3_600_000);
+  app.post("/v1/accounts/:account/approve", async (c) => {
+    const account = c.req.param("account");
+    if (!StrKey.isValidContract(account)) return c.json({ error: "bad_request", message: "A passkey account is a contract address (C…)." }, 400);
+    const b = (await c.req.json().catch(() => null)) as { guardian?: unknown; credential_id?: unknown; public_key?: unknown } | null;
+    if (!b || typeof b.guardian !== "string" || !StrKey.isValidContract(b.guardian)) return c.json({ error: "bad_request", message: "guardian must be your account's address (C…)." }, 400);
+    if (typeof b.credential_id !== "string" || !/^[A-Za-z0-9_-]{16,1400}$/.test(b.credential_id) || typeof b.public_key !== "string" || !/^04[0-9a-f]{128}$/i.test(b.public_key)) {
+      return c.json({ error: "bad_request", message: "credential_id (base64url) and public_key (130 hex characters) are required." }, 400);
+    }
+    if (!approveLimit(addressOf(c))) return c.json({ error: "rate_limited", message: "Too many requests. Try again later." }, 429);
+    const view = await readAccount(chain, account);
+    if (!view) return c.json({ error: "not_found", message: "There is no passkey account at that address." }, 404);
+    const publicKey = b.public_key.toLowerCase();
+    const refusal = refuseApproval(view, b.guardian, keyIdHex(b.credential_id), publicKey);
+    if (refusal) return c.json({ error: "refused", message: refusal }, 409);
+    const p = await prepareSponsored(account, "approve_recovery", [addr(b.guardian), signerScVal(credentialKeyId(b.credential_id), unhex(publicKey))], b.guardian);
+    if (p.kind === "refused") return c.json({ error: "chain_error", message: accountErrorText(new ChainError("approve_recovery", p.simError).contractCode, errorText(p.simError)) }, 409);
+    if (p.kind === "no_auth") return c.json({ error: "no_auth_needed", message: "That account does not need to sign this." }, 409);
+    return c.json({ xdr: p.xdr, valid_until: p.validUntil, signers: p.signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase, action: "approve_recovery" });
+  });
+
+  // --- Recovery by ID check -------------------------------------------------------------------------------------------------------------
+  //
+  // Only on a server started with ID_DESK_RECOVERY=on and a real ID provider (deskRecovery.ts says why), and only for an account whose owner
+  // opted in with a passkey. Step one checks the person (an ID number and a selfie, as for becoming a checker) and finds their account; step
+  // two takes the new passkey and has the ID desk start the recovery, which then waits and can be cancelled like any other.
+  const deskRecoveryLimit = slidingLimiter(10, 3_600_000);
+  const deskTokenKey = `${s.internalToken}|${deskHex}`;
+  const usedDeskTokens = new Set<string>();
+  const deskRecoveryDeps = idProvider
+    ? { provider: idProvider, deskSalt: s.deskSalt, chain, read: (a: string) => readAccount(chain, a), deskHex, tokenKey: deskTokenKey, log: (line: string) => console.log(line) }
+    : null;
+
+  app.post("/v1/recover/desk/verify", async (c) => {
+    if (!deskOffered || !deskRecoveryDeps) return c.json({ error: "not_offered", message: "This server does not offer recovery by ID check." }, 404);
+    const raw = await readBodyCapped(c.req.raw, 1_000_000);
+    if (!raw.ok) return c.json({ error: "bad_request", message: raw.reason === "too_large" ? "That request is too large. Take the selfie again." : "The request could not be read." }, raw.reason === "too_large" ? 413 : 400);
+    const body = (() => {
+      try {
+        return JSON.parse(raw.text || "null");
+      } catch {
+        return null;
+      }
+    })();
+    // The provider can cost money on every call, and a selfie is not a thing to guess at: ten tries an hour from one address.
+    if (!deskRecoveryLimit(addressOf(c))) return c.json({ error: "rate_limited", message: "Too many ID checks. Wait a while and try again." }, 429);
+    try {
+      const r = await verifyForRecovery(deskRecoveryDeps, body);
+      return c.json(safe(r.body), r.status as 200 | 400 | 403 | 404 | 409 | 422 | 429 | 502 | 503);
+    } catch (e) {
+      return chainFail(c, e);
+    }
+  });
+
+  app.post("/v1/recover/desk/start", async (c) => {
+    if (!deskOffered || !deskRecoveryDeps) return c.json({ error: "not_offered", message: "This server does not offer recovery by ID check." }, 404);
+    const body = await c.req.json().catch(() => null);
+    try {
+      const ok = await checkStart(deskRecoveryDeps, usedDeskTokens, body, keyIdHex);
+      if ("status" in ok) return c.json(safe(ok.body), ok.status as 400 | 403 | 409);
+      const p = await prepareSponsored(ok.account, "start_desk_recovery", [signerScVal(credentialKeyId(ok.credentialId), unhex(ok.publicKey))], ok.account);
+      if (p.kind === "refused") return c.json({ error: "chain_error", message: accountErrorText(new ChainError("start_desk_recovery", p.simError).contractCode, errorText(p.simError)) }, 409);
+      if (p.kind === "no_auth") return c.json({ error: "no_auth_needed", message: "That account does not need to sign this." }, 409);
+      // The ID desk's key signs for the account: this is the whole of what that key can do (the contract accepts it for this one call).
+      const desk = Keypair.fromSecret(s.desk.secret);
+      const signatures = p.signers.map((sg) => ({ index: sg.index, signature_scval: deskSignatureScVal(desk.sign(Buffer.from(sg.payload, "hex"))).toXDR("base64") }));
+      const out = await submitSponsored({ xdr: p.xdr, valid_until: p.validUntil, signatures });
+      if (!out.ok) return c.json(out.message ? { error: out.error, message: out.message } : { error: out.error }, out.status);
+      usedDeskTokens.add(ok.nonce);
+      if (usedDeskTokens.size > 2000) for (const n of [...usedDeskTokens].slice(0, 500)) usedDeskTokens.delete(n);
+      const view = await readAccount(chain, ok.account);
+      return c.json({ hash: out.hash, explorer_url: `${EXPLORER_TX}${out.hash}`, account: ok.account, ready_at: view?.pending?.readyAt ?? null });
+    } catch (e) {
+      return chainFail(c, e);
+    }
+  });
+
+  // --- Sending tokens to another wallet address ----------------------------------------------------------
+  //
+  // A person signs a plain token transfer from their own account. A passkey account (C…) signs with its passkey and the sponsor pays the
+  // fee, as for every other action: prepare here, sign in the browser, send with POST /v1/sponsored/submit. A demo key (G…) gets an
+  // unsigned transaction to sign and send with POST /v1/transactions. The API never holds anything: it cannot move a token the person
+  // did not sign for. See services/api/src/transfers.ts.
+
+  const transferLimit = slidingLimiter(30, 3_600_000);
+  app.post("/v1/transfers", async (c) => {
+    const t = parseTransfer(await c.req.json().catch(() => null));
+    if (typeof t === "string") return c.json({ error: "bad_request", message: t }, 400);
+    const refused = refuseDestination(t.to, { contractId: s.contractId, tokenId: s.tokenId, issuer: s.issuer.public, tokenCode: s.tokenCode });
+    if (refused) return c.json({ error: "refused", message: refused }, 409);
+    if (!transferLimit(t.from)) return c.json({ error: "rate_limited", message: "Too many transfers from this account in the last hour. Try again later." }, 429);
+    try {
+      const have = await balanceOf(t.from);
+      if (have < t.amount) return c.json({ error: "insufficient", message: `This account holds ${(Number(have) / Number(ONE)).toFixed(2)} ${s.tokenCode}, less than that.` }, 409);
+      // A classic account can hold the token only after it has added it; a contract account (C…) can always receive it.
+      if (StrKey.isValidEd25519PublicKey(t.to) && !(await hasTrustline(t.to))) {
+        return c.json({ error: "no_trustline", message: `That address cannot receive ${s.tokenCode} yet: it has not added the token. Ask its owner to add ${s.tokenCode} first, or send to a Landed account (C…).` }, 409);
+      }
+      if (StrKey.isValidEd25519PublicKey(t.from)) {
+        const xdrB64 = await chain.buildUnsignedFor(s.tokenId, t.from, "transfer", addr(t.from), addr(t.to), i128(t.amount));
+        return c.json({ kind: "classic", xdr: xdrB64, network_passphrase: s.network.passphrase });
+      }
+      const p = await prepareSponsored(s.tokenId, "transfer", [addr(t.from), addr(t.to), i128(t.amount)], t.from);
+      if (p.kind === "refused") return c.json({ error: "chain_error", message: `The transfer was refused: ${errorText(p.simError)}` }, 409);
+      if (p.kind === "no_auth") return c.json({ error: "no_auth_needed", message: "That account does not need to sign this transfer." }, 409);
+      return c.json({ kind: "sponsored", xdr: p.xdr, valid_until: p.validUntil, signers: p.signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase, action: "transfer" });
+    } catch (e) {
+      return chainFail(c, e);
+    }
+  });
+
+  // --- The Ask assistant ---------------------------------------------------------------------------------
+  //
+  // Advice on a question before it is asked: warnings, a clearer wording, a fee. It decides nothing and never sees the checkers. The built-in
+  // rules always answer. Claude answers too only when the owner started the API with ASK_ASSISTANT=claude (services/api/src/assist.ts).
+
+  const assistLimit = { perAddress: slidingLimiter(15, 3_600_000), everyone: slidingLimiter(120, 3_600_000) };
+  app.post("/v1/ask/assist", async (c) => {
+    const input = parseAssistInput(await c.req.json().catch(() => null));
+    if (typeof input === "string") return c.json({ error: "bad_request", message: input }, 400);
+    // Claude costs money on every call and this route is open to anyone: cap one address, and everyone together. The rules cost nothing.
+    if (assistant.model && !(assistLimit.perAddress(addressOf(c)) && assistLimit.everyone("all"))) return c.json({ error: "rate_limited", message: "Too many requests to the assistant just now. Try again later." }, 429);
+    const r = await rules().catch(() => null);
+    const fees = { min: r ? Math.max(1, Math.ceil(Number(r.minFee) / Number(ONE))) : 1, max: r ? Math.max(1, Math.floor(Number(r.maxFee) / Number(ONE))) : 100 };
+    return c.json(await assistant.assist(input, fees));
   });
 
   /** The sponsor completes a recovery whose time has come. Anyone may ask: it only finishes what the recovery code started and no passkey cancelled. */
@@ -1640,20 +1851,31 @@ export function createApi(deps: ApiDeps) {
   }
 
   async function onAccountCall(account: string, name: string): Promise<void> {
-    if (name !== "start_recovery" && name !== "cancel_recovery" && name !== "set_recovery") return;
+    if (!["start_recovery", "approve_recovery", "start_desk_recovery", "cancel_recovery", "set_recovery", "set_guardians", "set_desk"].includes(name)) return;
     try {
       const view = await readAccount(chain, account);
       const nowS = Math.floor(Date.now() / 1000);
-      if (name === "start_recovery" && view?.pending) {
+      const starts = name === "start_recovery" || name === "approve_recovery" || name === "start_desk_recovery";
+      if (starts && view?.pending) {
         db.prepare(
           "INSERT INTO recoveries (account, signer, ready_at, started_at, finished_at, cancelled_at) VALUES (?,?,?,?,NULL,NULL) ON CONFLICT(account) DO UPDATE SET signer = excluded.signer, ready_at = excluded.ready_at, started_at = excluded.started_at, finished_at = NULL, cancelled_at = NULL",
         ).run(account, view.pending.signer, view.pending.readyAt, nowS);
+        const who = name === "start_recovery" ? "Someone used your recovery code." : name === "approve_recovery" ? "Your guardians approved a recovery." : "Someone passed the ID check for your account.";
         notifier.tell(
           account,
-          security("recovery-started", "A recovery was started on your account", `Someone used your recovery code. It takes effect at ${when(view.pending.readyAt)}. If that was not you, open Your account now and cancel it.`, account, Math.max(60, view.pending.readyAt - nowS)),
+          security("recovery-started", "A recovery was started on your account", `${who} It takes effect at ${when(view.pending.readyAt)}. If that was not you, open Your account now and cancel it.`, account, Math.max(60, view.pending.readyAt - nowS)),
           { dedupe: `recovery-started|${account}|${view.pending.readyAt}`, at: Date.now(), push: true, always: true },
         );
-      } else if (name !== "start_recovery" && !view?.pending) {
+      } else if (name === "approve_recovery" && view && view.approvals.length > 0) {
+        // One guardian has approved: not enough to start anything, but the owner should know.
+        const need = view.guardians?.threshold ?? 0;
+        notifier.tell(account, security("recovery-approval", "A guardian approved a recovery of your account", `${view.approvals.length} of the ${need} guardians needed have approved a new passkey for your account. If that was not you, open Your account and cancel it.`, account, 7 * 86_400), {
+          dedupe: `recovery-approval|${account}|${view.approvals.length}|${view.approvals[view.approvals.length - 1]?.at ?? 0}`,
+          at: Date.now(),
+          push: true,
+          always: true,
+        });
+      } else if (!starts && name !== "set_guardians" && name !== "set_desk" && !view?.pending) {
         const open = db.prepare("SELECT 1 FROM recoveries WHERE account = ? AND finished_at IS NULL AND cancelled_at IS NULL").get(account);
         if (!open) return;
         db.prepare("UPDATE recoveries SET cancelled_at = ? WHERE account = ? AND finished_at IS NULL AND cancelled_at IS NULL").run(nowS, account);

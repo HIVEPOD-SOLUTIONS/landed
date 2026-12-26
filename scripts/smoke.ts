@@ -7,13 +7,13 @@
 //              identity, private, location, appeal, x402
 
 import { loadState } from "@landed/shared";
-import { ALL_SCENARIOS, Driver, runScenario, type Scenario } from "./scenarios.js";
+import { ALL_SCENARIOS, OPTIONAL_SCENARIOS, Driver, runScenario, type Scenario } from "./scenarios.js";
 
 const s = loadState();
 const apiUrl = process.env.API_URL ?? `http://127.0.0.1:${s.ports.api}`;
 const which = (process.argv[2] ?? "liar") as Scenario;
-if (!ALL_SCENARIOS.includes(which)) {
-  console.error(`[smoke] unknown scenario "${which}". Pick one of: ${ALL_SCENARIOS.join(", ")}`);
+if (![...ALL_SCENARIOS, ...OPTIONAL_SCENARIOS].includes(which)) {
+  console.error(`[smoke] unknown scenario "${which}". Pick one of: ${[...ALL_SCENARIOS, ...OPTIONAL_SCENARIOS].join(", ")}`);
   process.exit(1);
 }
 

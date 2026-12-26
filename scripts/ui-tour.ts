@@ -1,4 +1,4 @@
-// npm run ui-tour [-- --url http://localhost:4000] [-- --only ask|phone|checker|missed|hiddentest|appeal|private|claim|phonecheck|recovery]
+// npm run ui-tour [-- --url http://localhost:4000] [-- --only ask|phone|checker|missed|hiddentest|appeal|private|claim|phonecheck|recovery|sealedbackup|guardians|idrecovery]
 //
 // Drives the REAL web app in a real Chrome (headless) and checks the whole story.
 // Every flow creates an account with a passkey: a WebAuthn virtual authenticator
@@ -21,6 +21,13 @@
 //   phonecheck  the phone self-test page, at phone width, with a passkey test
 //   recovery    an account that survives losing its passkeys: the recovery code at sign-up, a backup passkey, a recovery
 //               cancelled by a passkey, then every passkey lost on a "new phone" and the account recovered with the code
+//   sealedbackup a PERSON seals an answer, the device "forgets" it, and the passkey brings it back from the encrypted copy kept with the seal
+//   guardians   sending tokens by a passkey; an account names two guardians; every passkey is lost on a "new phone", which asks the guardians;
+//               each approves from their own phone; the account comes back with the new passkey
+//   idrecovery  recovery by ID check, against a FAKE ID provider on this computer (not part of a full run: it needs the server started with
+//               ID_DESK=dojah, a fake Dojah and ID_DESK_RECOVERY=on, as docs/RECOVERY.md says): a checker opts in, every passkey is lost on a
+//               "new phone", and an ID number and a selfie bring the account back. FAKE_NIN picks the NIN (70123456780 to 70123456789; a NIN
+//               holds one checker account for good)
 // and saves screenshots at phone (375 px) and desktop width to docs/screenshots/.
 //
 // Needs a running demo (./landed) and Google Chrome (set CHROME=/path to override).
@@ -30,6 +37,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Keypair } from "@stellar/stellar-sdk";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { REPO_ROOT } from "@landed/shared";
 
@@ -113,7 +121,8 @@ async function launch(width: number, height: number, mobile: boolean): Promise<{
   const cdp = await page.createCDPSession();
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+    // hasPrf: this authenticator can make the secret the sealed-answer backup is encrypted with (the WebAuthn "prf" extension).
+    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: true },
   });
   return { browser, page };
 }
@@ -547,6 +556,8 @@ async function recoveryFlow(): Promise<void> {
     await waitText(lost, /Lost your passkey\?/, 30, "the sign-in screen on the new phone");
     check("the new phone has no passkey for this account: signing in there finds none", true);
     await click(lost, /lost your passkey/);
+    await lost.waitForSelector("[data-testid=recover-chooser]");
+    await click(lost, /i have my recovery code/);
     await lost.waitForSelector("[data-testid=recovery-input]");
     await click(lost, /check my code/).catch(() => undefined); // disabled until text is typed
     await lost.type("[data-testid=recovery-input]", code);
@@ -569,9 +580,12 @@ async function recoveryFlow(): Promise<void> {
     check("a passkey cancelled the recovery: the warning is gone", true);
 
     // 6. Phone 2 tries again, and this time nobody cancels: the account comes back by itself when the waiting time is up.
+    await click(lost, /^back$/);
     await click(lost, /back to sign in/);
     await waitText(lost, /Lost your passkey\?/, 30, "the sign-in screen");
     await click(lost, /lost your passkey/);
+    await lost.waitForSelector("[data-testid=recover-chooser]");
+    await click(lost, /i have my recovery code/);
     await lost.waitForSelector("[data-testid=recovery-input]");
     await lost.type("[data-testid=recovery-input]", code);
     await click(lost, /check my code/);
@@ -609,6 +623,254 @@ async function recoveryFlow(): Promise<void> {
   }
 }
 
+
+/** Take the live photo and answer the practice question the way the hint says. Used by the flows that seal an answer. */
+async function answerPractice(page: Page): Promise<void> {
+  await click(page, /ask a practice question/);
+  await waitText(page, /were both picked/, 180, "the practice check");
+  const hint = /will answer "(yes|no)"/.exec(await text(page))?.[1] ?? "yes";
+  await page.waitForSelector("[data-testid=job-code]", { timeout: 120_000 });
+  await click(page, /open the camera/);
+  await page.waitForSelector("[data-testid=take-photo]", { timeout: 30_000 });
+  await page.waitForFunction(() => ((document.querySelector("video") as HTMLVideoElement | null)?.videoWidth ?? 0) > 0, { timeout: 30_000 });
+  await click(page, /take the photo/);
+  await page.waitForSelector("[data-testid=photo-preview]", { timeout: 30_000 });
+  await page.click(hint === "yes" ? "[data-testid=answer-yes]" : "[data-testid=answer-no]");
+}
+
+async function sealedBackupFlow(): Promise<void> {
+  log("--- 11. a sealed answer survives losing the device: an encrypted copy kept with the seal, restored with the passkey (phone) ---");
+  const { browser, page } = await launch(375, 812, true);
+  try {
+    await page.goto(`${url}/#/checker`);
+    await signUp(page);
+    await becomeChecker(page);
+    await click(page, /^deposit$/);
+    await page.waitForFunction(() => /^20\.00/.test((document.querySelector("[data-testid=deposit]") as HTMLElement | null)?.innerText ?? ""), { timeout: 180_000 });
+    await answerPractice(page);
+    const account = await sessionAccount(page);
+    await click(page, /seal my answer/);
+    // The answer is written to this browser BEFORE it is sent. Take it out again at once: this is "the phone was lost".
+    await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("landed.sealed.v1:")), { timeout: 60_000 });
+    const removed = await page.evaluate(() => {
+      const keys = Object.keys(localStorage).filter((k) => k.startsWith("landed.sealed.v1:"));
+      for (const k of keys) localStorage.removeItem(k);
+      return keys.length;
+    });
+    check("the sealed answer was on this device, and was taken off it (as if the phone were lost)", removed === 1, `${removed} record`);
+    await waitText(page, /Your answer is sealed|opened yours|restore/i, 180, "the seal");
+    const checkId = await page.evaluate(() => /#\/check\/([0-9a-f]{64})/.exec(Array.from(document.querySelectorAll("a")).map((a) => a.getAttribute("href") ?? "").join(" "))?.[1] ?? "");
+    let kept: { has_backup: boolean; blob: string | null; commitment: string | null } | null = null;
+    for (let i = 0; i < 30 && !kept?.has_backup; i++) {
+      kept = checkId ? await fetch(`${url}/v1/checks/${checkId}/sealed-backup?checker=${account}`).then((r) => r.json() as Promise<{ has_backup: boolean; blob: string | null; commitment: string | null }>).catch(() => null) : null;
+      if (!kept?.has_backup) await new Promise((r) => setTimeout(r, 2000));
+    }
+    check("the server holds an encrypted copy of the answer, filed under this check and this account", Boolean(kept?.has_backup) && Boolean(kept?.commitment), checkId.slice(0, 10) + "…");
+    check("and it cannot read it: the answer, the salt and the photo are not in it", Boolean(kept?.blob) && !/data:image|"yes"|salt/.test(kept!.blob!));
+    // The other checker seals; this device holds nothing to open the answer with, so it offers the restore.
+    await page.waitForSelector("[data-testid=restore-sealed]", { timeout: 240_000 });
+    check("when it is time to open the answer, the page says this device does not hold it and offers to restore it", true);
+    await shot(page, "80-restore-sealed-phone");
+    await click(page, /restore my answer with my passkey/);
+    await waitText(page, /That is the result\. You were paid 0\.90 tUSDC/, 240, "the restored answer to be opened and paid");
+    check("the passkey opened the copy, the answer matched what was sealed on chain, and the page opened it and the person was paid", true);
+    await shot(page, "81-restored-paid-phone");
+    // Done for the day: off duty, so this account is not drawn for anyone else's check.
+    await page.goto(`${url}/#/checker`);
+    await leaveDuty(page);
+    check("the person went off duty with the passkey, and is no longer in the draw", true);
+  } finally {
+    await browser.close();
+    await fetch(`${url}/demo/reset`, { method: "POST" }).catch(() => null);
+  }
+}
+
+async function guardiansFlow(): Promise<void> {
+  log("--- 12. sending by passkey; guardians approve a recovery from their own phones (desktop) ---");
+  const info = (await fetch(`${url}/v1/info`).then((r) => r.json()).catch(() => null)) as { features?: { recovery?: { delay_seconds: number; guardians?: { max: number } } } } | null;
+  const delayS = info?.features?.recovery?.delay_seconds;
+  if (!info?.features?.recovery?.guardians) throw new Error("this server offers no guardians");
+  if (!delayS || delayS > 600) throw new Error(`the recovery delay is ${delayS} s: start the API with RECOVERY_DELAY_S=60 to run this flow`);
+  const owner = await launch(1024, 900, false);
+  const g1 = await launch(1024, 900, false);
+  const g2 = await launch(1024, 900, false);
+  const lost = await launch(1024, 900, false); // the "new phone": none of the owner's passkeys
+  const attr = (p: Page, sel: string) => p.$eval(sel, (e) => (e as HTMLElement).innerText.trim()).catch(() => "");
+  try {
+    // 1. Three accounts. Each shows its full wallet address, to copy and give to someone.
+    const open = async (p: Page): Promise<string> => {
+      await p.goto(`${url}/#/ask`);
+      return signUp(p);
+    };
+    const ownerAccount = await open(owner.page);
+    const a1 = await open(g1.page);
+    const a2 = await open(g2.page);
+    check("each account shows its full wallet address with a Copy button, to give to whoever is sending", (await attr(owner.page, "[data-testid=wallet-address]")) === ownerAccount && (await owner.page.$("[data-testid=copy-address]")) !== null);
+
+    // 2. Sending tokens with a passkey: the owner sends 5 to the first guardian, and the sponsor pays the fee.
+    await owner.page.type("#send-to", a1);
+    await owner.page.type("#send-amount", "5");
+    await shot(owner.page, "82-send-desktop");
+    await owner.page.click("[data-testid=send-button]");
+    await owner.page.waitForSelector("[data-testid=send-done]", { timeout: 180_000 });
+    check("the owner sent 5 test tokens to another wallet address, signed with the passkey (fee sponsored)", /Sent 5 tUSDC/.test(await attr(owner.page, "[data-testid=send-done]")));
+    await g1.page.goto(`${url}/#/ask`);
+    await g1.page.reload();
+    await waitText(g1.page, /1,?005\.00 tUSDC/, 90, "the guardian's balance to show what was sent");
+    check("the receiving account holds 1,005 tokens: its own 1,000 and the 5 sent", true);
+
+    // 3. The owner names two guardians, and both must agree.
+    await waitFor(owner.page, "[data-testid=guardians-card]", 60, "the guardians card");
+    await click(owner.page, /choose guardians/);
+    await owner.page.type("[data-testid=guardians-input]", `${a1}\n${a2}`);
+    await owner.page.select("[data-testid=guardians-threshold]", "2");
+    await shot(owner.page, "83-guardians-form-desktop");
+    await owner.page.click("[data-testid=guardians-save]");
+    await owner.page.waitForSelector("[data-testid=guardians-set]", { timeout: 180_000 });
+    check("the owner named two guardians, both of whom must agree", /2 of 2/.test(await attr(owner.page, "[data-testid=guardians-set]")));
+    await shot(owner.page, "84-guardians-set-desktop");
+
+    // 4. A new phone, with none of the owner's passkeys, asks the guardians.
+    await lost.page.goto(`${url}/#/ask`);
+    await waitText(lost.page, /Lost your passkey\?/, 30, "the sign-in screen on the new phone");
+    await click(lost.page, /lost your passkey/);
+    await lost.page.waitForSelector("[data-testid=recover-chooser]");
+    await click(lost.page, /ask my guardians/);
+    await lost.page.waitForSelector("[data-testid=recover-address]");
+    await lost.page.type("[data-testid=recover-address]", ownerAccount);
+    await click(lost.page, /find my account/);
+    await lost.page.waitForSelector("[data-testid=recover-guardians-found]", { timeout: 60_000 });
+    check("the account is found by its address and says how many guardians must approve", /<strong>2<\/strong>/.test(await lost.page.$eval("[data-testid=recover-guardians-found]", (e) => e.innerHTML)));
+    await click(lost.page, /make a passkey here and ask my guardians/);
+    await lost.page.waitForSelector("[data-testid=help-request]", { timeout: 120_000 });
+    const request = await attr(lost.page, "[data-testid=help-request]");
+    check("the new phone made a passkey and a help request that names the account and the new passkey", /^LANDED-HELP-1:C[A-Z2-7]{55}:/.test(request) && request.includes(ownerAccount));
+    await shot(lost.page, "85-help-request-desktop");
+
+    // 5. Each guardian opens the request on their own phone and approves it with their own passkey.
+    for (const [i, g] of [g1, g2].entries()) {
+      await g.page.goto(`${url}/#/help/${encodeURIComponent(request)}`);
+      await g.page.waitForSelector("[data-testid=help-parsed]", { timeout: 60_000 });
+      await g.page.waitForFunction(() => !(document.querySelector("[data-testid=help-approve]") as HTMLButtonElement | null)?.disabled, { timeout: 60_000 });
+      if (i === 0) {
+        check("a guardian is shown whose account is being recovered, and told to approve only what the friend confirmed themselves", /Approve only if your friend told you/.test(await text(g.page)));
+        await shot(g.page, "86-help-friend-desktop");
+      }
+      await g.page.click("[data-testid=help-approve]");
+      await g.page.waitForSelector("[data-testid=help-done]", { timeout: 180_000 });
+      check(`guardian ${i + 1} approved with their own passkey (fee sponsored)`, true);
+      if (i === 0) {
+        await waitText(lost.page, /1 of 2 guardians have approved so far/, 60, "the new phone to see the first approval");
+        check("the new phone shows 1 of 2 approvals", true);
+      }
+    }
+
+    // 6. Two of two: the recovery starts, waits, and the account comes back by itself.
+    await lost.page.waitForFunction(() => document.querySelector("[data-testid=recovery-progress]")?.getAttribute("data-state") === "waiting", { timeout: 120_000 });
+    check("both approved, so the recovery started and is waiting", true);
+    log(`waiting for the recovery (${delayS} s)…`);
+    await lost.page.waitForFunction(() => document.querySelector("[data-testid=recovery-progress]")?.getAttribute("data-state") === "done", { timeout: (delayS + 300) * 1000 });
+    check("after the waiting time the recovery finished by itself", true);
+    await click(lost.page, /sign in with the new passkey/);
+    await waitFor(lost.page, "[data-testid=recovery-card]", 120, "the new phone to be signed in");
+    check("the new phone is signed in to the SAME account the owner had", (await sessionAccount(lost.page)) === ownerAccount);
+    await waitText(lost.page, /1,?000\.00 tUSDC|995\.00 tUSDC/, 60, "the balance");
+    check("what the account held is still there (1,000 less the 5 sent)", /995\.00 tUSDC/.test(await text(lost.page)));
+    await waitFor(lost.page, "[data-testid=guardians-set]", 60, "the guardians card");
+    check("the guardians are still the account's guardians", /2 of 2/.test(await attr(lost.page, "[data-testid=guardians-set]")));
+    await shot(lost.page, "87-guardians-recovered-desktop");
+  } finally {
+    for (const b of [owner, g1, g2, lost]) await b.browser.close();
+  }
+}
+
+/** Take a selfie with Chrome's fake camera, in the Selfie box the page shows. */
+async function takeSelfie(page: Page): Promise<void> {
+  await page.click("[data-testid=open-selfie]");
+  await page.waitForFunction(() => {
+    const b = document.querySelector("[data-testid=take-selfie]") as HTMLButtonElement | null;
+    return Boolean(b) && !b!.disabled;
+  }, { timeout: 60_000 });
+  await page.click("[data-testid=take-selfie]");
+  await page.waitForSelector("[data-testid=selfie-preview]", { timeout: 30_000 });
+}
+
+/**
+ * A NIN the fake Dojah matches that no checker account holds yet (a NIN holds one account for good). The desk answers 409 for one that is
+ * taken and signs for one that is free; a signed statement nobody registers changes nothing on chain.
+ */
+async function freeFakeNin(): Promise<string> {
+  const selfie = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2400, 7)]).toString("base64")}`;
+  for (let n = 9; n >= 0; n--) {
+    const nin = `7012345678${n}`;
+    const probe = Keypair.random().publicKey();
+    const r = await fetch(`${url}/v1/identity/attest`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ account: probe, document: nin, selfie }) });
+    if (r.ok) return nin;
+    if (r.status !== 409) throw new Error(`the ID desk answered ${r.status} to a probe of a fake NIN: ${await r.text()}`);
+  }
+  throw new Error("every NIN the fake Dojah matches is already tied to a checker account on this deployment: use a fresh deployment, or set FAKE_NIN");
+}
+
+async function idRecoveryFlow(): Promise<void> {
+  log("--- 13. recovery by ID check: opt in, lose every passkey, come back with an ID number and a selfie (desktop; needs a fake ID provider) ---");
+  const info = (await fetch(`${url}/v1/info`).then((r) => r.json()).catch(() => null)) as { features?: { recovery?: { delay_seconds: number; desk?: { offered: boolean } } } } | null;
+  const delayS = info?.features?.recovery?.delay_seconds;
+  if (!info?.features?.recovery?.desk?.offered) throw new Error("this server does not offer recovery by ID check: start it with the fake Dojah (npm run fake-dojah), ID_DESK=dojah and ID_DESK_RECOVERY=on");
+  if (!delayS || delayS > 600) throw new Error(`the recovery delay is ${delayS} s: start the API with RECOVERY_DELAY_S=60 to run this flow`);
+  const nin = process.env.FAKE_NIN ?? (await freeFakeNin());
+  log(`using the fake provider's NIN ${nin.slice(0, 4)}…${nin.slice(-2)}`);
+  const owner = await launch(1024, 900, false);
+  const lost = await launch(1024, 900, false); // the "new phone": none of the owner's passkeys
+  try {
+    await owner.page.goto(`${url}/#/checker`);
+    const account = await signUp(owner.page);
+    await waitText(owner.page, /Become a checker/, 60, "the join panel");
+    check("the join panel asks for a NIN and a selfie, and names the (fake) provider", (await owner.page.$("[data-testid=selfie-field]")) !== null && /Fake Dojah/i.test(await text(owner.page)));
+    await owner.page.type("#id-number", nin);
+    await takeSelfie(owner.page);
+    await click(owner.page, /^become a checker$/);
+    await waitText(owner.page, /Your checker account/, 180, "registration");
+    check("the owner became a checker through the ID desk (a NIN and a selfie checked by the provider)", true);
+
+    // Opt in, with the passkey.
+    await waitFor(owner.page, "[data-testid=desk-recovery-card]", 60, "the ID-check recovery card");
+    check("the card says plainly that this trusts the ID desk, and that the fake provider protects nothing", /trusts the ID desk/i.test(await text(owner.page)) && /verifies nobody/i.test(await text(owner.page)));
+    await shot(owner.page, "88-desk-recovery-card-desktop");
+    await owner.page.click("[data-testid=desk-recovery-toggle]");
+    await owner.page.waitForFunction(() => /\bOn\b/.test((document.querySelector("[data-testid=desk-recovery-card]") as HTMLElement | null)?.innerText ?? ""), { timeout: 180_000 });
+    check("the owner turned recovery by ID check on, with the passkey", true);
+
+    // The "new phone" has nothing. It passes the ID check, and the ID desk starts a recovery for a new passkey.
+    await lost.page.goto(`${url}/#/ask`);
+    await waitText(lost.page, /Lost your passkey\?/, 30, "the sign-in screen on the new phone");
+    await click(lost.page, /lost your passkey/);
+    await lost.page.waitForSelector("[data-testid=recover-method-id]", { timeout: 30_000 });
+    check("the chooser offers the ID check, because this server turned it on", true);
+    await click(lost.page, /use my id check/);
+    await lost.page.waitForSelector("[data-testid=recover-id-number]");
+    await lost.page.type("[data-testid=recover-id-number]", nin);
+    await takeSelfie(lost.page);
+    await shot(lost.page, "89-recover-id-desktop");
+    await lost.page.click("[data-testid=recover-id-check]");
+    await lost.page.waitForSelector("[data-testid=recover-id-found]", { timeout: 120_000 });
+    check("passing the ID check found the owner's account", new RegExp(account.slice(0, 5)).test(await lost.page.$eval("[data-testid=recover-id-found]", (e) => (e as HTMLElement).innerText)));
+    await click(lost.page, /make a passkey here and start the recovery/);
+    await lost.page.waitForSelector("[data-testid=recovery-progress]", { timeout: 120_000 });
+    log(`waiting for the recovery (${delayS} s)…`);
+    await lost.page.waitForFunction(() => document.querySelector("[data-testid=recovery-progress]")?.getAttribute("data-state") === "done", { timeout: (delayS + 300) * 1000 });
+    check("after the waiting time the recovery finished by itself", true);
+    await click(lost.page, /sign in with the new passkey/);
+    await waitFor(lost.page, "[data-testid=recovery-card]", 120, "the new phone to be signed in");
+    check("the new phone is signed in to the SAME account", (await sessionAccount(lost.page)) === account);
+    await lost.page.goto(`${url}/#/checker`);
+    await waitText(lost.page, /Your checker account/, 90, "the checker account");
+    check("and it is still a checker with its identity on file", /Verified until/.test(await text(lost.page)));
+  } finally {
+    await owner.browser.close();
+    await lost.browser.close();
+  }
+}
+
 async function main() {
   const health = await fetch(`${url}/health`).then((r) => r.json() as Promise<{ ok: boolean; product?: string }>).catch(() => null);
   if (!health?.ok) throw new Error(`No demo at ${url}. Start it first with ./landed`);
@@ -620,10 +882,12 @@ async function main() {
   const roster = await fetch(`${url}/v1/checkers`).then((r) => r.json() as Promise<{ checkers: { simulated: boolean; available: boolean; address: string }[] }>).catch(() => null);
   const stray = roster?.checkers.filter((c) => !c.simulated && c.available) ?? [];
   if (stray.length) log(`WARNING: ${stray.length} account(s) that are not simulated are on duty (${stray.map((c) => c.address.slice(0, 8)).join(", ")}). They can be picked and never answer, which makes a flow time out.`);
-  const flows: [string, () => Promise<void>][] = [["ask", askFlow], ["phone", phoneFlow], ["checker", checkerFlow], ["missed", missedFlow], ["hiddentest", hiddenTestFlow], ["appeal", appealFlow], ["private", privateFlow], ["claim", claimFlow], ["phonecheck", phoneCheckFlow], ["recovery", recoveryFlow]];
+  const flows: [string, () => Promise<void>][] = [["ask", askFlow], ["phone", phoneFlow], ["checker", checkerFlow], ["missed", missedFlow], ["hiddentest", hiddenTestFlow], ["appeal", appealFlow], ["private", privateFlow], ["claim", claimFlow], ["phonecheck", phoneCheckFlow], ["recovery", recoveryFlow], ["sealedbackup", sealedBackupFlow], ["guardians", guardiansFlow], ["idrecovery", idRecoveryFlow]];
   const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : undefined;
   for (const [name, flow] of flows) {
     if (only && only !== name) continue;
+    // Needs a server started a special way (a fake ID provider): only when asked for by name.
+    if (!only && name === "idrecovery") continue;
     try {
       await flow();
     } catch (e) {

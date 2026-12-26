@@ -11,7 +11,7 @@ export interface DemoZone {
 }
 
 export const DEMO_ZONES: DemoZone[] = [
-  { id: 1, name: "Lagos · Lekki", note: "Seven simulated checkers stand in for people here." },
+  { id: 1, name: "Lagos · Lekki", note: "A demo zone." },
   { id: 2, name: "Lagos · Yaba", note: "People only. A check needs at least two people registered here." },
 ];
 

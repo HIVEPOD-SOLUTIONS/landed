@@ -192,6 +192,123 @@ describe("deploy/check-env.sh", () => {
     });
   });
 
+  describe("recovery by ID check", () => {
+    const SECRET = "not-a-real-key-abc123XYZ";
+    const DOJAH = `${GOOD}ID_DESK=dojah\nDOJAH_APP_ID=app-123\nDOJAH_SECRET_KEY=${SECRET}\n`;
+
+    it("is off unless it is asked for, in any case it is spelled", () => {
+      for (const line of ["", "ID_DESK_RECOVERY=off\n", "ID_DESK_RECOVERY=Off\n", "ID_DESK_RECOVERY=\n"]) {
+        const r = check(`${GOOD}${line}`);
+        expect(r.status, line).toBe(0);
+        expect(r.out, line).not.toMatch(/WARN|FAIL/);
+      }
+    });
+
+    it("is refused with the simulated desk: anyone could type an ID number and take over an account that opted in", () => {
+      for (const text of [`${GOOD}ID_DESK_RECOVERY=on\n`, `${GOOD}ID_DESK=simulated\nID_DESK_RECOVERY=on\n`]) {
+        const r = check(text);
+        expect(r.status, text).toBe(1);
+        expect(r.out).toMatch(/ID_DESK_RECOVERY=on needs ID_DESK=dojah/);
+      }
+    });
+
+    it("is allowed with a Dojah desk, and says what that trusts: a sandbox protects nothing, production trusts the desk", () => {
+      const sandbox = check(`${DOJAH}ID_DESK_RECOVERY=on\n`);
+      expect(sandbox.status).toBe(0);
+      expect(sandbox.out).toMatch(/WARN\s+ID_DESK_RECOVERY=on with a Dojah sandbox \(or a fake\) checks made-up data, so it protects nothing: for testing only/);
+      const prod = check(`${DOJAH}DOJAH_ENV=production\nID_DESK_RECOVERY=ON\n`);
+      expect(prod.status).toBe(0);
+      expect(prod.out).toMatch(/WARN\s+ID_DESK_RECOVERY=on with DOJAH_ENV=production: whoever passes Dojah's check as an account's owner can start a recovery of it/);
+      expect(sandbox.out + prod.out).not.toContain(SECRET);
+    });
+
+    it("refuses a value it does not know", () => {
+      for (const bad of ["yes", "true", "1", "on off"]) {
+        const r = check(`${GOOD}ID_DESK_RECOVERY=${bad}\n`);
+        expect(r.status, bad).toBe(1);
+        expect(r.out).toMatch(/ID_DESK_RECOVERY must be on or off/);
+      }
+    });
+
+    it("is a setting Landed reads (no warning that it is unknown), and the template keeps it commented", () => {
+      expect(check(`${DOJAH}ID_DESK_RECOVERY=on\n`).out).not.toMatch(/is not a setting Landed reads/);
+      const filled = TEMPLATE.replace(/^DOMAIN=$/m, "DOMAIN=landed.example.com");
+      expect(check(filled).out).not.toMatch(/WARN|FAIL/);
+      expect(TEMPLATE).toMatch(/^# ID_DESK_RECOVERY=on$/m);
+    });
+  });
+
+  describe("the Ask assistant", () => {
+    const KEY = "sk-ant-not-a-real-key-abc123";
+    const ON = `${GOOD}ASK_ASSISTANT=claude\nANTHROPIC_API_KEY=${KEY}\n`;
+
+    it("needs nothing for the built-in rules, which are the default, in any case it is spelled", () => {
+      for (const line of ["", "ASK_ASSISTANT=rules\n", "ASK_ASSISTANT=Rules\n", "ASK_ASSISTANT=off\n", "ASK_ASSISTANT=\n"]) {
+        const r = check(`${GOOD}${line}`);
+        expect(r.status, line).toBe(0);
+        expect(r.out, line).not.toMatch(/WARN|FAIL/);
+      }
+    });
+
+    it("accepts Claude with a key, warns that a key and what people type go out, and never prints the key", () => {
+      for (const text of [ON, ON.replace("=claude", "=CLAUDE"), `${ON}ASSIST_MODEL=claude-haiku-5-5\n`, `${ON}ASSIST_MODEL=\n`]) {
+        const r = check(text);
+        expect(r.status, text).toBe(0);
+        expect(r.out).toMatch(/WARN\s+ANTHROPIC_API_KEY is in this file: keep the file readable by you only/);
+        expect(r.out).toMatch(/sent to Anthropic/);
+        expect(r.out).not.toMatch(/FAIL/);
+        expect(r.out).not.toContain(KEY);
+      }
+    });
+
+    it("fails Claude without a key, or with one that has a space or a quote in it", () => {
+      expect(check(`${GOOD}ASK_ASSISTANT=claude\n`).out).toMatch(/needs ANTHROPIC_API_KEY/);
+      expect(check(`${GOOD}ASK_ASSISTANT=claude\nANTHROPIC_API_KEY=\n`).status).toBe(1);
+      for (const bad of ["two words", `"${KEY}"`, `'${KEY}'`, "has\\backslash"]) {
+        const r = check(`${GOOD}ASK_ASSISTANT=claude\nANTHROPIC_API_KEY=${bad}\n`);
+        expect(r.status, bad).toBe(1);
+        expect(r.out, bad).toMatch(/ANTHROPIC_API_KEY has a space, a quote or a backslash/);
+      }
+    });
+
+    it("fails an ASK_ASSISTANT it does not know", () => {
+      for (const bad of ["gpt", "claude2", "true", "claude claude"]) {
+        const r = check(`${GOOD}ASK_ASSISTANT=${bad}\n`);
+        expect(r.status, bad).toBe(1);
+        expect(r.out).toMatch(/ASK_ASSISTANT must be rules or claude/);
+      }
+    });
+
+    it("checks ASSIST_MODEL and ASSIST_BASE_URL, and warns about a fake Anthropic", () => {
+      for (const bad of ["gpt-5", "claude-", "claude-opus 5", "Claude-Opus-5-5", "claude-opus-5-5!"]) {
+        const r = check(`${ON}ASSIST_MODEL=${bad}\n`);
+        expect(r.status, bad).toBe(1);
+        expect(r.out, bad).toMatch(/ASSIST_MODEL must be a Claude model id/);
+      }
+      expect(check(`${ON}ASSIST_BASE_URL=ftp://x\n`).out).toMatch(/ASSIST_BASE_URL must start with http/);
+      const fake = check(`${ON}ASSIST_BASE_URL=http://127.0.0.1:4592\n`);
+      expect(fake.status).toBe(0);
+      expect(fake.out).toMatch(/WARN\s+ASSIST_BASE_URL is set, which points the assistant at a fake Anthropic/);
+    });
+
+    it("warns about a key that would be ignored, and does not judge it", () => {
+      const r = check(`${GOOD}ANTHROPIC_API_KEY=${KEY}\nASSIST_MODEL=gpt-5\n`);
+      expect(r.status).toBe(0);
+      expect(r.out).toMatch(/WARN\s+ANTHROPIC_API_KEY is set but ASK_ASSISTANT is not claude, so Landed ignores it/);
+      expect(r.out).not.toContain(KEY);
+      expect(check(`${GOOD}ANTHROPIC_API_KEY=\n`).out).not.toMatch(/WARN|FAIL/);
+    });
+
+    it("leaves the template's assistant lines commented, and a template with them switched on but empty is refused", () => {
+      const filled = TEMPLATE.replace(/^DOMAIN=$/m, "DOMAIN=landed.example.com");
+      expect(check(filled).out).not.toMatch(/WARN|FAIL/);
+      const on = filled.replace(/^# (ASK_ASSISTANT=claude|ANTHROPIC_API_KEY=)/gm, "$1");
+      const r = check(on);
+      expect(r.status).toBe(1);
+      expect(r.out).toMatch(/needs ANTHROPIC_API_KEY/);
+    });
+  });
+
   it("refuses the settings the image makes for itself", () => {
     for (const k of ["LANDED_STATE_DIR=/x", "API_PORT=4001", "API_HOST=127.0.0.1", "DEMO_MODE=false", "NODE_ENV=development", "KEEPER=0"]) {
       const r = check(`${GOOD}${k}\n`);

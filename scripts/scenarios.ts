@@ -6,7 +6,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { TransactionBuilder, Keypair } from "@stellar/stellar-sdk";
+import { TransactionBuilder, Keypair, StrKey } from "@stellar/stellar-sdk";
 import { wrapFetchWithPayment } from "@x402/fetch";
 import {
   DEMO_FEE,
@@ -210,8 +210,10 @@ export class Driver {
   reset = () => this.http("POST", "/demo/reset");
 }
 
-export type Scenario = "normal" | "liar" | "noshow" | "hide" | "refund" | "hiddentest" | "repaid" | "people" | "escrow" | "ownership" | "multisig" | "upgrade" | "identity" | "private" | "location" | "appeal" | "x402" | "recovery";
-export const ALL_SCENARIOS: Scenario[] = ["normal", "liar", "noshow", "hide", "refund", "hiddentest", "repaid", "people", "escrow", "ownership", "multisig", "upgrade", "identity", "private", "location", "appeal", "x402", "recovery"];
+export type Scenario = "normal" | "liar" | "noshow" | "hide" | "refund" | "hiddentest" | "repaid" | "people" | "escrow" | "ownership" | "multisig" | "upgrade" | "identity" | "private" | "location" | "appeal" | "x402" | "recovery" | "transfer" | "guardians" | "deskrecovery";
+export const ALL_SCENARIOS: Scenario[] = ["normal", "liar", "noshow", "hide", "refund", "hiddentest", "repaid", "people", "escrow", "ownership", "multisig", "upgrade", "identity", "private", "location", "appeal", "x402", "recovery", "transfer", "guardians"];
+/** Scenarios that need the API started a special way, so a run of everything leaves them out (each says how to start it). */
+export const OPTIONAL_SCENARIOS: Scenario[] = ["deskrecovery"];
 
 /** A real, tiny PNG (1x1). A person's phone would send a camera photo here. */
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
@@ -944,6 +946,333 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
       const renewed = await change(account, { action: "set_recovery", recovery_key: codeKey(seed) }, signWith(fresh));
       tx("make a new recovery code (signed by the new passkey)", renewed.hash);
       check((await view(account)).recovery.enabled === true, "the new passkey made a new recovery code");
+      break;
+    }
+    case "guardians": {
+      // An account that survives losing every passkey AND its recovery code, because its owner named guardians (contracts/passkey-account-v2,
+      // docs/RECOVERY.md), through the public API as the web app uses it, with software passkeys. Three guardian accounts, two of whom must agree.
+      // It waits out the API's recovery delay once (RECOVERY_DELAY_S: 120 s on the demo, at least 60).
+      const info = await d.http("GET", "/v1/info");
+      const rec = info.features?.recovery;
+      if (!rec?.guardians) throw new Error("this API does not offer guardians (no features.recovery.guardians in /v1/info)");
+      const delayS = Number(rec.delay_seconds);
+      if (delayS > 900) throw new Error(`the recovery delay is ${delayS} s: start the API with RECOVERY_DELAY_S=60 to run this scenario`);
+
+      const newPasskey = () => ({ pk: new SoftwarePasskey(), credentialId: toBase64Url(randomBytes(32)) });
+      type Key = ReturnType<typeof newPasskey>;
+      const pub = (k: Key) => k.pk.publicKey.toString("hex");
+      const idOf = (k: Key) => credentialKeyId(k.credentialId).toString("hex");
+      const signWith = (k: Key) => (payloadHex: string) => passkeySignatureV2ScVal(credentialKeyId(k.credentialId), k.pk.assert(Buffer.from(payloadHex, "hex"))).toXDR("base64");
+      const open = async (k: Key): Promise<string> => (await d.http("POST", "/v1/passkeys/register", { credential_id: k.credentialId, public_key: pub(k) })).account as string;
+      const view = (account: string) => d.http("GET", `/v1/accounts/${account}`);
+      const submit = (prep: any, sign: (payloadHex: string) => string) =>
+        d.http<{ hash: string }>("POST", "/v1/sponsored/submit", { xdr: prep.xdr, valid_until: prep.valid_until, signatures: (prep.signers as { index: number; payload: string }[]).map((sg) => ({ index: sg.index, signature_scval: sign(sg.payload) })) });
+      const change = async (account: string, body: Record<string, unknown>, k: Key) => submit(await d.http("POST", `/v1/accounts/${account}/prepare`, body), signWith(k));
+      /** A guardian approves recovering `account` to the new passkey. The GUARDIAN's passkey signs. */
+      const approve = async (account: string, guardian: { account: string; key: Key }, to: Key) =>
+        submit(await d.http("POST", `/v1/accounts/${account}/approve`, { guardian: guardian.account, credential_id: to.credentialId, public_key: pub(to) }), signWith(guardian.key));
+      const signIn = async (k: Key, accountForHandle?: string) => {
+        const { challenge } = await d.http("POST", "/v1/passkeys/challenge", {});
+        const a = k.pk.assert(Buffer.from(challenge, "base64url"));
+        return d.http("POST", "/v1/passkeys/login", {
+          credential_id: k.credentialId,
+          challenge,
+          authenticator_data: toBase64Url(a.authenticatorData),
+          client_data_json: toBase64Url(a.clientDataJson),
+          signature: toBase64Url(a.signature),
+          ...(accountForHandle ? { user_handle: toBase64Url(accountUserHandle(accountForHandle)) } : {}),
+        });
+      };
+
+      // 1. The owner (one passkey, NO recovery code), three guardians and a stranger: each a passkey account the sponsor pays for.
+      const owner = newPasskey();
+      const guards = [newPasskey(), newPasskey(), newPasskey()].map((key) => ({ key, account: "" }));
+      const stranger = { key: newPasskey(), account: "" };
+      const account = await open(owner);
+      for (const g of [...guards, stranger]) g.account = await open(g.key);
+      check(new Set([account, ...guards.map((g) => g.account), stranger.account]).size === 5, `five passkey accounts: the owner ${account}, three guardians and a stranger`);
+      let v = await view(account);
+      check(v.version === 2 && v.extended === true && v.guardians === null && v.recovery.enabled === false, "the owner's account has guardians available, none named and no recovery code");
+      await d.http("POST", "/demo/wallet/fund", { public: account });
+      const held = BigInt((await d.http("GET", `/demo/balance/${account}`)).balance);
+      check(held > 0n, `it holds ${formatUnits(held)} test tokens, which must still be there at the end`);
+
+      // 2. Naming the guardians: a passkey signs it. What cannot work is refused before a signature is asked for.
+      const names = guards.map((g) => g.account);
+      await expectFail("naming a guardian that is not a Landed account", () => change(account, { action: "set_guardians", guardians: [names[0]!, StrKey.encodeContract(randomBytes(32))], threshold: 1 }, owner));
+      await expectFail("naming the account itself as a guardian", () => change(account, { action: "set_guardians", guardians: [names[0]!, account], threshold: 1 }, owner));
+      await expectFail("a threshold of nobody", () => change(account, { action: "set_guardians", guardians: names, threshold: 0 }, owner));
+      await expectFail("a threshold above the number of guardians", () => change(account, { action: "set_guardians", guardians: names, threshold: 4 }, owner));
+      await expectFail("a guardian naming guardians for an account that is not theirs", () => change(account, { action: "set_guardians", guardians: names, threshold: 2 }, guards[0]!.key));
+      const named = await change(account, { action: "set_guardians", guardians: names, threshold: 2 }, owner);
+      tx("name three guardians, two of whom must agree (signed by the owner's passkey)", named.hash);
+      v = await view(account);
+      check(v.guardians?.threshold === 2 && v.guardians.addresses.length === 3 && v.guardians.delay_seconds === delayS && v.pending === null, `the account names ${v.guardians?.addresses.length} guardians, ${v.guardians?.threshold} must agree, and a recovery they start waits ${delayS} s`);
+
+      // 3. The owner has lost every passkey: a new one (the passkey on the new phone) is put to the guardians.
+      const fresh = newPasskey();
+      await expectFail("a stranger approving (not one of the guardians)", () => approve(account, stranger, fresh));
+      const first = await approve(account, guards[0]!, fresh);
+      tx("the first guardian approves the new passkey (signed by the guardian's own passkey)", first.hash);
+      v = await view(account);
+      check(v.pending === null && v.approvals.length === 1 && v.approvals[0].guardian === guards[0]!.account && v.approvals[0].signer === idOf(fresh), "one of two is not enough: nothing is pending, and the approval is on record");
+      await expectFail("the same guardian approving the same passkey twice", () => approve(account, guards[0]!, fresh));
+
+      // 4. A passkey the owner still has can stop it, and the approvals with it.
+      const stopped = await change(account, { action: "cancel_recovery" }, owner);
+      tx("cancel while it is only one approval (signed by the owner's passkey)", stopped.hash);
+      check((await view(account)).approvals.length === 0, "cancelling cleared the approval: the guardians start again from nothing");
+
+      // 5. Two guardians agree: the recovery starts, and waits.
+      tx("the first guardian approves again", (await approve(account, guards[0]!, fresh)).hash);
+      const second = await approve(account, guards[2]!, fresh);
+      tx("the third guardian approves: two of three, so the recovery starts", second.hash);
+      v = await view(account);
+      check(v.pending !== null && v.pending.signer === idOf(fresh) && Math.abs(v.pending.ready_at - (v.server_time + delayS)) < 90 && v.approvals.length === 0, `the recovery is pending, for the new passkey, and ready in about ${delayS} s`);
+      await expectFail("finishing the recovery before its time", () => d.http("POST", `/v1/accounts/${account}/finish-recovery`, {}));
+      const cancelled = await change(account, { action: "cancel_recovery" }, owner);
+      tx("the owner's passkey cancels the started recovery", cancelled.hash);
+      check((await view(account)).pending === null, "a passkey cancelled the recovery before its time: nothing changed");
+
+      // 6. Now lose every passkey for real: the guardians start it again, and nobody has to press anything afterwards.
+      tx("the first guardian approves", (await approve(account, guards[0]!, fresh)).hash);
+      tx("the second guardian approves: the recovery starts again", (await approve(account, guards[1]!, fresh)).hash);
+      let finishHash: string | null = null;
+      const t1 = Date.now();
+      while (Date.now() - t1 < (delayS + 240) * 1000) {
+        v = await view(account);
+        if (!v.pending) break;
+        if (v.pending.ready_at <= v.server_time) {
+          try {
+            finishHash = (await d.http<{ hash: string }>("POST", `/v1/accounts/${account}/finish-recovery`, {})).hash;
+          } catch {
+            /* the API's own timer finished it first, or the ledger's clock is a moment behind */
+          }
+        }
+        await sleep(4000);
+      }
+      v = await view(account);
+      check(v.pending === null && v.passkeys.length === 1 && v.passkeys[0]!.id === idOf(fresh), `after about ${Math.round((Date.now() - t1) / 1000)} s the new passkey is the account's only passkey`);
+      if (finishHash) tx("finish the recovery (the sponsor; anyone may)", finishHash);
+      else notes.push("the recovery was finished by the API's own timer");
+      check(v.guardians?.threshold === 2, "the guardians are still the account's guardians: they are the owner's standing choice");
+
+      // 7. Same account, new passkey.
+      check((await signIn(fresh, account)).account === account, "the new passkey signs in to the same account");
+      await expectFail("the owner's first passkey, which the recovery replaced, signing in", () => signIn(owner));
+      const kept = BigInt((await d.http("GET", `/demo/balance/${account}`)).balance);
+      check(kept === held, `the balance is untouched, ${formatUnits(kept)}: it is the same account`);
+      break;
+    }
+    case "deskrecovery": {
+      // Recovery by ID check (docs/RECOVERY.md), through the public API as the web app uses it, with software passkeys. The server must run with a
+      // provider desk and ID_DESK_RECOVERY=on: the full run does not, so this is started by hand against a FAKE Dojah on this computer:
+      //   npm run fake-dojah
+      //   ID_DESK=dojah DOJAH_APP_ID=fake-app-id DOJAH_SECRET_KEY=fake-secret-key DOJAH_BASE_URL=http://127.0.0.1:4591 ID_DESK_RECOVERY=on ./landed start
+      //   npm run smoke -- deskrecovery
+      // The fake checks nothing real, so what is shown is what the ACCOUNT and the server enforce whoever the provider is.
+      const info = await d.http("GET", "/v1/info");
+      const rec = info.features?.recovery;
+      if (!rec?.desk?.offered) throw new Error("this API does not offer recovery by ID check: start it with ID_DESK=dojah (and the fake Dojah) and ID_DESK_RECOVERY=on, as the comment at the top of this scenario says");
+      const delayS = Number(rec.delay_seconds);
+      if (delayS > 900) throw new Error(`the recovery delay is ${delayS} s: start the API with RECOVERY_DELAY_S=60 to run this scenario`);
+      const zone = d.s.zones[1]!.id;
+
+      const newPasskey = () => ({ pk: new SoftwarePasskey(), credentialId: toBase64Url(randomBytes(32)) });
+      type Key = ReturnType<typeof newPasskey>;
+      const pub = (k: Key) => k.pk.publicKey.toString("hex");
+      const idOf = (k: Key) => credentialKeyId(k.credentialId).toString("hex");
+      const signWith = (k: Key) => (payloadHex: string) => passkeySignatureV2ScVal(credentialKeyId(k.credentialId), k.pk.assert(Buffer.from(payloadHex, "hex"))).toXDR("base64");
+      const open = async (k: Key): Promise<string> => (await d.http("POST", "/v1/passkeys/register", { credential_id: k.credentialId, public_key: pub(k) })).account as string;
+      const view = (account: string) => d.http("GET", `/v1/accounts/${account}`);
+      const submit = (prep: any, sign: (payloadHex: string) => string) =>
+        d.http<{ hash: string }>("POST", "/v1/sponsored/submit", { xdr: prep.xdr, valid_until: prep.valid_until, signatures: (prep.signers as { index: number; payload: string }[]).map((sg) => ({ index: sg.index, signature_scval: sign(sg.payload) })) });
+      const change = async (account: string, body: Record<string, unknown>, k: Key) => submit(await d.http("POST", `/v1/accounts/${account}/prepare`, body), signWith(k));
+      const sponsored = async (account: string, k: Key, body: Record<string, unknown>) => submit(await d.http("POST", "/v1/sponsored/prepare", { ...body, caller: account }), signWith(k));
+      const signIn = async (k: Key, accountForHandle?: string) => {
+        const { challenge } = await d.http("POST", "/v1/passkeys/challenge", {});
+        const a = k.pk.assert(Buffer.from(challenge, "base64url"));
+        return d.http("POST", "/v1/passkeys/login", {
+          credential_id: k.credentialId,
+          challenge,
+          authenticator_data: toBase64Url(a.authenticatorData),
+          client_data_json: toBase64Url(a.clientDataJson),
+          signature: toBase64Url(a.signature),
+          ...(accountForHandle ? { user_handle: toBase64Url(accountUserHandle(accountForHandle)) } : {}),
+        });
+      };
+      // A picture the provider's fake accepts (it reads no pixels) and the server's own checks accept: a JPEG header and enough bytes.
+      const selfie = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(2400)]).toString("base64")}`;
+      const verify = (document: string) => d.http("POST", "/v1/recover/desk/verify", { document, selfie });
+      // The fake Dojah matches 70123456780 to 70123456789. A NIN holds one checker account for good, so take the first ones nobody has used yet.
+      const nins = Array.from({ length: 10 }, (_, n) => `7012345678${n}`);
+      const used = new Set<string>();
+
+      // 1. Two accounts that became checkers through the ID desk: the owner (who will opt in) and a bystander (who will not).
+      const owner = newPasskey();
+      const bystander = newPasskey();
+      const account = await open(owner);
+      const other = await open(bystander);
+      await d.http("POST", "/demo/wallet/fund", { public: account });
+      const held = BigInt((await d.http("GET", `/demo/balance/${account}`)).balance);
+      const join = async (acct: string, k: Key): Promise<string> => {
+        for (const nin of nins) {
+          if (used.has(nin)) continue;
+          try {
+            const att = await d.http("POST", "/v1/identity/attest", { account: acct, document: nin, selfie });
+            const proof = { identity: att.identity, expires_at: att.expires_at, attestation: att.attestation };
+            used.add(nin);
+            tx(`register_checker (the ID desk's statement for the fake Dojah's NIN ${nin.slice(0, 3)}…, fee sponsored)`, (await sponsored(acct, k, { action: "register_checker", zone, proof })).hash);
+            return nin;
+          } catch (e) {
+            // 409: an earlier run tied this NIN to an account for good. Try the next one.
+            if (!/-> 409/.test(String(e instanceof Error ? e.message : e))) throw e;
+            used.add(nin);
+          }
+        }
+        throw new Error("every NIN the fake Dojah matches is already tied to an account on this deployment: use a fresh deployment (a new state folder) to run this scenario again");
+      };
+      const ninOwner = await join(account, owner);
+      const ninBystander = await join(other, bystander);
+      check(ninOwner !== ninBystander, `two checker accounts, each tied to its own ID: ${account} and ${other}`);
+      check((await d.chain.getChecker(account))?.identity != null, "the contract holds the owner's identity: that is what the ID check will find the account by");
+
+      // 2. Nothing works until the owner opts in, with a passkey: the account holds the desk's key only if its owner put it there.
+      const fresh = newPasskey();
+      await expectFail("passing the ID check before the owner opted in", () => verify(ninOwner));
+      const on = await change(account, { action: "set_desk", enabled: true }, owner);
+      tx("the owner opts in to recovery by ID check (signed by the owner's passkey)", on.hash);
+      let v = await view(account);
+      check(v.desk.enabled === true && v.desk.ours === true && v.desk.delay_seconds === delayS, `the account holds this desk's key, and a recovery it starts waits ${delayS} s`);
+
+      // 3. What the ID check must refuse.
+      await expectFail("an ID the provider does not know", () => verify("70123456799"));
+      await expectFail("an ID whose selfie does not match", () => verify("70000000001"));
+      await expectFail("an ID that no account is tied to", () => verify(nins.find((n) => !used.has(n)) ?? "70123456799"));
+      await expectFail("the bystander's ID: that account never opted in", () => verify(ninBystander));
+      await expectFail("starting with a token that was never earned", () => d.http("POST", "/v1/recover/desk/start", { token: "forged.token", credential_id: fresh.credentialId, public_key: pub(fresh) }));
+      v = await view(account);
+      check(v.pending === null && v.passkeys.length === 1, "none of that touched the account");
+
+      // 4. The owner lost everything. Passing the check finds the account, and the ID desk starts a recovery for a NEW passkey.
+      const found = await verify(ninOwner);
+      check(found.account === account && typeof found.token === "string" && found.delay_seconds === delayS, `the ID check found the owner's account, ${found.account}`);
+      const started = await d.http<{ hash: string; ready_at: number }>("POST", "/v1/recover/desk/start", { token: found.token, credential_id: fresh.credentialId, public_key: pub(fresh) });
+      tx("the ID desk starts the recovery (its own key signs; the sponsor pays)", started.hash);
+      const spare = newPasskey();
+      await expectFail("using the same ID check twice", () => d.http("POST", "/v1/recover/desk/start", { token: found.token, credential_id: spare.credentialId, public_key: pub(spare) }));
+      v = await view(account);
+      check(v.pending !== null && v.pending.signer === idOf(fresh) && Math.abs(v.pending.ready_at - (v.server_time + delayS)) < 90, `the recovery is pending, for the new passkey, and ready in about ${delayS} s`);
+      await expectFail("finishing the recovery before its time", () => d.http("POST", `/v1/accounts/${account}/finish-recovery`, {}));
+
+      // 5. A passkey the owner still has can stop it.
+      const stopped = await change(account, { action: "cancel_recovery" }, owner);
+      tx("the owner's passkey cancels the ID-check recovery", stopped.hash);
+      check((await view(account)).pending === null, "a passkey cancelled it before its time: nothing changed");
+
+      // 6. Again, and this time nobody cancels: the new passkey takes over after the wait.
+      const again = await verify(ninOwner);
+      const second = await d.http<{ hash: string }>("POST", "/v1/recover/desk/start", { token: again.token, credential_id: fresh.credentialId, public_key: pub(fresh) });
+      tx("the ID desk starts the recovery again", second.hash);
+      let finishHash: string | null = null;
+      const t1 = Date.now();
+      while (Date.now() - t1 < (delayS + 240) * 1000) {
+        v = await view(account);
+        if (!v.pending) break;
+        if (v.pending.ready_at <= v.server_time) {
+          try {
+            finishHash = (await d.http<{ hash: string }>("POST", `/v1/accounts/${account}/finish-recovery`, {})).hash;
+          } catch {
+            /* the API's own timer finished it first, or the ledger's clock is a moment behind */
+          }
+        }
+        await sleep(4000);
+      }
+      v = await view(account);
+      check(v.pending === null && v.passkeys.length === 1 && v.passkeys[0]!.id === idOf(fresh), `after about ${Math.round((Date.now() - t1) / 1000)} s the new passkey is the account's only passkey`);
+      if (finishHash) tx("finish the recovery (the sponsor; anyone may)", finishHash);
+      else notes.push("the recovery was finished by the API's own timer");
+
+      // 7. Same account, same balance, same checker identity, new passkey.
+      check((await signIn(fresh, account)).account === account, "the new passkey signs in to the same account");
+      await expectFail("the owner's first passkey, which the recovery replaced, signing in", () => signIn(owner));
+      const kept = BigInt((await d.http("GET", `/demo/balance/${account}`)).balance);
+      check(kept === held, `the balance is untouched, ${formatUnits(kept)}: it is the same account`);
+      check((await d.chain.getChecker(account))?.identity != null, "and it is still a checker with its identity on file");
+      break;
+    }
+    case "transfer": {
+      // Sending tokens to another wallet address (POST /v1/transfers, services/api/src/transfers.ts), through the public API as the web
+      // app uses it: a passkey account sends to another passkey account and to a classic account, a classic account sends to a passkey
+      // account, and the refusals hold. Every amount is read back from the token contract, not from the API's answer.
+      const newPasskey = () => ({ pk: new SoftwarePasskey(), credentialId: toBase64Url(randomBytes(32)) });
+      type Key = ReturnType<typeof newPasskey>;
+      const signWith = (k: Key) => (payloadHex: string) => passkeySignatureV2ScVal(credentialKeyId(k.credentialId), k.pk.assert(Buffer.from(payloadHex, "hex"))).toXDR("base64");
+      const open = async (k: Key): Promise<string> => (await d.http("POST", "/v1/passkeys/register", { credential_id: k.credentialId, public_key: k.pk.publicKey.toString("hex") })).account as string;
+      const held = async (a: string): Promise<bigint> => BigInt((await d.http("GET", `/demo/balance/${a}`)).balance);
+      const prepare = (from: string, to: string, amount: bigint) => d.http("POST", "/v1/transfers", { from, to, amount: amount.toString() });
+      /** A passkey account sends: prepare, sign what comes back with the passkey, and let the sponsor submit it and pay the fee. */
+      const sendSponsored = async (from: string, to: string, amount: bigint, signer: Key) => {
+        const prep = await prepare(from, to, amount);
+        if (prep.kind !== "sponsored") throw new Error(`expected a sponsored transfer, the API said ${prep.kind}`);
+        const signatures = (prep.signers as { index: number; payload: string }[]).map((sg) => ({ index: sg.index, signature_scval: signWith(signer)(sg.payload) }));
+        return d.http<{ hash: string; fee_paid_by: string }>("POST", "/v1/sponsored/submit", { xdr: prep.xdr, valid_until: prep.valid_until, signatures });
+      };
+      /** A classic account sends: prepare, sign the whole transaction with its key, submit it. It pays its own fee. */
+      const sendClassic = async (from: KeyPair, to: string, amount: bigint) => {
+        const prep = await prepare(from.public, to, amount);
+        if (prep.kind !== "classic") throw new Error(`expected a classic transfer, the API said ${prep.kind}`);
+        return d.http<{ hash: string }>("POST", "/v1/transactions", { xdr: d.sign(prep.xdr, from.secret) });
+      };
+
+      // 1. Two new passkey accounts; the first is given test tokens from the demo faucet.
+      const alice = newPasskey();
+      const bob = newPasskey();
+      const aliceAccount = await open(alice);
+      const bobAccount = await open(bob);
+      check(aliceAccount !== bobAccount && aliceAccount.startsWith("C") && bobAccount.startsWith("C"), `two new passkey accounts: ${aliceAccount} and ${bobAccount}`);
+      await d.http("POST", "/demo/wallet/fund", { public: aliceAccount });
+      const start = await held(aliceAccount);
+      check(start > 0n && (await held(bobAccount)) === 0n, `the first holds ${u(start)} from the faucet and the second holds nothing`);
+      const sponsorAddress = (await d.http("GET", "/v1/roles")).sponsor as string;
+
+      // 2. A passkey account sends to another passkey account: signed with the sender's passkey, the fee paid by the sponsor.
+      const requester = d.s.requester;
+      const twentyFive = 25n * ONE;
+      const [a0, b0] = [await held(aliceAccount), await held(bobAccount)];
+      const toBob = await sendSponsored(aliceAccount, bobAccount, twentyFive, alice);
+      tx(`send ${u(twentyFive)} from one passkey account to another (signed by the sender's passkey)`, toBob.hash);
+      check((await held(aliceAccount)) === a0 - twentyFive && (await held(bobAccount)) === b0 + twentyFive, `the sender went down by exactly ${u(twentyFive)} and the receiver went up by exactly ${u(twentyFive)}`);
+      check(toBob.fee_paid_by === sponsorAddress, `the sponsor, ${sponsorAddress}, paid the network fee: the sender needed no XLM`);
+
+      // 3. A passkey account sends to a classic account (it must have added the token, as the demo requester has).
+      const five = 5n * ONE;
+      const [a1, r1] = [await held(aliceAccount), await held(requester.public)];
+      const toClassic = await sendSponsored(aliceAccount, requester.public, five, alice);
+      tx(`send ${u(five)} from a passkey account to a classic account`, toClassic.hash);
+      check((await held(aliceAccount)) === a1 - five && (await held(requester.public)) === r1 + five, `the passkey account went down by exactly ${u(five)} and the classic account up by exactly ${u(five)}`);
+
+      // 4. A classic account sends to a passkey account: it signs the whole transaction and pays its own fee.
+      const ten = 10n * ONE;
+      const [b2, r2] = [await held(bobAccount), await held(requester.public)];
+      const fromClassic = await sendClassic(requester, bobAccount, ten);
+      tx(`send ${u(ten)} from a classic account to a passkey account (signed by its key)`, fromClassic.hash);
+      check((await held(requester.public)) === r2 - ten && (await held(bobAccount)) === b2 + ten, `the classic account went down by exactly ${u(ten)} and the passkey account up by exactly ${u(ten)}`);
+
+      // 5. What is refused, and nothing moves.
+      const aliceBefore = await held(aliceAccount);
+      const stranger = Keypair.random().publicKey(); // never funded: no account, so no trustline
+      await expectFail("sending to your own address", () => prepare(aliceAccount, aliceAccount, ONE));
+      await expectFail("sending to the Landed contract (nothing sent there could be taken out)", () => prepare(aliceAccount, d.s.contractId, ONE));
+      await expectFail("sending to the token contract", () => prepare(aliceAccount, d.s.tokenId, ONE));
+      await expectFail("sending to the token's issuer", () => prepare(aliceAccount, d.s.issuer.public, ONE));
+      await expectFail("sending to a classic address that has not added the token", () => prepare(aliceAccount, stranger, ONE));
+      await expectFail("sending to something that is not an address", () => prepare(aliceAccount, "hello", ONE));
+      await expectFail("sending nothing", () => prepare(aliceAccount, bobAccount, 0n));
+      await expectFail("sending more than the account holds", () => prepare(aliceAccount, bobAccount, aliceBefore + 1n));
+      await expectFail("another account's passkey signing a transfer out of this one", () => sendSponsored(aliceAccount, bobAccount, ONE, bob));
+      check((await held(aliceAccount)) === aliceBefore, `every refusal left the sender's ${u(aliceBefore)} untouched`);
+      check(aliceBefore === start - twentyFive - five, `the sender's balance adds up: ${u(start)} less ${u(twentyFive)} and ${u(five)}`);
       break;
     }
   }
