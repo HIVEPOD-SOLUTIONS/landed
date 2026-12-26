@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Info } from "./api";
+import { Agent } from "./Agent";
 import { Ask } from "./Ask";
 import { Check } from "./Check";
 import { Checker } from "./Checker";
@@ -12,7 +13,7 @@ import { Landing } from "./Landing";
 import { signOut, useSession } from "./session";
 import "./landing.css";
 
-type Route = { name: "home" } | { name: "signin" } | { name: "ask" } | { name: "checker" } | { name: "network" } | { name: "phone-check" } | { name: "check"; id: string };
+type Route = { name: "home" } | { name: "signin" } | { name: "ask" } | { name: "checker" } | { name: "network" } | { name: "phone-check" } | { name: "agent" } | { name: "check"; id: string };
 
 function parse(hash: string): Route {
   const m = /^#\/check\/([0-9a-f]{64})$/.exec(hash);
@@ -22,6 +23,7 @@ function parse(hash: string): Route {
   if (hash === "#/checker") return { name: "checker" };
   if (hash === "#/signin") return { name: "signin" };
   if (hash === "#/phone-check") return { name: "phone-check" };
+  if (hash === "#/agent") return { name: "agent" };
   return { name: "home" };
 }
 
@@ -123,6 +125,12 @@ export function App() {
             <p className="support">Go to a place, take a live photo, answer one yes/no question, get paid.</p>
           </header>
         )}
+        {route.name === "agent" && (
+          <header className="stack-8">
+            <h1 className="page-heading">Buy a check as an agent</h1>
+            <p className="support">An AI agent buys a check with one web request and pays with x402. No passkey and no account on Landed. Watch each step.</p>
+          </header>
+        )}
         {(route.name === "signin" || (needsAccount && !session)) && (
           <header className="stack-8">
             <h1 className="page-heading">Sign in to Landed</h1>
@@ -139,6 +147,7 @@ export function App() {
         {route.name === "checker" && (session ? <Checker info={info} session={session} /> : <Auth />)}
         {route.name === "network" && <Network info={info} />}
         {route.name === "phone-check" && <PhoneCheck />}
+        {route.name === "agent" && <Agent info={info} onBought={asked} />}
         {route.name === "check" && <Check id={route.id} info={info} />}
 
         <footer className="footer caption">
@@ -168,6 +177,7 @@ export function App() {
             <nav aria-label="Main" className="lp-nav-links">
               <a href="#/">Home</a>
               <a href="#/network" aria-current={route.name === "network" ? "page" : undefined}>Network</a>
+              <a href="#/agent" aria-current={route.name === "agent" ? "page" : undefined}>For agents</a>
             </nav>
             <div className="lp-nav-cta">
               <span className="env-pill banner public-pill" role="note" title="Stellar testnet. The checkers in the demo zone are simulated. No real money.">
@@ -207,6 +217,7 @@ export function App() {
             {liveCheck ? link("check", "Live check", `#/check/${liveCheck}`, NavIcon.live) : null}
             {link("checker", "Be a checker", "#/checker", NavIcon.checker)}
             {link("network", "Network", "#/network", NavIcon.network)}
+            {link("agent", "For agents", "#/agent", NavIcon.agent)}
           </nav>
           <div className="side-foot">
             {info && (

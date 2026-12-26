@@ -294,6 +294,7 @@ POST ${origin}/v1/agent/checks  + PAYMENT-SIGNATURE: a signed token transfer
 
 // Landed's gateway fronted the fee and named the agent as beneficiary,
 // so a refund goes straight back to the agent on chain.`}</pre>
+              <p className="small" style={{ marginTop: 12 }}><a className="text-action" href="#/agent">Try it as an agent, in your browser</a></p>
             </div>
           </Reveal>
         </section>
