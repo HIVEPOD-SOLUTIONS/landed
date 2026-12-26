@@ -82,9 +82,9 @@ secret: the code is public and the keys are made on the VM.
 
 Push to `main`. The `ci` workflow runs the TypeScript checks and tests, the contract tests, an image build and a check of these
 deploy files (the compose files, the Caddyfile, `check-env.sh`). When it passes, `deploy` builds the image, pushes
-`<user>/landed:<commit sha>` and `latest`, copies `docker-compose.cd.yml`, `Caddyfile` and `check-env.sh` to `~/landed` on the VM, and
-there: checks `.env.vm`, checks the compose file, pulls, restarts and waits for `https://<DOMAIN>/health`. You can also run
-`deploy` by hand from the Actions tab.
+`<user>/landed:<commit sha>` and `latest`, copies `docker-compose.cd.yml`, `Caddyfile`, `check-env.sh` and `wait-for-landed.sh` to `~/landed` on the VM, and
+there: checks `.env.vm`, checks the compose file, pulls, restarts and waits for `https://<DOMAIN>/health`: at most 10 minutes, with a
+line every 30 seconds about the container. You can also run `deploy` by hand from the Actions tab.
 
 The **first** start takes about 6 minutes (friendbot and the contract deploy). Later starts take about a minute.
 
@@ -100,6 +100,23 @@ docker compose -f docker-compose.vm.yml --env-file .env.vm up -d --build
 `check-env.sh` is the same check the workflow runs. It names what Caddy or the container would choke on (a `DOMAIN` with a scheme or
 a port, Windows line endings, a number that is not one, a setting the image makes for itself) and refuses a file that has anything
 that looks like a Stellar secret key in it. It never prints a value from the file.
+
+## If the deploy waits and then fails
+
+The workflow's wait says what it found: Landed itself (not healthy, restarting, out of memory), Caddy's certificate (Landed is
+healthy but Caddy does not answer), or the outside (Caddy answers on the VM but not from the internet). Then it prints Landed's and
+Caddy's logs. To look yourself, on the VM:
+
+```bash
+cd ~/landed
+docker inspect -f '{{.State.Health.Status}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}' landed-vm-landed-1
+docker compose -f docker-compose.cd.yml --env-file .env.vm logs --tail 40 landed
+docker compose -f docker-compose.cd.yml --env-file .env.vm logs --tail 30 caddy
+```
+
+The usual causes, most likely first: the domain's DNS does not point at the VM, or ports 80 and 443 are closed in the cloud firewall
+(Caddy cannot get its certificate, though Landed is fine); the VM cannot reach `friendbot.stellar.org` or `soroban-testnet.stellar.org`;
+the VM has under 2 GB of memory. Nothing is lost when a deploy fails: the volume keeps what the first start made, so run `deploy` again.
 
 ## Check it
 

@@ -62,7 +62,7 @@ jobs:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: deploy/docker-compose.cd.yml,deploy/Caddyfile,deploy/check-env.sh
+          source: deploy/docker-compose.cd.yml,deploy/Caddyfile,deploy/check-env.sh,deploy/wait-for-landed.sh
           target: landed
           strip_components: 1
 
@@ -97,20 +97,9 @@ jobs:
             $COMPOSE pull
             $COMPOSE up -d --remove-orphans
 
-            echo "Waiting for Landed to answer through Caddy (max 10 min: the first start deploys the contract)..."
-            for i in $(seq 1 120); do
-              if curl -fsS --connect-timeout 5 --max-time 8 "https://${DOMAIN}/health" >/dev/null 2>&1; then
-                echo "Landed healthy after $((i * 5))s"
-                break
-              fi
-              if [ "$i" -eq 120 ]; then
-                echo "ERROR: Landed did not become healthy in 10 minutes"
-                $COMPOSE ps
-                $COMPOSE logs --no-color --tail 60 landed
-                exit 1
-              fi
-              sleep 5
-            done
+            # Waits at most 10 minutes (the first start deploys the contract: about 6), prints a line every 30 seconds
+            # about the container, and on failure says whether Landed, Caddy's certificate or DNS and the firewall is at fault.
+            DOMAIN="$DOMAIN" COMPOSE="$COMPOSE" WAIT_S=600 sh ./wait-for-landed.sh
 
             docker image prune -f
             $COMPOSE ps
