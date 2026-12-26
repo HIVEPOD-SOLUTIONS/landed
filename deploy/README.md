@@ -137,7 +137,7 @@ docker compose -f docker-compose.cd.yml --env-file .env.vm logs --tail 30 caddy
 
 The usual causes, most likely first: `DOMAIN` is a bare IP address (Landed is fine and Caddy's log says `"issuer":"local"`: no public
 authority issues a certificate for an IP, so Caddy makes its own and the wait's `curl` refuses it; `check-env.sh` now refuses an IP, and
-the fix is `DOMAIN=<ip>.sslip.io` in `.env.vm`); the domain's DNS does not point at the VM, or ports 80 and 443 are closed in the cloud
+the fix is a host name that points at the VM in `.env.vm`, such as `landed.example.com` with an A record, or `<ip>.sslip.io` if you have no domain); the domain's DNS does not point at the VM, or ports 80 and 443 are closed in the cloud
 firewall (Caddy cannot get its certificate, though Landed is fine); the VM cannot reach `friendbot.stellar.org` or `soroban-testnet.stellar.org`;
 the VM has under 2 GB of memory. Nothing is lost when a deploy fails: the volume keeps what the first start made, so run `deploy` again.
 

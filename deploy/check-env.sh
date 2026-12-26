@@ -47,7 +47,7 @@ else
     .* | *. | *..* | -*) fail "DOMAIN is not a valid host name" ;;
     localhost | *.localhost) warn "DOMAIN is localhost: Caddy will use a certificate your browser does not trust, and nobody else can reach it" ;;
     *[!0-9.]*) ;;
-    *) fail "DOMAIN is an IP address: no public certificate is issued for one (Caddy makes its own, which browsers refuse) and passkeys do not work on one. Use <ip>.sslip.io instead, for example 203.0.113.7.sslip.io" ;;
+    *) fail "DOMAIN is an IP address: no public certificate is issued for one (Caddy makes its own, which browsers refuse) and passkeys do not work on one. Use a host name that points at this VM (landed.example.com), or <ip>.sslip.io if you have no domain (203.0.113.7.sslip.io)" ;;
   esac
 fi
 
