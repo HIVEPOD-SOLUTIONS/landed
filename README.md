@@ -2,6 +2,7 @@
 
 **A network of people who go and look.** Ask a yes/no question about a place. Two independent checkers, each with money at stake, go and look. The answer is saved on Stellar, where any app or contract can read it.
 
+
 > **Testnet only. The checkers in the demo zone are simulated. No real money.** Built for Stellar Hacks: Full Orbit.
 
 ## What it does
