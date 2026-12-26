@@ -26,7 +26,18 @@ interface Svc {
 
 const COLORS = ["\x1b[36m", "\x1b[35m", "\x1b[33m", "\x1b[32m", "\x1b[34m", "\x1b[31m", "\x1b[96m"];
 
-export async function startStack(opts: { demoMode?: boolean; quiet?: boolean; keepers?: 1 | 2 } = {}): Promise<Stack> {
+/**
+ * An environment with the ID desk settings taken out and the simulated desk chosen. `npm run evidence` runs scenarios that
+ * type made-up ID numbers, which only the simulated desk accepts, so a Dojah setting left in the shell must not reach its stack.
+ */
+export function simulatedDeskEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(env)) if (k !== "ID_DESK" && !k.startsWith("DOJAH_")) out[k] = v;
+  out.ID_DESK = "simulated";
+  return out;
+}
+
+export async function startStack(opts: { demoMode?: boolean; quiet?: boolean; keepers?: 1 | 2; /** Ignore ID_DESK and DOJAH_* in this process's environment: the scenarios need the simulated desk. */ simulatedIdDesk?: boolean } = {}): Promise<Stack> {
   const state = loadState();
   mkdirSync(join(STATE_DIR, "logs"), { recursive: true });
   const services: Svc[] = [
@@ -38,12 +49,13 @@ export async function startStack(opts: { demoMode?: boolean; quiet?: boolean; ke
     { name: "api", file: "services/api/src/main.ts", env: { DEMO_MODE: opts.demoMode === false ? "false" : "true" } },
   ];
   const procs = new Map<string, ChildProcess>();
+  const baseEnv = opts.simulatedIdDesk ? simulatedDeskEnv(process.env) : process.env;
 
   const launch = (svc: Svc, i: number) => {
     const color = COLORS[i % COLORS.length]!;
     const child = spawn(process.execPath, ["--import", "tsx", svc.file], {
       cwd: REPO_ROOT,
-      env: { ...process.env, ...svc.env, NODE_NO_WARNINGS: "1" },
+      env: { ...baseEnv, ...svc.env, NODE_NO_WARNINGS: "1" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     const file = createWriteStream(join(STATE_DIR, "logs", `${svc.name}.log`), { flags: "a" });

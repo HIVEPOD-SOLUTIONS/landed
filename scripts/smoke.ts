@@ -19,6 +19,10 @@ if (!ALL_SCENARIOS.includes(which)) {
 
 const d = new Driver(s, apiUrl);
 console.log(`[smoke] ${which} against ${apiUrl} (contract ${s.contractId})`);
+// The scenarios that register a person type a made-up ID number, which only the simulated ID desk accepts.
+const features = await fetch(`${apiUrl}/v1/info`).then((r) => r.json() as Promise<{ features?: { identity_desk?: { label: string; needs_selfie: boolean } } }>).catch(() => null);
+const deskLabel = features?.features?.identity_desk;
+if (deskLabel?.needs_selfie) console.log(`[smoke] WARNING: this stack's ID desk is "${deskLabel.label}", which wants a real NIN and a selfie. A scenario that registers a person will fail. Run it against a stack started without ID_DESK=dojah.`);
 runScenario(d, which)
   .then((r) => {
     for (const n of r.notes) console.log(`  ${n}`);

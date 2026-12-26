@@ -3,6 +3,8 @@ import { NO_READING, holdsTicket, locationVerdict, parseUnits, readingOk, sealHa
 import { api, ApiFailure, type Claimable, type CheckerRow, type Geo, type Info, type Job, type Question } from "./api";
 import { AccountPanel } from "./Ask";
 import { Camera } from "./Camera";
+import { Selfie, useSelfie } from "./Selfie";
+import { deskBadge, deskView, idProblem } from "./identity";
 import { Badge, Busy, Notice, Row, Skeleton, StatusPill, mmss, tok, useNow } from "./ui";
 import { BlockIcon, CheckIcon, ClockIcon, LockIcon } from "./icons";
 import { authorize, type Session } from "./session";
@@ -84,16 +86,24 @@ function Join({ info, session, onDone }: { info: Info | null; session: Session; 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const idRequired = info?.features?.identity ?? false;
+  const desk = deskView(info);
+  const pic = useSelfie();
   async function join() {
     setError(null);
     setBusy("Preparing…");
     try {
       let proof;
       if (idRequired) {
-        if (doc.replace(/[\s.\-_/]/g, "").length < 4) throw new Error("Type an ID number of at least 4 characters. For this demo make one up: nothing is checked.");
-        setBusy("Asking the ID desk…");
-        const p = await api.attest(session.account, doc);
-        proof = { identity: p.identity, expires_at: p.expires_at, attestation: p.attestation };
+        const problem = idProblem(desk, doc, pic.selfie);
+        if (problem) throw new Error(problem);
+        setBusy(desk.needsSelfie ? "Checking your ID…" : "Asking the ID desk…");
+        try {
+          const p = await api.attest(session.account, doc, desk.needsSelfie ? (pic.selfie ?? undefined) : undefined);
+          proof = { identity: p.identity, expires_at: p.expires_at, attestation: p.attestation };
+        } finally {
+          // The desk has had the picture, or refused it: it is not kept for the next try.
+          if (desk.needsSelfie) pic.drop();
+        }
       }
       // The end of a hash chain only this device can walk: it is what lets this account be picked privately.
       const chainEnd = toHex(drawChainEnd(session.account));
@@ -122,10 +132,30 @@ function Join({ info, session, onDone }: { info: Info | null; session: Session; 
       </fieldset>
       {idRequired && (
         <label className="field" htmlFor="id-number">
-          <span className="label">Your ID number <Badge tone="gold">Simulated ID desk</Badge></span>
-          <input id="id-number" className="input" autoComplete="off" value={doc} onChange={(e) => setDoc(e.target.value)} placeholder="Make one up, for example NG-1234-5678" data-testid="id-number" />
-          <span className="caption">This network lets one person hold one checker account, so nobody can fill the draw with copies of themselves. The ID desk in this demo is <strong>simulated: it checks nothing</strong> and accepts any number you type, once. It keeps only a salted hash, never the number, and signs that the hash is yours. A real network would put a real identity check behind the same signature.</span>
+          <span className="label">Your {desk.idName} <Badge tone={desk.simulated ? "gold" : "ok"}>{desk.label}</Badge></span>
+          <input
+            id="id-number"
+            className="input"
+            autoComplete="off"
+            inputMode={desk.needsSelfie ? "numeric" : undefined}
+            value={doc}
+            onChange={(e) => setDoc(e.target.value)}
+            placeholder={desk.needsSelfie ? `Your ${desk.idName}` : "Make one up, for example NG-1234-5678"}
+            data-testid="id-number"
+          />
+          {desk.needsSelfie ? (
+            <span className="caption">This network lets one person hold one checker account, so nobody can fill the draw with copies of themselves. {desk.checks} Your {desk.idName} and selfie are sent for this one check and are not kept here: this server keeps only a salted hash, and the desk signs that the hash is yours.</span>
+          ) : (
+            <span className="caption">This network lets one person hold one checker account, so nobody can fill the draw with copies of themselves. The ID desk in this demo is <strong>simulated: it checks nothing</strong> and accepts any number you type, once. It keeps only a salted hash, never the number, and signs that the hash is yours. A real network would put a real identity check behind the same signature.</span>
+          )}
         </label>
+      )}
+      {idRequired && desk.needsSelfie && (
+        <div className="field" data-testid="selfie-field">
+          <span className="label">Your selfie</span>
+          <Selfie key={pic.round} onSelfie={pic.setSelfie} />
+          <span className="caption">Face the camera in good light. The picture is sent for this one check, is not kept here, and is dropped as soon as the check is done.</span>
+        </div>
       )}
       <button className="btn btn-primary btn-block" onClick={join} disabled={busy !== null} aria-busy={busy !== null} data-testid="join">
         {busy ? <Busy label={busy} /> : "Become a checker"}
@@ -138,6 +168,7 @@ function Join({ info, session, onDone }: { info: Info | null; session: Session; 
 
 function Profile({ me, info, session, code, onChange }: { me: Me; info: Info | null; session: Session; code: string; onChange: () => void }) {
   const rules = info?.rules;
+  const desk = deskView(info);
   // Enough for two checks at the demo fee.
   const suggested = rules ? (BigInt(rules.minFee) * 2n * BigInt(rules.stakeMultiple) * 2n).toString() : "200000000";
   const [amount, setAmount] = useState("20");
@@ -191,7 +222,7 @@ function Profile({ me, info, session, code, onChange }: { me: Me; info: Info | n
           <Row label="ID desk" plain>
             {me.identity ? (
               <span data-testid="identity">
-                Verified until {new Date(Number(me.identityExpires) * 1000).toLocaleDateString()} <Badge tone="gold">Simulated</Badge>
+                Verified until {new Date(Number(me.identityExpires) * 1000).toLocaleDateString()} <Badge tone={desk.simulated ? "gold" : "ok"}>{deskBadge(desk)}</Badge>
                 <span className="row-note mono">{me.identity.slice(0, 10)}…</span>
               </span>
             ) : (
@@ -203,7 +234,7 @@ function Profile({ me, info, session, code, onChange }: { me: Me; info: Info | n
           <span data-testid="draw-chain">{me.hasChain ? (hasDrawRoot(session.account) ? "Ready: this device holds your key" : "Set up, but the key is not on this device") : "Not set up"}</span>
         </Row>
       </dl>
-      {info?.features?.identity && <Renewal me={me} session={session} onChange={onChange} />}
+      {info?.features?.identity && <Renewal me={me} session={session} info={info} onChange={onChange} />}
       {me.hasChain && !hasDrawRoot(session.account) && (
         <Notice kind="warn">
           <div className="stack-8">
@@ -250,9 +281,12 @@ function Profile({ me, info, session, code, onChange }: { me: Me; info: Info | n
 
 /**
  * The ID desk's statement runs out (a month in this demo), and an account made before a desk was set
- * has none. Either way, the person types their ID number again and the desk signs it again.
+ * has none. Either way, the person types their ID number again (and, at a desk that checks one, takes a new
+ * selfie) and the desk signs it again.
  */
-function Renewal({ me, session, onChange }: { me: Me; session: Session; onChange: () => void }) {
+function Renewal({ me, session, info, onChange }: { me: Me; session: Session; info: Info | null; onChange: () => void }) {
+  const desk = deskView(info);
+  const pic = useSelfie();
   const [doc, setDoc] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -260,9 +294,17 @@ function Renewal({ me, session, onChange }: { me: Me; session: Session; onChange
   if (me.identity && left > 3 * 86_400) return null;
   async function renew() {
     setError(null);
-    setBusy("Asking the ID desk…");
+    setBusy(desk.needsSelfie ? "Checking your ID…" : "Asking the ID desk…");
     try {
-      const p = await api.attest(session.account, doc);
+      const problem = idProblem(desk, doc, pic.selfie);
+      if (problem) throw new Error(problem);
+      let p;
+      try {
+        p = await api.attest(session.account, doc, desk.needsSelfie ? (pic.selfie ?? undefined) : undefined);
+      } finally {
+        // The desk has had the picture, or refused it: it is not kept for the next try.
+        if (desk.needsSelfie) pic.drop();
+      }
       await authorize(session, { action: "verify_identity", proof: { identity: p.identity, expires_at: p.expires_at, attestation: p.attestation } }, setBusy);
       setDoc("");
       onChange();
@@ -275,9 +317,13 @@ function Renewal({ me, session, onChange }: { me: Me; session: Session; onChange
   return (
     <Notice kind={left <= 0 || !me.identity ? "warn" : "info"}>
       <div className="stack-8">
-        <span>{!me.identity ? "This account has no ID desk statement, so it cannot be picked." : left <= 0 ? "Your ID desk statement has run out, so you are not picked until you renew it." : "Your ID desk statement runs out soon."} Type the same ID number again (the simulated desk accepts it only for this account).</span>
-        <input className="input" aria-label="ID number" autoComplete="off" value={doc} onChange={(e) => setDoc(e.target.value)} data-testid="renew-id-number" />
-        <div><button className="btn btn-secondary btn-compact" disabled={busy !== null || doc.length < 4} onClick={renew} data-testid="renew-id">{busy ? <Busy label={busy} /> : "Renew"}</button></div>
+        <span>
+          {!me.identity ? "This account has no ID desk statement, so it cannot be picked." : left <= 0 ? "Your ID desk statement has run out, so you are not picked until you renew it." : "Your ID desk statement runs out soon."}{" "}
+          {desk.needsSelfie ? `Type your ${desk.idName} again and take a new selfie.` : "Type the same ID number again (the simulated desk accepts it only for this account)."}
+        </span>
+        <input className="input" aria-label={desk.idName} autoComplete="off" inputMode={desk.needsSelfie ? "numeric" : undefined} value={doc} onChange={(e) => setDoc(e.target.value)} data-testid="renew-id-number" />
+        {desk.needsSelfie && <Selfie key={pic.round} onSelfie={pic.setSelfie} />}
+        <div><button className="btn btn-secondary btn-compact" disabled={busy !== null || idProblem(desk, doc, pic.selfie) !== null} onClick={renew} data-testid="renew-id">{busy ? <Busy label={busy} /> : "Renew"}</button></div>
         {error && <span className="text-bad">{error}</span>}
       </div>
     </Notice>

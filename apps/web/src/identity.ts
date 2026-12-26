@@ -1,0 +1,69 @@
+// What the Become-a-checker page asks for and says, which depends on the ID desk this server runs. Pure, so it is tested
+// (apps/web/test/identity.test.ts); the camera and the screens are in Selfie.tsx and Checker.tsx. The desk itself is
+// services/api/src/desk.ts and docs/ID-DESK.md says what each kind checks.
+
+import type { Info } from "./api";
+
+/** How this server's ID desk looks from the page. */
+export interface DeskView {
+  /** The desk matches a live selfie against the photo on the ID, so the page has to take one. */
+  needsSelfie: boolean;
+  /** What the person types: "NIN" at Dojah, "ID number" at the simulated desk. */
+  idName: string;
+  /** "Simulated ID desk", "Dojah sandbox (mock data)", "Dojah". */
+  label: string;
+  /** Nothing real is verified: the simulated desk, a provider's sandbox, or a fake. */
+  simulated: boolean;
+  /** The server's own sentence on what the desk checks. Empty from a server that did not say. */
+  checks: string;
+}
+
+const SIMULATED: DeskView = { needsSelfie: false, idName: "ID number", label: "Simulated ID desk", simulated: true, checks: "" };
+
+/** An older server, or one that says nothing, is the simulated desk: that is what every server was before. */
+export function deskView(info: Pick<Info, "features"> | null | undefined): DeskView {
+  const d = info?.features?.identity_desk;
+  if (!d) return { ...SIMULATED };
+  return { needsSelfie: d.needs_selfie, idName: d.id_name, label: d.label, simulated: d.simulated, checks: d.checks ?? "" };
+}
+
+/** The short word beside an ID statement: "Simulated" at the simulated desk, otherwise the desk's own name. */
+export function deskBadge(d: DeskView): string {
+  return d.needsSelfie ? d.label : "Simulated";
+}
+
+const compact = (s: string): string => s.replace(/[\s.\-_/]/g, "");
+
+/** What is wrong with the ID number or the selfie before they are sent, in plain words; null when both will do. */
+export function idProblem(d: DeskView, doc: string, selfie: string | null): string | null {
+  const id = compact(doc);
+  if (!d.needsSelfie) return id.length < 4 ? "Type an ID number of at least 4 characters. For this demo make one up: nothing is checked." : null;
+  if (d.idName === "NIN") {
+    if (!/^\d{11}$/.test(id)) return "A NIN is 11 digits. Check the number.";
+  } else if (id.length < 4) {
+    return `Type your ${d.idName}.`;
+  }
+  return selfie ? null : "Take a selfie first.";
+}
+
+/** What the "Who runs what" card says the ID desk cannot do, and what it does with a number, for the desk this server runs. */
+export function deskCannot(desk: { simulated: boolean; label: string; provider: string | null } | null | undefined): string {
+  if (!desk || desk.provider === null) return "Move money. In this demo it checks nothing: it accepts any ID number you type, once, and keeps only a salted hash.";
+  if (desk.simulated) return `Move money. Its provider is "${desk.label}", so nothing real is verified: its data is made up. It sends one number and one selfie for each check and keeps only a salted hash of the number.`;
+  return `Move money. It sends one number and one selfie to ${desk.label} for each check, and keeps only a salted hash of the number, never the picture.`;
+}
+
+/** The short word on the ID desk card: "Simulated" at the simulated desk, otherwise the provider's own name for the desk. */
+export function deskCardBadge(desk: { label: string; provider: string | null }): string {
+  return desk.provider === null ? "Simulated" : desk.label;
+}
+
+/** The longest side of a selfie as it is sent, in pixels: enough for a face, small enough for a phone's mobile data. */
+export const SELFIE_SIDE = 640;
+export const SELFIE_QUALITY = 0.8;
+
+/** The size to draw a w x h picture at so its longer side is at most `side`; never larger than the picture was. */
+export function fitWithin(w: number, h: number, side: number): { width: number; height: number } {
+  const k = Math.min(1, side / Math.max(w, h));
+  return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) };
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { EXPLORER_ACCOUNT, EXPLORER_CONTRACT } from "@landed/shared-browser";
 import { api, type Roles } from "./api";
+import { deskCannot, deskCardBadge } from "./identity";
 import { Badge, Notice, Skeleton, short } from "./ui";
 
 /** A length of time in the unit a person would say it in. */
@@ -113,13 +114,13 @@ export function WhoRunsWhat() {
       who: !roles ? (failed ? unknown : null) : (
         <span className="actions">
           <span className="mono" title={roles.desk.public_key}>{roles.desk.public_key.slice(0, 8)}…{roles.desk.public_key.slice(-6)}</span>
-          <Badge tone="gold">Simulated</Badge>
+          <Badge tone={roles.desk.simulated ? "gold" : "ok"}>{deskCardBadge(roles.desk)}</Badge>
           {roles.desk.set_on_chain ? <Badge tone="ok">Set on the contract</Badge> : <Badge tone="warn">Not set on the contract</Badge>}
           {roles.desk.held_here ? here : <Badge>Key held elsewhere</Badge>}
         </span>
       ),
       does: "Signs that an identity belongs to one checker account until a date, and can withdraw an identity for good. Try it under Be a checker, in Become a checker.",
-      cannot: "Move money. In this demo it checks nothing: it accepts any ID number you type, once, and keeps only a salted hash.",
+      cannot: deskCannot(roles?.desk),
     },
     {
       id: "keeper",
@@ -186,7 +187,7 @@ export function WhoRunsWhat() {
           </div>
         ))}
       </div>
-      <p className="caption">The simulated parts of this demo (the checkers and the ID desk) are marked. The keys marked "on this server" are throwaway testnet keys held by whoever runs this server; see docs/TRUST.md for what that means.</p>
+      <p className="caption">{roles && roles.desk.provider !== null ? "The simulated checkers, and an ID desk whose provider is a sandbox or a fake, are marked." : "The simulated parts of this demo (the checkers and the ID desk) are marked."} The keys marked "on this server" are throwaway testnet keys held by whoever runs this server; see docs/TRUST.md for what that means.</p>
     </section>
   );
 }

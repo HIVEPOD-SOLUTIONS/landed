@@ -1180,6 +1180,15 @@ details[open] > summary .chev { transform: none; }
   background: var(--bg-0);
 }
 
+/* A selfie is shown smaller than the photo of a place, and its live preview is mirrored as a phone's own camera is. */
+.photo.selfie {
+  max-width: 280px;
+  margin-inline: auto;
+}
+.photo.selfie-live {
+  transform: scaleX(-1);
+}
+
 /* The one-time code a checker must show: large enough to copy onto paper. */
 .code-box {
   display: flex;

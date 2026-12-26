@@ -82,6 +82,53 @@ if has PUSH_EXTRA_HOSTS; then
   esac
 fi
 
+# --- The ID desk. The simulated desk (the default) needs none of this. Dojah needs an app id and a secret key; the key is
+# --- the one secret this file may hold, and it must be a SANDBOX key. Values are never printed.
+lower() { tr 'A-Z' 'a-z' | tr -d ' \t'; }
+desk="$(value ID_DESK | lower)"
+if has ID_DESK; then
+  case "$desk" in
+    simulated | dojah | '') ;; # empty is read as simulated, as Landed reads it
+    *) fail "ID_DESK must be simulated or dojah" ;;
+  esac
+fi
+if [ "$desk" = dojah ]; then
+  for k in DOJAH_APP_ID DOJAH_SECRET_KEY; do
+    v="$(value "$k")"
+    if [ -z "$v" ]; then
+      fail "ID_DESK=dojah needs $k (from the app's page on the Dojah dashboard)"
+    else
+      case "$v" in
+        *[[:space:]\"\'\\]*) fail "$k has a space, a quote or a backslash: write the value exactly as the Dojah dashboard shows it, without quotes" ;;
+      esac
+    fi
+  done
+  if has DOJAH_ENV; then
+    case "$(value DOJAH_ENV | lower)" in
+      sandbox) ;;
+      production) warn "DOJAH_ENV=production: real people's ID numbers and selfies would be sent to Dojah. That needs their consent, a paid Dojah account and data-protection handling, and this build is a testnet demo" ;;
+      *) fail "DOJAH_ENV must be sandbox or production" ;;
+    esac
+  fi
+  if has DOJAH_THRESHOLD; then
+    t="$(value DOJAH_THRESHOLD)"
+    case "$t" in
+      '' | *[!0-9]*) fail "DOJAH_THRESHOLD must be a whole number from 50 to 100" ;;
+      *) { [ "$t" -ge 50 ] && [ "$t" -le 100 ]; } 2>/dev/null || fail "DOJAH_THRESHOLD must be a whole number from 50 to 100" ;;
+    esac
+  fi
+  case "$(value DOJAH_BASE_URL)" in
+    '') ;;
+    http://?* | https://?*) warn "DOJAH_BASE_URL is set, which points the ID desk at a fake Dojah for tests: on a server it should not be set" ;;
+    *) fail "DOJAH_BASE_URL must start with http:// or https:// (it is only for a fake Dojah in tests)" ;;
+  esac
+  [ -z "$(value DOJAH_SECRET_KEY)" ] || warn "DOJAH_SECRET_KEY is in this file: keep the file readable by you only (chmod 600 $file), never commit it, and use a sandbox key. The simulated desk needs no key"
+else
+  for k in DOJAH_APP_ID DOJAH_SECRET_KEY DOJAH_ENV DOJAH_THRESHOLD DOJAH_BASE_URL; do
+    if has "$k" && [ -n "$(value "$k")" ]; then warn "$k is set but ID_DESK is not dojah, so Landed ignores it"; fi
+  done
+fi
+
 # --- Set by the image. Changing them moves the state out of its volume, or away from where Caddy looks.
 for k in LANDED_STATE_DIR LANDED_WASM API_HOST API_PORT API_URL API_DB EXAMINER_PORT EXAMINER_URL EXAMINER_DB CHECKER_PORT CHECKER_ID CHECKER_DB KEEPER KEEPER_START_LEDGER DEMO_MODE NODE_ENV; do
   has "$k" && fail "$k is set by the image and must not be set here: remove it"
@@ -91,13 +138,14 @@ done
 sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$file" | sort -u | while read -r k; do
   case "$k" in
     DOMAIN | PUBLIC_URL | PUSH_SUBJECT | PUSH_EXTRA_HOSTS | CHECKER_TRAVEL_S | EXAMINER_EVERY_S | CHECKER_DEPOSIT | UPGRADE_DELAY_S) ;;
+    ID_DESK | DOJAH_APP_ID | DOJAH_SECRET_KEY | DOJAH_ENV | DOJAH_THRESHOLD | DOJAH_BASE_URL) ;;
     LANDED_STATE_DIR | LANDED_WASM | API_HOST | API_PORT | API_URL | API_DB | EXAMINER_PORT | EXAMINER_URL | EXAMINER_DB) ;;
     CHECKER_PORT | CHECKER_ID | CHECKER_DB | KEEPER | KEEPER_START_LEDGER | DEMO_MODE | NODE_ENV) ;;
     *) warn "$k is not a setting Landed reads" ;;
   esac
 done
 
-# --- A key. Landed makes its own throwaway testnet keys in the state volume and needs none from here.
+# --- A Stellar key. Landed makes its own throwaway testnet keys in the state volume and needs none from here.
 keyline="$(grep -nE '(^|[^A-Z2-7])S[A-Z2-7]{55}([^A-Z2-7]|$)' "$file" | cut -d: -f1 | tr '\n' ' ' | sed 's/ $//')"
 [ -z "$keyline" ] || fail "line(s) $keyline look like a Stellar secret key. Never put a key in this file, and above all never a mainnet one"
 

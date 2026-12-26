@@ -1,0 +1,133 @@
+# The ID desk
+
+**Status.** Two desks are built. The **simulated** desk is the default and is what the live demo uses: it checks nothing. The **Dojah** desk is optional and switched on by settings: it sends a NIN and a live selfie to [Dojah](https://dojah.io) and signs only when Dojah says the selfie matches the photo on file for that NIN. It was tested here against a **fake Dojah** that answers the way Dojah's documentation describes. **It has not been run against Dojah itself.** That needs the owner's Dojah keys, and the steps are below.
+
+Stellar **testnet** only. Nothing here touches money.
+
+## What the contract needs, and what it does not
+
+The contract does not know anyone. It trusts one ed25519 key, the **ID desk**, to say "this identity (a salted hash) belongs to this account until this date". It enforces the rest itself: one identity holds one account, a statement runs out, and the desk can withdraw an identity for good. None of that depends on how the desk decides, so swapping the simulated desk for a real one changes no contract and no signature format. Only the decision to sign changes.
+
+## The two desks
+
+| | Simulated (default) | Dojah |
+|---|---|---|
+| Asks the person for | any number of 4 to 40 characters | a NIN (11 digits) and a live selfie |
+| What it checks | nothing | with Dojah: the NIN exists and the selfie matches the photo on file for it, at a score of at least `DOJAH_THRESHOLD` (default 90) |
+| In Dojah's **sandbox** | not applicable | the call is real, the data is made up, so it **verifies nobody** (the page says so) |
+| What this server keeps | a salted hash of the number, the account and two dates | the same. Never the number, the selfie, the name or the birth date |
+| Used by | the live demo, `npm run evidence`, `npm run ui-tour`, `npm run smoke` | whoever starts it with `ID_DESK=dojah` |
+
+The page always says which desk it is talking to (a badge by the ID field, on the ID desk row of **Your checker account**, and on the **Network** page's *Who runs what*): "Simulated ID desk", "Dojah sandbox (mock data)", "Fake Dojah (local test server)" or "Dojah".
+
+## What happens when someone becomes a checker with the Dojah desk
+
+1. The page asks for the NIN and takes a **selfie from the front camera** (live, never a file from the gallery), scaled so its longer side is at most 640 pixels, as a JPEG.
+2. `POST /v1/identity/attest` receives `{ account, document, selfie }`. It refuses at once, without calling Dojah, when the NIN is not 11 digits, the picture is not a JPEG or PNG of 1 to 700 kB, or the **rate limit** is reached (5 tries an hour for an account, 30 an hour for an address). A call to Dojah can cost money, so the desk counts before it asks. A request it refuses for its own reasons counts as a try too, but the page checks the NIN before it sends, so a person meets that only through a bad picture.
+3. The desk calls Dojah's `POST /api/v1/kyc/nin/verify` with `{ nin, selfie_image (base64), threshold }`, the secret key in the `Authorization` header exactly as it is (Dojah answers 401 to `Bearer <key>`) and the app id in `AppId`. It gives up after 20 seconds and never follows a redirect.
+4. It signs only when Dojah answers 200 with `entity.selfie_verification.match` equal to `true` **and** the score is at least the threshold. Any other answer, or one it cannot read, is a refusal. **It never guesses that someone passed.**
+5. Only then does it ask the chain whether this person already holds an account, so a failed check reveals nothing about who is registered. The fingerprint comes from the NIN the person **typed** (Dojah's answer masks it), and Dojah has just confirmed that this NIN goes with this selfie.
+6. It signs `identity | account | expiry` with the desk key. The page sends that to the contract with the passkey, as before.
+7. The page forgets the selfie after every try, whether the desk accepted it or not.
+
+**Personal data.** The NIN and the selfie live in memory for one call. They are not stored, logged, put in an error message or echoed back. The name and birth date in Dojah's answer are read and dropped. A test (`services/api/test/desk.test.ts`) fails if the NIN, the picture, a name or a key appears in a result, a record or a log line.
+
+## Settings
+
+| Setting | Meaning |
+|---|---|
+| `ID_DESK` | `simulated` (the default) or `dojah` |
+| `DOJAH_APP_ID`, `DOJAH_SECRET_KEY` | required with `dojah`: the app's id and secret key from the Dojah dashboard |
+| `DOJAH_ENV` | `sandbox` (the default) or `production`. **Production prints a warning**: real people's ID numbers and selfies go to Dojah |
+| `DOJAH_THRESHOLD` | the lowest match score that counts, 50 to 100 (default 90) |
+| `DOJAH_BASE_URL` | for a fake Dojah in tests only |
+
+A half-set desk **stops the API from starting** and names the setting that is wrong (never its value). It does not fall back to the simulated desk without saying so. If a Dojah app id or key is set while `ID_DESK` is not `dojah`, the server says it is ignoring it.
+
+The sandbox or production choice rests on `DOJAH_ENV`, not on the key's shape: Dojah's documentation does not say what a sandbox key looks like.
+
+## Try it without a Dojah account: the fake
+
+A fake Dojah on your computer, so the whole page can be tried. **It checks nothing real.**
+
+```bash
+npm run fake-dojah
+```
+
+It prints the exact command to start Landed against it. In another terminal:
+
+```bash
+ID_DESK=dojah DOJAH_APP_ID=fake-app-id DOJAH_SECRET_KEY=fake-secret-key DOJAH_BASE_URL=http://127.0.0.1:4591 ./landed start
+```
+
+Open **Be a checker**, type a NIN, take a selfie. These NINs are made up here, not Dojah's:
+
+| NIN | The fake answers |
+|---|---|
+| `70123456780` to `70123456789` | a match, score 99.81 |
+| `70000000001` | no match, score 38.5 |
+| `70000000000` | 200 with no selfie result (the desk must refuse to guess) |
+| `70000000402`, `…424`, `…429`, `…500` | that status |
+| any other 11 digits | 404, no record |
+
+The page then says "Fake Dojah (local test server)".
+
+## Try it against Dojah's sandbox (you do this one)
+
+The author cannot create a Dojah account or hold your keys. These steps are for you, on your own computer. **Never paste a key into a chat, a ticket or a commit.** If something fails, send the error text, never the key.
+
+1. Sign up at dojah.io and create an app. Copy its **App ID** and its **Secret Key** from the app's page (use the sandbox ones; Dojah's documentation says the sandbox is free).
+2. In a terminal, put them in the shell without writing them to a file:
+
+   ```bash
+   export DOJAH_APP_ID=<the app id>
+   read -rs -p "Dojah secret key: " DOJAH_SECRET_KEY; echo; export DOJAH_SECRET_KEY
+   ```
+
+3. Stop the running demo if there is one, then start it with the Dojah desk:
+
+   ```bash
+   ./landed stop
+   ID_DESK=dojah ./landed start
+   ```
+
+   The start log (`./landed logs`, stop it with Ctrl+C) says `[api] ID desk: Dojah sandbox (mock data)`.
+4. Open **Be a checker**. Type the sandbox NIN Dojah documents, `70123456789`, and take a selfie.
+5. Success: the page registers you and the ID desk row reads "Verified until … Dojah sandbox (mock data)". Dojah's sandbox returns **made-up data**, so this proves the call works and nobody was verified.
+
+What is not documented by Dojah, and so unknown until you run it: what the sandbox does with a selfie (it may match anything, or fail a blank picture). If the answer is refused, the page says why in plain words and `./landed logs` shows one line with the status, never the NIN or the picture.
+
+A sandbox NIN is one person: **one sandbox NIN can register one checker account**. A second account with the same NIN is refused (`identity_taken`), which is the rule working. Use `./landed stop`, then start again with `ID_DESK` unset when you are done, to go back to the simulated desk. `npm run evidence` ignores `ID_DESK` on purpose and runs the simulated desk, so a Dojah setting in your shell cannot break it. `npm run ui-tour` and `npm run smoke` run against whatever is running and warn at the start if it is a provider desk, because they type made-up ID numbers.
+
+## On a server
+
+The Docker/VM deployment stays on the simulated desk. If you want the Dojah sandbox there, put the three settings in `.env.vm` (`deploy/vm.env.example` has them commented), `chmod 600 .env.vm`, and run `sh deploy/check-env.sh .env.vm`, which refuses a half-set desk, a bad threshold or a key with a stray quote, and prints no value. A secret key in that file is the one secret the deploy allows: use a **sandbox** key only.
+
+## What was run, and what was not
+
+**Run on 26 December, on one computer:**
+
+- The tests: `services/api/test/desk.test.ts` (37 tests: the request the desk sends, URL, method, headers and body, checked against Dojah's documentation; every refusal; the NIN, the picture, a name and a key kept out of every result, record and log line; the limits; both desks' decisions), `apps/web/test/identity.test.ts` (11), `deploy/test/check-env.test.ts` (21, seven of them on the ID desk settings). The whole suite: 30 files, 647 tests, all passing, and both `tsc` projects clean.
+- In a browser, against a **throwaway second API** (own port, a copy of the database, this build of the web app, a fake Dojah inside it) on the same testnet contract as the demo: an empty NIN and a NIN with no selfie are stopped by the page; the camera is asked for the **front** camera; the selfie comes out as a 640 x 480 JPEG and the camera switches off; a NIN the fake answers with "no match" is refused in plain words and the selfie is dropped; `70123456789` is accepted and the account is **registered on chain** ("Verified until … Fake Dojah (local test server)"); the **renewal** form (shown by moving the page's clock forward, since a statement lasts 30 days) took a new selfie and renewed on chain; the Network page's ID desk card names the provider; there is no horizontal scroll at 375 px; and the same build with the simulated desk shows the old form (no selfie) and registers as before. The API's log held no NIN, no picture and no key, and what the fake received matched the documented request (the secret as it is in `Authorization`, `AppId`, `nin`, `selfie_image`, `threshold`).
+
+**Not run:**
+
+- **Dojah itself.** Every answer above came from the fake.
+- **A real camera or phone.** This computer has none, so the browser run used a stand-in stream drawn on a canvas. The camera code is the check photo's, facing the other way; `docs/PHONE-TEST.md` is where a real phone result would go.
+- Safari and Firefox.
+- `npm run ui-tour` and `npm run evidence` after this change. The simulated desk's page was exercised by hand and by the tests above; the tour was not re-run.
+
+The three test accounts the browser run registered are off duty and hold no deposit, so none can be picked. Their identities stay on the testnet contract.
+
+## What this does not do
+
+- **It is not verified against Dojah.** The fake follows the documented request and response, and the tests check the request the desk sends (URL, headers, body) against that. Dojah can differ. The landing page and the README call the ID desk simulated, which is true of the simulated desk and of Dojah's sandbox; if `DOJAH_ENV=production` is ever used, that copy has to change.
+- **The sandbox verifies nobody.** Its data is made up.
+- **A live selfie is not proof of liveness.** The page asks for the camera, not a file, but a person with a virtual camera can feed it any picture. Dojah offers a separate liveness product; this does not use it.
+- **Production needs more than a key.** Real people's ID numbers and selfies need their informed consent, a paid Dojah account, a data-protection assessment (in Nigeria, the NDPA) and a retention policy. This is a testnet demo, and nothing here has had that review.
+- **One desk is one party's word.** However it decides, the contract trusts a single key. `docs/TRUST.md` says what that costs.
+- **A stolen NIN with a matching face is a match.** The desk checks the NIN goes with the face; it cannot tell who is holding the phone.
+
+## Where the code is
+
+`services/api/src/desk.ts` (the decision, the Dojah client, the settings), `services/api/src/app.ts` (the two routes), `apps/web/src/Selfie.tsx` and `apps/web/src/identity.ts` (the page), `scripts/fake-dojah.ts` (the fake), `services/api/test/desk.test.ts`, `apps/web/test/identity.test.ts` and `deploy/test/check-env.test.ts` (the tests).

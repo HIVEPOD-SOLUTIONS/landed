@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import { LandedChain, REPO_ROOT, STATE_DIR, errorText, installCrashGuard, loadState, rateLimited } from "@landed/shared";
 import { createApi } from "./app.js";
+import { deskFromEnv } from "./desk.js";
 
 installCrashGuard("api");
 
@@ -12,12 +13,23 @@ const chain = new LandedChain(s.network.rpc, s.network.passphrase, s.contractId)
 chain.setViewSource(s.keeper.public);
 const demoMode = process.env.DEMO_MODE === "true";
 
+// The ID desk is simulated unless ID_DESK=dojah. A provider that is half set up must stop the API: falling back to the simulated desk
+// in silence would let someone believe their people are being checked.
+const desk = deskFromEnv(process.env, { log: (line) => console.log(line) });
+for (const w of desk.warnings) console.log(`[api] ${w}`);
+if (desk.problems.length > 0) {
+  for (const p of desk.problems) console.error(`[api] ID desk settings: ${p}`);
+  process.exit(1);
+}
+if (desk.provider) console.log(`[api] ID desk: ${desk.provider.label}`);
+
 const { app, indexTick } = createApi({
   state: s,
   chain,
   dbPath: process.env.API_DB ?? join(STATE_DIR, "api.sqlite"),
   stateDir: STATE_DIR,
   demoMode,
+  idProvider: desk.provider,
   webDist: join(REPO_ROOT, "apps", "web", "dist"),
 });
 

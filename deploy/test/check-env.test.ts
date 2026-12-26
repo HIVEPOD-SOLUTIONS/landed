@@ -102,6 +102,83 @@ describe("deploy/check-env.sh", () => {
     }
   });
 
+  describe("the ID desk", () => {
+    const SECRET = "not-a-real-key-abc123XYZ";
+    const DOJAH = `${GOOD}ID_DESK=dojah\nDOJAH_APP_ID=app-123\nDOJAH_SECRET_KEY=${SECRET}\n`;
+
+    it("needs nothing for the simulated desk, which is the default, in any case it is spelled", () => {
+      for (const line of ["", "ID_DESK=simulated\n", "ID_DESK=Simulated\n", "ID_DESK= simulated \n", "ID_DESK=\n"]) {
+        const r = check(`${GOOD}${line}`);
+        expect(r.status, line).toBe(0);
+        expect(r.out, line).not.toMatch(/WARN|FAIL/);
+      }
+    });
+
+    it("accepts a Dojah desk with an app id and a secret key, warns that a secret is in the file, and never prints a value", () => {
+      for (const text of [DOJAH, DOJAH.replace("ID_DESK=dojah", "ID_DESK=DOJAH"), `${DOJAH}DOJAH_ENV=sandbox\nDOJAH_THRESHOLD=90\n`, `${DOJAH}DOJAH_THRESHOLD=50\n`, `${DOJAH}DOJAH_THRESHOLD=100\n`]) {
+        const r = check(text);
+        expect(r.status, text).toBe(0);
+        expect(r.out).toMatch(/WARN\s+DOJAH_SECRET_KEY is in this file: keep the file readable by you only/);
+        expect(r.out).not.toMatch(/FAIL/);
+        expect(r.out).not.toContain(SECRET);
+        expect(r.out).not.toContain("app-123");
+      }
+    });
+
+    it("fails a Dojah desk without an app id or a secret key, or with one that has a space or a quote in it", () => {
+      expect(check(`${GOOD}ID_DESK=dojah\n`).out).toMatch(/needs DOJAH_APP_ID[\s\S]*needs DOJAH_SECRET_KEY/);
+      expect(check(`${GOOD}ID_DESK=dojah\nDOJAH_SECRET_KEY=${SECRET}\n`).out).toMatch(/needs DOJAH_APP_ID/);
+      expect(check(`${GOOD}ID_DESK=dojah\nDOJAH_APP_ID=app-123\nDOJAH_SECRET_KEY=\n`).out).toMatch(/needs DOJAH_SECRET_KEY/);
+      for (const bad of ["two words", `"${SECRET}"`, `'${SECRET}'`, "has\\backslash"]) {
+        const r = check(`${GOOD}ID_DESK=dojah\nDOJAH_APP_ID=app-123\nDOJAH_SECRET_KEY=${bad}\n`);
+        expect(r.status, bad).toBe(1);
+        expect(r.out, bad).toMatch(/DOJAH_SECRET_KEY has a space, a quote or a backslash/);
+        expect(r.out).not.toContain("backslash\n" + bad);
+      }
+    });
+
+    it("fails an ID_DESK it does not know", () => {
+      for (const bad of ["smile", "dojah2", "true", "dojah dojah"]) {
+        const r = check(`${GOOD}ID_DESK=${bad}\n`);
+        expect(r.status, bad).toBe(1);
+        expect(r.out).toMatch(/ID_DESK must be simulated or dojah/);
+      }
+    });
+
+    it("checks DOJAH_ENV, DOJAH_THRESHOLD and DOJAH_BASE_URL, and warns about production and a fake", () => {
+      expect(check(`${DOJAH}DOJAH_ENV=prod\n`).out).toMatch(/DOJAH_ENV must be sandbox or production/);
+      const prod = check(`${DOJAH}DOJAH_ENV=production\n`);
+      expect(prod.status).toBe(0);
+      expect(prod.out).toMatch(/WARN\s+DOJAH_ENV=production: real people's ID numbers and selfies would be sent to Dojah/);
+      for (const bad of ["49", "101", "ninety", "", "-5", "9.5", "0"]) expect(check(`${DOJAH}DOJAH_THRESHOLD=${bad}\n`).status, `threshold ${bad}`).toBe(1);
+      expect(check(`${DOJAH}DOJAH_THRESHOLD=ninety\n`).out).toMatch(/DOJAH_THRESHOLD must be a whole number from 50 to 100/);
+      expect(check(`${DOJAH}DOJAH_BASE_URL=ftp://x\n`).out).toMatch(/DOJAH_BASE_URL must start with http/);
+      const fake = check(`${DOJAH}DOJAH_BASE_URL=http://127.0.0.1:4591\n`);
+      expect(fake.status).toBe(0);
+      expect(fake.out).toMatch(/WARN\s+DOJAH_BASE_URL is set, which points the ID desk at a fake Dojah/);
+      expect(check(`${DOJAH}DOJAH_BASE_URL=\n`).status).toBe(0); // empty means not set, as the API reads it
+    });
+
+    it("warns about a Dojah value that would be ignored, and does not judge it", () => {
+      const r = check(`${GOOD}DOJAH_APP_ID=app-123\nDOJAH_SECRET_KEY=${SECRET}\nDOJAH_THRESHOLD=10\n`);
+      expect(r.status).toBe(0);
+      expect(r.out).toMatch(/WARN\s+DOJAH_APP_ID is set but ID_DESK is not dojah, so Landed ignores it/);
+      expect(r.out).toMatch(/WARN\s+DOJAH_SECRET_KEY is set but ID_DESK is not dojah/);
+      expect(r.out).not.toContain(SECRET);
+      // An empty value is the same as leaving it out.
+      expect(check(`${GOOD}DOJAH_APP_ID=\n`).out).not.toMatch(/WARN|FAIL/);
+    });
+
+    it("leaves the template's ID desk lines commented, and a template with them switched on but empty is refused", () => {
+      const filled = TEMPLATE.replace(/^DOMAIN=$/m, "DOMAIN=landed.example.com");
+      expect(check(filled).out).not.toMatch(/WARN|FAIL/);
+      const on = filled.replace(/^# (ID_DESK=dojah|DOJAH_APP_ID=|DOJAH_SECRET_KEY=)/gm, "$1");
+      const r = check(on);
+      expect(r.status).toBe(1);
+      expect(r.out).toMatch(/needs DOJAH_APP_ID/);
+    });
+  });
+
   it("refuses the settings the image makes for itself", () => {
     for (const k of ["LANDED_STATE_DIR=/x", "API_PORT=4001", "API_HOST=127.0.0.1", "DEMO_MODE=false", "NODE_ENV=development", "KEEPER=0"]) {
       const r = check(`${GOOD}${k}\n`);

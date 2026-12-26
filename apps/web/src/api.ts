@@ -30,6 +30,8 @@ export interface Info {
   simulated_checkers: { id: string; name: string; address: string; zone: number }[];
   features?: {
     identity: boolean;
+    /** Which ID desk this server runs and what the page must ask for. Absent from a server that predates the choice: simulated. */
+    identity_desk?: { label: string; needs_selfie: boolean; id_name: string; simulated: boolean; checks?: string };
     private_draw: boolean;
     location: boolean;
     appeals: { bond_multiple: number; window_seconds: string; panel: number };
@@ -223,7 +225,7 @@ export interface Claimable {
 
 export interface IdentityInfo {
   required: boolean;
-  desk: { simulated: boolean; public_key: string; checks: string };
+  desk: { simulated: boolean; provider: string | null; label: string; sandbox: boolean; needs_selfie: boolean; id_name: string; public_key: string; checks: string };
   valid_for_seconds: number;
 }
 
@@ -233,7 +235,8 @@ export interface Roles {
   owner: { address: string; kind: "account" | "contract"; held_here: boolean } | null;
   upgrade: { delay_seconds: number | null; pending: boolean | null };
   examiner: { address: string; held_here: boolean } | null;
-  desk: { public_key: string; set_on_chain: boolean; simulated: true; held_here: boolean };
+  /** `simulated` is true while nothing real is checked: the simulated desk, a provider's sandbox, or a fake. */
+  desk: { public_key: string; set_on_chain: boolean; simulated: boolean; label: string; provider: string | null; held_here: boolean };
   keepers: string[];
   sponsor: string;
   gateway: string;
@@ -245,6 +248,9 @@ export interface IdentityProof {
   attestation: string;
   desk: string;
   simulated: boolean;
+  provider: string | null;
+  label: string;
+  sandbox: boolean;
   note: string;
 }
 
@@ -362,7 +368,8 @@ export const api = {
   claimable: (addr: string) => req<{ checks: Claimable[]; server_time: number }>("GET", `/v1/checkers/${addr}/claimable`),
   identity: () => req<IdentityInfo>("GET", "/v1/identity"),
   roles: () => req<Roles>("GET", "/v1/roles"),
-  attest: (account: string, document: string) => req<IdentityProof>("POST", "/v1/identity/attest", { account, document }),
+  /** The selfie (a JPEG data URL) goes only to a desk that checks one, once, and is not kept. A POST is never sent twice by the browser. */
+  attest: (account: string, document: string, selfie?: string) => req<IdentityProof>("POST", "/v1/identity/attest", { account, document, ...(selfie ? { selfie } : {}) }),
   /** For a classic key that pays its own fee: an unsigned transaction to sign. */
   actionTx: (b: Action & { caller: string }) => req<{ xdr: string; network_passphrase: string; appeal_id?: string }>("POST", "/v1/actions/tx", b),
   submit: (xdr: string) => req<Tx>("POST", "/v1/transactions", { xdr }),

@@ -60,7 +60,7 @@ async function main() {
     writeSummaries(s, saved);
     return;
   }
-  const stack = await startStack({ demoMode: true, quiet: true, keepers: 2 });
+  const stack = await startStack({ demoMode: true, quiet: true, keepers: 2, simulatedIdDesk: true });
   const s = loadState();
   const d = new Driver(s, stack.apiUrl);
   const results: ScenarioResult[] = [];

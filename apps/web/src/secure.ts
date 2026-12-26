@@ -30,17 +30,21 @@ export function readEnv(): WebEnv {
 }
 
 const BACK_CAMERA: MediaStreamConstraints = { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false };
+const FRONT_CAMERA: MediaStreamConstraints = { video: { facingMode: { ideal: "user" }, width: { ideal: 960 } }, audio: false };
+
+/** Which way the camera faces: the back one takes a photo of a place, the front one a selfie. */
+export type Facing = "back" | "front";
 
 /**
- * Open the camera: the back one if there is one, otherwise any camera. A refusal (the person said no, or the
- * browser blocks the page) is not retried, because retrying would only ask the person again.
+ * Open the camera: the one that faces the way asked for if there is one, otherwise any camera. A refusal (the person
+ * said no, or the browser blocks the page) is not retried, because retrying would only ask the person again.
  */
-export async function openCameraStream(): Promise<{ stream: MediaStream; usedFallback: boolean }> {
+export async function openCameraStream(facing: Facing = "back"): Promise<{ stream: MediaStream; usedFallback: boolean }> {
   const problem = cameraProblem(readEnv());
   if (problem) throw new ExplainedError(problem);
   const media = navigator.mediaDevices;
   try {
-    return { stream: await media.getUserMedia(BACK_CAMERA), usedFallback: false };
+    return { stream: await media.getUserMedia(facing === "front" ? FRONT_CAMERA : BACK_CAMERA), usedFallback: false };
   } catch (first) {
     const name = (first as { name?: unknown } | null)?.name;
     if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") throw first;
@@ -55,7 +59,7 @@ export interface CameraInfo {
   width: number | undefined;
   height: number | undefined;
   frameRate: number | undefined;
-  /** The back camera was asked for and the browser could not give it, so any camera was used. */
+  /** The camera facing the way asked for was not available, so any camera was used. */
   usedFallback: boolean;
 }
 
@@ -95,7 +99,7 @@ const GIVE_UP_MS = 10_000;
  * The camera for a <video>: opens it, says when the first picture has really arrived (a frame taken before
  * that is 0 x 0 or black), switches it off when the person leaves the page, and never leaves it running.
  */
-export function useCameraStream(): CameraControl {
+export function useCameraStream(facing: Facing = "back"): CameraControl {
   const videoRef = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const opening = useRef(false);
@@ -135,7 +139,7 @@ export function useCameraStream(): CameraControl {
     setErrorDetail(null);
     setNotice(null);
     try {
-      const { stream: s, usedFallback } = await openCameraStream();
+      const { stream: s, usedFallback } = await openCameraStream(facing);
       if (!mounted.current || document.hidden) {
         // The page was left while the browser was asking: do not keep the camera.
         s.getTracks().forEach((t) => t.stop());
@@ -154,7 +158,7 @@ export function useCameraStream(): CameraControl {
     } finally {
       opening.current = false;
     }
-  }, []);
+  }, [facing]);
 
   // Connect the stream to the <video> once it exists, and watch for the first real picture.
   useEffect(() => {

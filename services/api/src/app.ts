@@ -52,7 +52,6 @@ import {
   i128,
   isLive,
   locationVerdict,
-  normaliseDocument,
   oneTimeCode,
   parseIntString,
   personIdentity,
@@ -62,7 +61,6 @@ import {
   errorText,
   getAccountSteady,
   prepareWithHeadroom,
-  signAttestation,
   signRevocation,
   submitClassic,
   submitSoroban,
@@ -101,9 +99,10 @@ import {
   type IndexedEvent,
   type Scenario,
 } from "./logic.js";
-import { X402Refusal, registerX402, X402_ROUTE } from "./x402.js";
+import { X402Refusal, readBodyCapped, registerX402, X402_ROUTE } from "./x402.js";
 import { createNotifier } from "./notify.js";
 import { rolesOf } from "./roles.js";
+import { attest as deskAttest, describeDesk, slidingLimiter, type IdentityProvider } from "./desk.js";
 import { generateVapidKeys, loadVapidKeys } from "./webpush.js";
 
 export interface ApiDeps {
@@ -113,6 +112,8 @@ export interface ApiDeps {
   /** Where the push key is kept. Without it the key lasts only as long as the process, and every browser must subscribe again after a restart. */
   stateDir?: string;
   demoMode: boolean;
+  /** A real ID provider for the ID desk. Without one the desk is simulated: it checks nothing. */
+  idProvider?: IdentityProvider | null;
   webDist?: string;
   fetchTimeoutMs?: number;
 }
@@ -492,6 +493,7 @@ export function createApi(deps: ApiDeps) {
           x402: { route: X402_ROUTE, network: "stellar:testnet", scheme: "exact", asset: s.tokenId, pay_to: s.gateway.public },
           push: { public_key: notifier.publicKey },
           identity: (await chain.getAttester().catch(() => null)) !== null,
+          identity_desk: { label: deskInfo.label, needs_selfie: deskInfo.needsSelfie, id_name: deskInfo.idName, simulated: deskInfo.simulated, checks: deskInfo.checks },
           private_draw: true,
           location: true,
           appeals: { bond_multiple: r.appealBondMultiple, window_seconds: r.holdPeriod, panel: 3 },
@@ -1118,21 +1120,35 @@ export function createApi(deps: ApiDeps) {
 
   // --- The ID desk ---------------------------------------------------------------
   //
-  // SIMULATED. The contract trusts one key to say "this identity belongs to this account". Here that
-  // key belongs to a desk that checks NOTHING: it takes whatever ID number a person types, turns it
-  // into a salted hash (so the number itself is never stored or published), and signs. A real
-  // deployment puts a real identity provider behind the same signature; the contract cannot tell the
-  // difference. What the contract does enforce either way: one identity can hold one account, a
-  // statement runs out, and the desk can withdraw an identity for good.
+  // The contract trusts one key to say "this identity belongs to this account". Who decides to sign is services/api/src/desk.ts:
+  // the SIMULATED desk (the default) checks nothing, and takes whatever ID number a person types; a provider desk (ID_DESK=dojah)
+  // signs only after Dojah has confirmed the number and matched a live selfie to its photo. Either way the number is turned into a
+  // salted hash (it is never stored or published) and the contract cannot tell the desks apart. What it does enforce: one identity
+  // can hold one account, a statement runs out, and the desk can withdraw an identity for good.
 
   const IDENTITY_SECONDS = 30 * 86_400;
   const deskHex = Buffer.from(Keypair.fromSecret(s.desk.secret).rawPublicKey()).toString("hex");
+  const idProvider = deps.idProvider ?? null;
+  const deskInfo = describeDesk(idProvider);
+  // The provider is asked at most this often: it can cost money, and a selfie is not a thing to guess at.
+  const deskLimit = { perAccount: slidingLimiter(5, 3_600_000), perAddress: slidingLimiter(30, 3_600_000) };
+  const simulatedAccounts = new Set(s.checkers.map((x) => x.account.public));
+  const addressOf = (c: Context): string => c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress || "unknown";
 
   app.get("/v1/identity", async (c) => {
     const onchain = await chain.getAttester().catch(() => null);
     return c.json({
       required: onchain !== null,
-      desk: { simulated: true, public_key: onchain ?? deskHex, checks: "nothing: it accepts any ID number you type, once. Nothing is read, verified or stored except a salted hash." },
+      desk: {
+        simulated: deskInfo.simulated,
+        provider: deskInfo.provider,
+        label: deskInfo.label,
+        sandbox: deskInfo.sandbox,
+        needs_selfie: deskInfo.needsSelfie,
+        id_name: deskInfo.idName,
+        public_key: onchain ?? deskHex,
+        checks: deskInfo.checks,
+      },
       valid_for_seconds: IDENTITY_SECONDS,
     });
   });
@@ -1140,38 +1156,43 @@ export function createApi(deps: ApiDeps) {
   // Who holds each role: public addresses only (see roles.ts). A few chain reads, so kept for half a minute.
   let rolesCache: { at: number; v: Record<string, unknown> } | null = null;
   app.get("/v1/roles", async (c) => {
-    if (!rolesCache || Date.now() - rolesCache.at > 30_000) rolesCache = { at: Date.now(), v: safe(await rolesOf(chain, s, deskHex)) };
+    if (!rolesCache || Date.now() - rolesCache.at > 30_000) rolesCache = { at: Date.now(), v: safe(await rolesOf(chain, s, deskHex, { simulated: deskInfo.simulated, label: deskInfo.label, provider: deskInfo.provider })) };
     return c.json(rolesCache.v);
   });
 
   /** The desk signs that an ID number belongs to this account, unless it already belongs to another account or was withdrawn. */
   app.post("/v1/identity/attest", async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { account?: unknown; document?: unknown } | null;
-    if (!b || !isAccount(b.account)) return c.json({ error: "bad_request", message: "account is required" }, 400);
-    const document = typeof b.document === "string" ? normaliseDocument(cleanText(b.document)) : "";
-    if (document.length < 4 || document.length > 40) return c.json({ error: "bad_request", message: "Type an ID number of 4 to 40 characters. For this demo make one up: nothing is checked." }, 400);
-    const identity = personIdentity(s.deskSalt, document);
-    const identityHex = identity.toString("hex");
+    // A selfie rides along, so this one takes a larger body than the rest. Read capped: a header can lie.
+    const raw = await readBodyCapped(c.req.raw, 1_000_000);
+    if (!raw.ok) return c.json({ error: "bad_request", message: raw.reason === "too_large" ? "That request is too large. Take the selfie again." : "The request could not be read." }, raw.reason === "too_large" ? 413 : 400);
+    const body = (() => {
+      try {
+        return JSON.parse(raw.text || "null");
+      } catch {
+        return null;
+      }
+    })();
     try {
-      const held = await chain.getIdentity(identityHex);
-      if (held?.revoked) return c.json({ error: "identity_revoked", message: "The ID desk withdrew this ID number, so it cannot be used again." }, 403);
-      if (held?.owner && held.owner !== b.account) return c.json({ error: "identity_taken", message: "This ID number already belongs to another checker account. One person, one checker account." }, 409);
-      const mine = await chain.getChecker(b.account);
-      if (mine?.identity && mine.identity !== identityHex) return c.json({ error: "identity_taken", message: "This account is already tied to another ID number." }, 409);
-      const expiresAt = BigInt(await chain.chainTime()) + BigInt(IDENTITY_SECONDS);
-      const signed = signAttestation(s.desk, s.contractId, b.account, identity, expiresAt);
-      const now = Math.floor(Date.now() / 1000);
-      db.prepare("INSERT INTO people (identity, account, issued_at, expires_at) VALUES (?,?,?,?) ON CONFLICT(identity) DO UPDATE SET account = excluded.account, issued_at = excluded.issued_at, expires_at = excluded.expires_at").run(identityHex, b.account, now, Number(expiresAt));
-      return c.json(
-        safe({
-          identity: identityHex,
-          expires_at: expiresAt,
-          attestation: signed.attestation.toString("hex"),
-          desk: deskHex,
-          simulated: true,
-          note: "SIMULATED: this desk checked nothing. A real deployment would put a real identity check here.",
-        }),
+      const r = await deskAttest(
+        {
+          provider: idProvider,
+          deskSalt: s.deskSalt,
+          desk: s.desk,
+          deskHex,
+          contractId: s.contractId,
+          chain,
+          identitySeconds: IDENTITY_SECONDS,
+          simulatedAccounts,
+          record: (x) => {
+            db.prepare("INSERT INTO people (identity, account, issued_at, expires_at) VALUES (?,?,?,?) ON CONFLICT(identity) DO UPDATE SET account = excluded.account, issued_at = excluded.issued_at, expires_at = excluded.expires_at").run(x.identity, x.account, x.issuedAt, x.expiresAt);
+          },
+          limit: deskLimit,
+          log: (line) => console.log(line),
+        },
+        body,
+        { who: addressOf(c), internal: c.req.header("authorization") === `Bearer ${s.internalToken}` },
       );
+      return c.json(safe(r.body), r.status as 200 | 400 | 403 | 409 | 413 | 422 | 429 | 502 | 503);
     } catch (e) {
       return chainFail(c, e);
     }

@@ -472,6 +472,10 @@ async function phoneCheckFlow(): Promise<void> {
 async function main() {
   const health = await fetch(`${url}/health`).then((r) => r.json() as Promise<{ ok: boolean; product?: string }>).catch(() => null);
   if (!health?.ok) throw new Error(`No demo at ${url}. Start it first with ./landed`);
+  // The tour types made-up ID numbers, which only the simulated ID desk accepts.
+  const features = await fetch(`${url}/v1/info`).then((r) => r.json() as Promise<{ features?: { identity_desk?: { label: string; needs_selfie: boolean } } }>).catch(() => null);
+  const desk = features?.features?.identity_desk;
+  if (desk?.needs_selfie) log(`WARNING: this stack's ID desk is "${desk.label}", which wants a real NIN and a selfie. The tour types made-up ID numbers, so every flow that joins as a checker will fail. Run the tour against a stack started without ID_DESK=dojah.`);
   // A person left on duty by an earlier run that stopped halfway can be picked instead of this run's person, and never answers.
   const roster = await fetch(`${url}/v1/checkers`).then((r) => r.json() as Promise<{ checkers: { simulated: boolean; available: boolean; address: string }[] }>).catch(() => null);
   const stray = roster?.checkers.filter((c) => !c.simulated && c.available) ?? [];
