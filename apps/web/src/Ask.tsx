@@ -4,6 +4,7 @@ import { api, ApiFailure, type Draft, type Geo, type Info } from "./api";
 import { currentReading, whyNoReading } from "./location";
 import { Badge, Busy, HeroAmount, Notice, Row, Skeleton, StatusPill, mmss, short, tok } from "./ui";
 import { KeyIcon } from "./icons";
+import { Notifications } from "./Notifications";
 import { authorize, getTestTokens, newDemoKey, signOut, type Session } from "./session";
 
 const fail = (e: unknown, fallback: string): string =>
@@ -45,6 +46,7 @@ export function AccountPanel({ info, session, onBalance }: { info: Info | null; 
   }
 
   return (
+    <>
     <section className="panel stack-16" aria-labelledby="acct-h">
       <div className="panel-head" style={{ marginBottom: 0 }}>
         <h2 id="acct-h" className="section-heading">Your account</h2>
@@ -74,6 +76,8 @@ export function AccountPanel({ info, session, onBalance }: { info: Info | null; 
       </div>
       {msg && <Notice kind="info">{msg}</Notice>}
     </section>
+    <Notifications info={info} session={session} />
+    </>
   );
 }
 

@@ -69,6 +69,19 @@ if has PUBLIC_URL; then
   esac
 fi
 
+# --- Push notifications.
+if has PUSH_SUBJECT; then
+  case "$(value PUSH_SUBJECT)" in
+    mailto:?*@?* | https://?*) ;;
+    *) fail "PUSH_SUBJECT must be mailto:you@example.com or an https:// address" ;;
+  esac
+fi
+if has PUSH_EXTRA_HOSTS; then
+  case "$(value PUSH_EXTRA_HOSTS)" in
+    '' | *[!A-Za-z0-9.,-]*) fail "PUSH_EXTRA_HOSTS is a comma-separated list of host names, with nothing else in it" ;;
+  esac
+fi
+
 # --- Set by the image. Changing them moves the state out of its volume, or away from where Caddy looks.
 for k in LANDED_STATE_DIR LANDED_WASM API_HOST API_PORT API_URL API_DB EXAMINER_PORT EXAMINER_URL EXAMINER_DB CHECKER_PORT CHECKER_ID CHECKER_DB KEEPER KEEPER_START_LEDGER DEMO_MODE NODE_ENV; do
   has "$k" && fail "$k is set by the image and must not be set here: remove it"
@@ -77,7 +90,7 @@ done
 # --- Anything else Landed does not read.
 sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$file" | sort -u | while read -r k; do
   case "$k" in
-    DOMAIN | PUBLIC_URL | CHECKER_TRAVEL_S | EXAMINER_EVERY_S | CHECKER_DEPOSIT | UPGRADE_DELAY_S) ;;
+    DOMAIN | PUBLIC_URL | PUSH_SUBJECT | PUSH_EXTRA_HOSTS | CHECKER_TRAVEL_S | EXAMINER_EVERY_S | CHECKER_DEPOSIT | UPGRADE_DELAY_S) ;;
     LANDED_STATE_DIR | LANDED_WASM | API_HOST | API_PORT | API_URL | API_DB | EXAMINER_PORT | EXAMINER_URL | EXAMINER_DB) ;;
     CHECKER_PORT | CHECKER_ID | CHECKER_DB | KEEPER | KEEPER_START_LEDGER | DEMO_MODE | NODE_ENV) ;;
     *) warn "$k is not a setting Landed reads" ;;

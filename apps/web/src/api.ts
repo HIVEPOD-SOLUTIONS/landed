@@ -1,6 +1,7 @@
 // Typed client for the Landed API. Money is an integer string everywhere.
 
 import type { Rules } from "@landed/shared-browser";
+import type { PushPrefs } from "./push";
 
 export interface Zone {
   id: number;
@@ -32,6 +33,7 @@ export interface Info {
     location: boolean;
     appeals: { bond_multiple: number; window_seconds: string; panel: number };
     x402?: { route: string; network: string; scheme: string; asset: string; pay_to: string };
+    push?: { public_key: string };
   };
   labels: string[];
 }
@@ -345,4 +347,10 @@ export const api = {
   duty: (b: { zone: number; mode?: "all"; keep?: number; hold?: boolean }) => req<{ ok: boolean; on_duty: string[]; off_duty: string[]; they_return: string | null }>("POST", "/demo/duty", b),
   practice: (checker: string, isPrivate = false) => req<{ check_id: string; partner: string; place: string; question: string; hint: "yes" | "no"; private: boolean }>("POST", "/demo/practice", { checker, ...(isPrivate ? { private: true } : {}) }),
   reset: () => req<{ ok: boolean; message: string }>("POST", "/demo/reset"),
+  // --- notifications (services/api/src/notify.ts) ---
+  pushSubscribe: (b: { account: string; subscription: PushSubscriptionJSON; prefs?: PushPrefs }) => req<{ ok: boolean; prefs: PushPrefs }>("POST", "/v1/push/subscribe", b),
+  pushState: (endpoint: string) => req<{ subscribed: false } | { subscribed: true; account: string; prefs: PushPrefs }>("POST", "/v1/push/state", { endpoint }),
+  pushPrefs: (endpoint: string, prefs: Partial<PushPrefs>) => req<{ ok: boolean; prefs: PushPrefs }>("POST", "/v1/push/prefs", { endpoint, prefs }),
+  pushUnsubscribe: (endpoint: string) => req<{ ok: boolean; removed: number }>("POST", "/v1/push/unsubscribe", { endpoint }),
+  pushTest: (endpoint: string) => req<{ ok: boolean; status: number }>("POST", "/v1/push/test", { endpoint }),
 };

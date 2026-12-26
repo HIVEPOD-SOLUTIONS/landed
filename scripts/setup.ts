@@ -77,8 +77,17 @@ export async function checkPrerequisites(): Promise<void> {
     throw new Error(`Contract WASM not found at ${wasmPath()}.\nBuild it with: npm run build:contract   (needs Rust, the wasm32v1-none target and stellar-cli 30+)`);
   }
   const server = rpcServer();
-  const h = await server.getHealth().catch(() => null);
-  if (!h || h.status !== "healthy") throw new Error(`Stellar testnet RPC (${TESTNET_RPC}) is not reachable or not healthy.`);
+  // The public testnet RPC is sometimes slow or rate-limited for a moment: one failed look is not "down".
+  let h: Awaited<ReturnType<typeof server.getHealth>> | null = null;
+  let why = "no answer";
+  for (let i = 0; i < 4 && h?.status !== "healthy"; i++) {
+    if (i > 0) await sleep(2000 * i);
+    h = await server.getHealth().catch((e) => {
+      why = errorText(e);
+      return null;
+    });
+  }
+  if (!h || h.status !== "healthy") throw new Error(`Stellar testnet RPC (${TESTNET_RPC}) is not reachable or not healthy (${h ? `it says ${h.status}` : why}).`);
   log(`testnet healthy at ledger ${h.latestLedger}`);
 }
 

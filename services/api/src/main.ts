@@ -16,6 +16,7 @@ const { app, indexTick } = createApi({
   state: s,
   chain,
   dbPath: process.env.API_DB ?? join(STATE_DIR, "api.sqlite"),
+  stateDir: STATE_DIR,
   demoMode,
   webDist: join(REPO_ROOT, "apps", "web", "dist"),
 });

@@ -99,11 +99,15 @@ import {
   type Scenario,
 } from "./logic.js";
 import { X402Refusal, registerX402, X402_ROUTE } from "./x402.js";
+import { createNotifier } from "./notify.js";
+import { generateVapidKeys, loadVapidKeys } from "./webpush.js";
 
 export interface ApiDeps {
   state: LandedState;
   chain: LandedChain;
   dbPath: string;
+  /** Where the push key is kept. Without it the key lasts only as long as the process, and every browser must subscribe again after a restart. */
+  stateDir?: string;
   demoMode: boolean;
   webDist?: string;
   fetchTimeoutMs?: number;
@@ -188,6 +192,7 @@ export function createApi(deps: ApiDeps) {
     const { events, latest } = await chain.events(cursor);
     const ins = db.prepare("INSERT OR IGNORE INTO events (dedupe, check_id, subject, name, data, ledger, tx_hash, closed_at) VALUES (?,?,?,?,?,?,?,?)");
     let added = 0;
+    const fresh: IndexedEvent[] = [];
     for (const e of events) {
       const data = safe(e.data) as Record<string, unknown>;
       const json = JSON.stringify(data);
@@ -195,8 +200,13 @@ export function createApi(deps: ApiDeps) {
       const subject = e.subject ?? (typeof data.checker === "string" ? data.checker : typeof data.requester === "string" ? data.requester : null);
       const r = ins.run(`${e.txHash}|${e.name}|${e.checkId ?? e.subject}|${json}`, e.checkId, subject, e.name, json, e.ledger, e.txHash, e.closedAt);
       added += Number(r.changes);
+      // Only an event this API had not seen is news: a replayed one must not notify twice.
+      if (Number(r.changes) > 0) fresh.push({ name: e.name, checkId: e.checkId ?? null, subject, data, ledger: e.ledger, txHash: e.txHash, closedAt: e.closedAt });
     }
     setMeta("cursor", String(Math.max(cursor, latest - 1)));
+    // Pushes go out in the background: a slow push service must never hold up the indexer.
+    if (fresh.length > 0) void notifier.onEvents(fresh).catch((err) => console.log(`[push] ${errorText(err)}`));
+    void notifier.tick().catch((err) => console.log(`[push] ${errorText(err)}`));
     return added;
   }
 
@@ -209,6 +219,26 @@ export function createApi(deps: ApiDeps) {
 
   const rowToEvent = (r: any): IndexedEvent => ({ name: r.name, checkId: r.check_id, subject: r.subject, data: JSON.parse(r.data), ledger: r.ledger, txHash: r.tx_hash, closedAt: r.closed_at });
   const eventsFor = (id: string): IndexedEvent[] => (db.prepare("SELECT * FROM events WHERE check_id = ? ORDER BY n").all(id) as any[]).map(rowToEvent);
+
+  // ---------------------------------------------------------------- push notifications (see notify.ts)
+
+  const pushSubject = process.env.PUSH_SUBJECT ?? process.env.PUBLIC_URL ?? "mailto:landed-demo@example.com";
+  const notifier = createNotifier({
+    db,
+    vapid: deps.stateDir ? loadVapidKeys(deps.stateDir, pushSubject) : generateVapidKeys(pushSubject),
+    extraHosts: (process.env.PUSH_EXTRA_HOSTS ?? "").split(","),
+    log: (line) => console.log(line),
+    ctx: {
+      code: s.tokenCode,
+      zoneName: (z) => zoneName(z),
+      windows: async () => {
+        const r = await rules();
+        return { sealWindow: Number(r.sealWindow), revealWindow: Number(r.revealWindow), decideWindow: Number(r.decideWindow), holdPeriod: Number(r.holdPeriod) };
+      },
+      onDuty: async (z) => (await members()).filter((m) => m.zone === z && m.profile.available && !m.profile.suspended).map((m) => m.address),
+    },
+  });
+  notifier.register(app);
 
   // ---------------------------------------------------------------- chain reads (briefly cached)
 
@@ -434,6 +464,7 @@ export function createApi(deps: ApiDeps) {
         simulated_checkers: simulated.map(({ url: _url, ...x }) => x),
         features: {
           x402: { route: X402_ROUTE, network: "stellar:testnet", scheme: "exact", asset: s.tokenId, pay_to: s.gateway.public },
+          push: { public_key: notifier.publicKey },
           identity: (await chain.getAttester().catch(() => null)) !== null,
           private_draw: true,
           location: true,
@@ -1647,14 +1678,14 @@ export function createApi(deps: ApiDeps) {
 
   const dist = deps.webDist;
   if (dist && existsSync(join(dist, "index.html"))) {
-    const mime: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
+    const mime: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".webmanifest": "application/manifest+json" };
     app.get("*", (c) => {
       const url = new URL(c.req.url).pathname;
       if (url.startsWith("/v1/") || url.startsWith("/demo/") || url.startsWith("/internal/")) return c.json({ error: "not_found" }, 404);
       const safePath = url.replace(/\.\.+/g, "").replace(/^\/+/, "");
       const file = safePath && existsSync(join(dist, safePath)) && statSync(join(dist, safePath)).isFile() ? join(dist, safePath) : join(dist, "index.html");
       const ext = file.slice(file.lastIndexOf("."));
-      return new Response(readFileSync(file), { headers: { "content-type": mime[ext] ?? "application/octet-stream", "cache-control": file.endsWith("index.html") ? "no-store" : "public, max-age=300" } });
+      return new Response(readFileSync(file), { headers: { "content-type": mime[ext] ?? "application/octet-stream", "cache-control": file.endsWith("index.html") ? "no-store" : file.endsWith("/sw.js") ? "no-cache" : "public, max-age=300" } });
     });
   }
 

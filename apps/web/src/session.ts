@@ -10,6 +10,7 @@
 import { useSyncExternalStore } from "react";
 import { api, type Action } from "./api";
 import { createPasskey, passkeySupported, signInAssertion, signPayload } from "./passkey";
+import { forget } from "./push";
 import { getWallet, resetWallet } from "./wallet";
 
 export type Session =
@@ -30,6 +31,8 @@ function read(): Session | null {
 }
 
 function write(s: Session | null) {
+  // This browser must stop hearing about the account that is leaving (a sign-out, or a different account signing in).
+  if (current && current.account !== s?.account) void forget();
   current = s;
   try {
     if (s) localStorage.setItem(KEY, JSON.stringify(s));

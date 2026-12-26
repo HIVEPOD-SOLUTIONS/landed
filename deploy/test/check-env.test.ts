@@ -91,6 +91,17 @@ describe("deploy/check-env.sh", () => {
     }
   });
 
+  it("knows the push settings, and wants an address push services can reach and plain host names", () => {
+    for (const ok of ["PUSH_SUBJECT=mailto:ops@example.com", "PUSH_SUBJECT=https://landed.example.com", "PUSH_EXTRA_HOSTS=push.example.org", "PUSH_EXTRA_HOSTS=a.example.org,b.example.org"]) {
+      const r = check(`${GOOD}${ok}\n`);
+      expect(r.status, ok).toBe(0);
+      expect(r.out, ok).not.toMatch(/WARN|FAIL/);
+    }
+    for (const bad of ["PUSH_SUBJECT=", "PUSH_SUBJECT=ops@example.com", "PUSH_SUBJECT=mailto:", "PUSH_SUBJECT=http://landed.example.com", "PUSH_EXTRA_HOSTS=", "PUSH_EXTRA_HOSTS=https://push.example.org", "PUSH_EXTRA_HOSTS=a.example.org b.example.org"]) {
+      expect(check(`${GOOD}${bad}\n`).status, bad).toBe(1);
+    }
+  });
+
   it("refuses the settings the image makes for itself", () => {
     for (const k of ["LANDED_STATE_DIR=/x", "API_PORT=4001", "API_HOST=127.0.0.1", "DEMO_MODE=false", "NODE_ENV=development", "KEEPER=0"]) {
       const r = check(`${GOOD}${k}\n`);

@@ -1,0 +1,11 @@
+{
+  "name": "Landed",
+  "short_name": "Landed",
+  "description": "Ask a yes/no question about a place. Two staked checkers go and look. Stellar testnet demo.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0F100D",
+  "theme_color": "#0F100D",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
