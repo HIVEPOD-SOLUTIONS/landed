@@ -6,6 +6,7 @@
 
 ## What it does
 
+
 A contract can read a price. It cannot see whether the roof is on, the cement arrived or the borehole works. Today that takes a trusted person, a phone call or a single photo, and a single photo no longer proves much.
 
 Landed sends two strangers.
