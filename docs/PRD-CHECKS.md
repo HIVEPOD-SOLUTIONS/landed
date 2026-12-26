@@ -71,7 +71,7 @@ Chosen by the owner on 25 December 2026: **what a wrong or absent checker loses 
 | Did not show up | Loses 10% of the stake (1), paid to the two who were right | `no_show_bps` |
 | Failed hidden test | Loses 100% of the stake (10), to the insurance pool | `test_fail_bps` |
 | No answer reached | Requester gets the fee back plus all penalties | |
-| Stake release | 45 s after the answer (the hold period for hidden tests) | `hold_period` |
+| Stake release | 90 s after the answer in the demo (45 s when this table was written; it is also the time the requester has to appeal) | `hold_period` |
 | Suspension | After 3 failed hidden tests since the checker was last reinstated | `max_failed_tests` |
 
 Timing in the demo: 120 s to seal, 45 s to reveal, 90 s for an open answer, at most 5 checkers per check. A real deployment would use hours.

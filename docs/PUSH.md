@@ -1,12 +1,24 @@
-# Push notifications
+# Notifications: the bell, and push
 
-**Status: built and unit-tested. Delivery to a real browser or phone has not been checked by the author.** The last section says exactly what was and was not verified.
+**Status.** The **bell** (an in-app list of what happened, with an unread count) is built, tested, and was seen working in a browser on testnet. **Push** (a notification when the page is closed) is built and unit-tested, but delivery to a real browser or phone has not been checked by the author. The last section says exactly what was and was not verified.
 
 Stellar **testnet** only. Nothing here touches money.
 
+## The bell
+
+A bell sits in the top bar of the signed-in app. A number on it counts what you have not read; the same count shows on **Notifications** in the sidebar and in the browser tab's title, `(2) Landed`. Press it for the latest eight, each a link to its check, with **Mark all as read**. **See all** opens `#/notifications`, which lists the last 50 and holds the push switches below.
+
+It needs no permission and works in any browser, an iPhone tab included. It is the same message as a push, kept: every message below goes into the bell first, then out as a push to browsers that turned push on. So the bell is what is waiting when you open the page, and push is what reaches you when it is closed.
+
+- **The server keeps it.** Each message is stored per account (`inbox` table): the newest 100 for 30 days. The server also takes what happened while it was away, up to a day back, which push never sends (see the limits). Reminders are stamped with the time they came due.
+- **This browser remembers what you have read**, per account (`localStorage`, key `landed.bell.v1:<account>`). That needs no login and nobody else can mark your notifications read. The cost: a phone and a laptop each keep their own unread count.
+- **It looks every 8 seconds while the page is showing**, and not at all while the tab is hidden; coming back to the tab looks at once. After a failure it waits longer (16, 32, then 64 seconds) and keeps what it has.
+- **Not for everyone.** The simulated checkers and this server's own accounts (owner, examiner, keepers, sponsor, gateway, the accounts hidden tests are asked from) get nothing recorded.
+- **Public, like the chain.** `GET /v1/notifications/<account>?after=<id>&limit=<n>` returns that account's messages, newest first, with no login: they say nothing the check's own page does not. A separate rate limit (240 a minute per address) applies, because the bell polls and people share an address.
+
 ## What a person gets
 
-Turn notifications on from **Your account** (the panel on the Ask and Be a checker pages). One browser is told, and the message is encrypted for that browser, so the push service that carries it (Google, Mozilla, Apple or Microsoft) cannot read it.
+Turn push on from **Notifications** (`#/notifications`) or from **Your account** (the panel on the Ask and Be a checker pages). One browser is told, and the message is encrypted for that browser, so the push service that carries it (Google, Mozilla, Apple or Microsoft) cannot read it.
 
 Three switches, all on by default:
 
@@ -23,21 +35,22 @@ Every message says only what is already public on chain. A **hidden test looks l
 ## How it works
 
 ```
-chain events ──> API indexer (events table) ──> notify.ts ──> webpush.ts ──> push service ──> sw.js ──> notification
-                                                   │
-        browser: Notifications panel ──subscribe──>│  push_subscriptions (account, endpoint, keys, switches)
+chain events ──> API indexer (events table) ──> notify.ts ──┬──> inbox table ──> GET /v1/notifications ──> the bell
+                                                            └──> webpush.ts ──> push service ──> sw.js ──> notification
+        browser: Notifications panel ──subscribe──>  push_subscriptions (account, endpoint, keys, switches)
 ```
 
 - **`services/api/src/webpush.ts`** is Web Push on `node:crypto` alone, with no dependency: VAPID (RFC 8292), `aes128gcm` encryption (RFC 8291) and the delivery request (RFC 8030). The server's key pair is made on first start and kept in `vapid.json` in the state folder (`.landed-checks/`, or `/data` in Docker). It is a throwaway app-server key, not a Stellar key. **Never commit it.** Deleting it is safe, but every browser then has to turn notifications on again.
 - **`services/api/src/notify.ts`** keeps the subscriptions (SQLite, in the API's own database), turns each new event into messages for the accounts it concerns, sets and cancels reminders, and delivers with a small queue (6 at a time, retries after 5 s, 30 s and 5 min, or as late as the push service asks).
 - **`apps/web/public/sw.js`** is the service worker. It shows a push and opens the page on a click. It has no `fetch` handler: it caches nothing and cannot get in the way of a page load.
 - **`apps/web/src/push.ts`** and **`Notifications.tsx`** are the permission, the subscription and the panel. Turning on has to start from a click, because a browser refuses to ask otherwise.
+- **`apps/web/src/inbox.ts`**, **`Bell.tsx`** and **`NotificationsPage.tsx`** are the bell: one store per account that polls while something shows it, the read state, the panel and the page.
 
 Who hears about what comes from the API's own tables: the person who asked is the check's **beneficiary** if one was named (an agent), otherwise the requester; the checkers are the accounts on the check's own events. An appeal panel is a check of its own, so its checkers are told as any checkers are, and the person who asked hears about it once, when the panel has decided.
 
 ## Limits and safety
 
-- **Only recent events notify.** An event older than 15 minutes is history, so the indexer catching up after a restart does not notify anyone. A reminder more than 5 minutes late is dropped, not sent after the moment it was for.
+- **Only recent events push.** An event older than 15 minutes is history, so the indexer catching up after a restart does not push anyone. (The bell still takes it, up to a day old.) A reminder more than 5 minutes late is dropped, not sent after the moment it was for.
 - **At most once, best effort.** A crash between indexing an event and sending its push loses that push. The check page is always the source of truth.
 - **Five browsers per account.** The sixth replaces the oldest. 20,000 subscriptions in total.
 - **A subscription is not proof of who you are.** The server does not know a person's browser belongs to their account: anyone can subscribe their own browser to any account's notifications. What they would hear is already public on chain, so this leaks nothing, but it is not a login. Rate limit: 30 requests a minute per address.
@@ -57,11 +70,13 @@ In `.env.vm` on the VM (see `deploy/vm.env.example`; `deploy/check-env.sh` check
 
 ## Routes
 
-All `POST`, JSON, body at most 4 KB, under `/v1/push/`: `subscribe` (account, a browser's `PushSubscription`, switches), `state`, `prefs`, `unsubscribe`, `renew` (the browser replaced its subscription), `test` (one real push, at most one every 10 s). `GET /v1/info` has `features.push.public_key`.
+The bell: `GET /v1/notifications/<account>` (see above). Push: all `POST`, JSON, body at most 4 KB, under `/v1/push/`: `subscribe` (account, a browser's `PushSubscription`, switches), `state`, `prefs`, `unsubscribe`, `renew` (the browser replaced its subscription), `test` (one real push, at most one every 10 s). `GET /v1/info` has `features.push.public_key`.
 
 ## What was verified, and what was not
 
-**Verified by tests** (`services/api/test/webpush.test.ts`, `notify.test.ts`, `apps/web/test/sw.test.ts`, `push.test.ts`):
+**Verified by tests** (`services/api/test/webpush.test.ts`, `notify.test.ts`, `apps/web/test/sw.test.ts`, `push.test.ts`, `inbox.test.ts`):
+
+- The bell: a message is kept for the account it concerns and for nobody else, with or without push; newest first, `after` and `limit`; a replayed event lands once; the newest 100 and 30 days are kept; a day of history is taken but only the last 15 minutes push; ignored accounts get nothing; a reminder appears when it comes due; what the bell keeps is what the push said; its rate limit is separate. On the page: unread and read-state arithmetic, what is remembered per account, merging, "5 min ago" wording, polling that waits while the tab is hidden, backs off after a failure and starts again from nothing if the server's numbering goes backwards.
 
 - The encryption produces **exactly the message RFC 8291 prints** for its own keys and salt, and a browser's side, written separately from the RFC, reads back messages of every size up to the limit.
 - The VAPID token verifies with the server's public key, names the push service's origin and does not contain the private key.
@@ -70,7 +85,9 @@ All `POST`, JSON, body at most 4 KB, under `/v1/push/`: `subscribe` (account, a 
 - Every event's message and recipients, the reminders and their cancellation, the switches, the 15 minute and 5 minute limits, the five-browser cap, renewal, the rate limit.
 - The service worker's handlers, run in a sandbox: what a push shows, that a click can only go to a path on this site, that an unreadable push still shows something, and renewal.
 
-**Seen working on 26 December 2026**, against a second, throwaway API started for the purpose (same testnet state, its own database, key and web build, port 4010):
+**Seen working on 26 December 2026, on the running stack** (the built-in browser pane, a throwaway demo key, real testnet transactions): the account became a checker, deposited a stake and asked a practice check, then did nothing. With no push permission at all, the bell lit up with **1** about 20 seconds later: *You were picked for a check*, with the place. The count rose to **2** when the reminder (*Seal your answer soon, about 0:30 left*) came due, and to **3** with *You were charged and taken off duty* when the seal window ran out; the tab title followed, `(3) Landed`. Pressing an item opened its check, closed the panel and marked it read; **Mark all as read** cleared the count, and a reload kept it. `#/notifications` listed all three with the push panel under them. At 375 px the bell overflowed the top bar by 51 px (the pill and logo already filled it); that was fixed by hiding the word "Landed" beside the logo on phones, and the page was then exactly 375 px wide.
+
+**Seen working on 26 December 2026**, earlier, against a second, throwaway API started for the purpose (same testnet state, its own database, key and web build, port 4010):
 
 - `GET /v1/info` carries `features.push.public_key`; `/sw.js` is served as JavaScript with `Cache-Control: no-cache`; `/manifest.webmanifest` as `application/manifest+json`; `vapid.json` was created with mode `0600`.
 - The Notifications panel renders in the Ask page's **Your account** and, in a browser where notifications are denied, shows **Blocked** with what to do.
@@ -82,6 +99,8 @@ All `POST`, JSON, body at most 4 KB, under `/v1/push/`: `subscribe` (account, a 
 - **A push reaching a real browser or phone.** Nobody has subscribed a real browser to this server and received a notification. The panel's "turn on" path, the service worker's registration, and a click on a notification were not run in a browser at all: the built-in browser pane the author develops in has notifications denied and **refuses to register any service worker** (a two-line control worker failed the same way), so only the service worker's code was tested, in a sandbox.
 - **Any real push service accepting this server's signature**, including whether Apple accepts the default `PUSH_SUBJECT`.
 - **iPhone and Android.** No phone was used.
-- Push on a deployment over the internet: only `localhost` was tried.
+- Push on a deployment over the internet: only `localhost` was tried for push. (The deployed server at `landed.hivepoddigitalsolutions.tech` has the push code, and it is https, so it is the place to try a real browser.)
+- The bell on a real phone, and in Safari or Firefox: only the built-in browser pane (Chromium) was used, at desktop width and at a 375 px emulation. The full browser tour (`npm run ui-tour`) was not re-run after the bell was added.
+- A person with two browsers: each keeps its own read state, by design.
 
-To check it yourself: open the site over https (or `http://localhost:4000`) in Chrome, Edge, Firefox or Safari, sign in, press **Turn on notifications** in **Your account**, allow it, press **Send a test**. A notification should appear within seconds. Then ask a practice check from **Be a checker** and watch for "You were picked for a check".
+To check push yourself: open the site over https (or `http://localhost:4000`) in Chrome, Edge, Firefox or Safari, sign in, press **Turn on notifications** in **Your account**, allow it, press **Send a test**. A notification should appear within seconds. Then ask a practice check from **Be a checker** and watch for "You were picked for a check".

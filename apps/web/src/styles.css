@@ -1288,3 +1288,105 @@ details[open] > summary .chev { transform: none; }
   border-color: var(--bd-gold);
   background: rgba(201, 168, 76, 0.06);
 }
+
+/* ---------- Notifications: the bell, its panel, and the list ---------- */
+
+.bell { position: relative; }
+.bell-btn { color: var(--tx-1); }
+.bell-badge {
+  position: absolute;
+  top: 5px;
+  right: 3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 2px solid var(--bg-0);
+  box-sizing: content-box;
+  background: var(--blue-bright);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
+}
+.bell-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 50;
+  width: min(400px, calc(100vw - 16px));
+  max-height: min(72vh, 540px);
+  overflow-y: auto;
+  background: var(--bg-1);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-2xl);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+.bell-head,
+.bell-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.bell-head { border-bottom: 1px solid var(--bd); }
+.bell-foot { border-top: 1px solid var(--bd); font-size: 13px; }
+.bell-head .text-action:disabled { opacity: 0.4; cursor: default; text-decoration: none; }
+.bell-empty { margin: 0; padding: 20px 16px; font-size: 14px; color: var(--tx-1); }
+
+.notif-list { list-style: none; margin: 0; padding: 0; }
+.notif-list > li + li { border-top: 1px solid var(--bd); }
+.notif {
+  display: grid;
+  grid-template-columns: 10px 1fr;
+  gap: 12px;
+  padding: 12px 16px;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--dur-fast);
+}
+.notif:hover { background: rgba(242, 240, 232, 0.04); }
+.notif:focus-visible { outline: 2px solid var(--blue-light); outline-offset: -2px; }
+.notif-dot { width: 8px; height: 8px; margin-top: 8px; border-radius: 50%; background: transparent; }
+.notif.unread .notif-dot { background: var(--blue-bright); }
+.notif-main { display: grid; gap: 2px; min-width: 0; }
+.notif-title { font-size: 14.5px; font-weight: 500; color: var(--tx-1); }
+.notif.unread .notif-title { font-weight: 600; color: var(--tx-0); }
+.notif-body { font-size: 13.5px; line-height: 1.5; color: var(--tx-1); overflow-wrap: anywhere; }
+.notif-time { font-family: var(--font-mono); font-size: 11.5px; color: var(--tx-2); }
+/* A list inside a panel has no padding of its own: the rows carry it. */
+.panel > .notif-list { margin: 0 -20px; }
+
+.side-count {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--blue-bright);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+/* The slim rail has room for the icon only: the count moves to its corner. */
+.shell.collapsed .side-count { position: absolute; top: 4px; right: 6px; min-width: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
+
+@media (max-width: 899px) {
+  /* On a phone the panel hangs from the top bar across the screen, not from the bell. */
+  .bell { position: static; }
+  .bell-panel { position: fixed; top: 64px; left: 8px; right: 8px; width: auto; max-height: calc(100vh - 80px); }
+  .shell.collapsed .side-count { position: static; min-width: 20px; padding: 0 6px; font-size: 11px; line-height: 20px; }
+}
+
+/* The top bar is a single row: menu, logo, bell and the testnet pill. On a phone it has room for all four only without the word. */
+@media (max-width: 460px) {
+  .topbar .brand-word { display: none; }
+}
+@media (max-width: 360px) {
+  .topbar-right { min-width: 0; gap: 4px; }
+  .topbar .env-pill { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}

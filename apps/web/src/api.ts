@@ -2,6 +2,7 @@
 
 import type { Rules } from "@landed/shared-browser";
 import type { PushPrefs } from "./push";
+import type { InboxItem } from "./inbox";
 
 export interface Zone {
   id: number;
@@ -389,4 +390,6 @@ export const api = {
   pushPrefs: (endpoint: string, prefs: Partial<PushPrefs>) => req<{ ok: boolean; prefs: PushPrefs }>("POST", "/v1/push/prefs", { endpoint, prefs }),
   pushUnsubscribe: (endpoint: string) => req<{ ok: boolean; removed: number }>("POST", "/v1/push/unsubscribe", { endpoint }),
   pushTest: (endpoint: string) => req<{ ok: boolean; status: number }>("POST", "/v1/push/test", { endpoint }),
+  /** The bell: what this account was told, newest first; `after` asks only for what is newer than an id the page has. */
+  notifications: (account: string, after = 0) => req<{ items: InboxItem[]; latest: number }>("GET", `/v1/notifications/${account}?after=${after}&limit=50`),
 };

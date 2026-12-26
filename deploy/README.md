@@ -210,9 +210,16 @@ local certificate (a laptop has no public domain). In that run:
 - A volume owned by root is refused with a permission error, and the `chown` above fixes it.
 - Memory after running checks: about 1.0 GB for `landed`, 12 MB for Caddy.
 
-Not run: the GitHub Actions workflows themselves (they need the secrets above), a push to Docker Hub, a real VM with a public
-domain (so no certificate from Let's Encrypt, which needs one), and an ARM machine. `.github/workflows/ci.yml` and `deploy.yml` were only
-parsed. The step that checks the deploy files in `ci` runs the same commands that were run here.
+That run did not cover the GitHub Actions workflows, Docker Hub, a real VM or an ARM machine. **The first three have been run since,
+on 26 December 2026**, from what GitHub's public API and the site itself show (read-only, nothing was logged in): `ci` and `deploy` both
+ran and succeeded on the commits `1e94e93`, `e72459b` and `69de86c` (deploy runs 14, 15 and 16), which means the image was built and pushed
+to Docker Hub, pulled on an Ubuntu 26.04 EC2 VM, started, and answered through Caddy at `https://landed.hivepoddigitalsolutions.tech`: `/health` and
+`/v1/info` both returned 200 with a certificate the client accepted (curl's verify result 0), which is Let's Encrypt's.
+The way there was not smooth, and the log of it is the reason several checks exist: the first deploys failed on an unreadable
+`SSH_PRIVATE_KEY` secret, then on `DOMAIN` being a bare IP address (Caddy then makes its own certificate; `check-env.sh` now refuses an IP). The
+first start on a new VM took about 6 minutes, as measured here.
+Still not run: an ARM machine, and the Circle-USDC instance (it was not carried over from the payout product). `.github/workflows/ci.yml`
+checks the deploy files with the same commands that were run here.
 
 ## x402 and the gateway on the VM
 

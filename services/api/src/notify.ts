@@ -279,6 +279,10 @@ export interface NotifierDeps {
   schedule?: (fn: () => void, ms: number) => void;
   /** Requests per minute one address may make to the subscription routes. */
   rateLimit?: number;
+  /** Requests per minute one address may make to read notifications (the bell polls, and people share an address). */
+  inboxRateLimit?: number;
+  /** Accounts that never read a bell or a push: the simulated checkers and this server's own accounts. They get nothing recorded or sent. */
+  ignore?: (account: string) => boolean;
   log?: (line: string) => void;
 }
 
@@ -287,8 +291,13 @@ const MAX_TOTAL = 20_000;
 const MAX_FAILURES = 8;
 const RETRY_DELAYS_S = [5, 30, 300];
 const CONCURRENCY = 6;
-/** An event older than this is history (the indexer catching up after a restart), not news. */
+/** An event older than this is history (the indexer catching up after a restart), not news: it is not pushed. */
 const FRESH_MS = 15 * 60_000;
+/** The bell is a log, so it still takes what happened while the server was away, up to a day back. */
+const INBOX_FRESH_MS = 24 * 3600_000;
+/** What the bell keeps for one account, and for how long. */
+const INBOX_KEEP = 100;
+const INBOX_DAYS_MS = 30 * 86_400_000;
 /** A reminder more than this late is dropped: the moment it was for has gone. */
 const STALE_REMINDER_MS = 5 * 60_000;
 
@@ -333,6 +342,12 @@ export function createNotifier(deps: NotifierDeps) {
     CREATE TABLE IF NOT EXISTS push_reminders (
       key TEXT PRIMARY KEY, account TEXT NOT NULL, kind TEXT NOT NULL, check_id TEXT NOT NULL, due_at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS push_reminders_due ON push_reminders (done, due_at);
+    -- What the bell shows: everything an account was told, whether or not it turned push on.
+    CREATE TABLE IF NOT EXISTS inbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, dedupe TEXT NOT NULL,
+      kind TEXT NOT NULL, grp TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, url TEXT NOT NULL, tag TEXT NOT NULL,
+      at INTEGER NOT NULL, UNIQUE (account, dedupe));
+    CREATE INDEX IF NOT EXISTS inbox_account ON inbox (account, id);
   `);
 
   const total = (): number => (db.prepare("SELECT COUNT(*) AS n FROM push_subscriptions").get() as { n: number }).n;
@@ -442,18 +457,40 @@ export function createNotifier(deps: NotifierDeps) {
     return subs.length;
   }
 
+  // ---- the bell: what an account was told, kept so it can be read later
+
+  const ignored = (account: string): boolean => deps.ignore?.(account) === true;
+
+  /** Keep one message in the account's inbox. `dedupe` makes a replayed event or reminder land once. */
+  function record(account: string, m: Message, dedupe: string, at: number): void {
+    db.prepare("INSERT OR IGNORE INTO inbox (account, dedupe, kind, grp, title, body, url, tag, at) VALUES (?,?,?,?,?,?,?,?,?)").run(account, dedupe, m.kind, m.group, m.title, m.body, m.url, m.tag, at);
+    // Only the newest INBOX_KEEP stay: delete everything at or below the id of the one just past them.
+    db.prepare("DELETE FROM inbox WHERE account = ? AND id <= COALESCE((SELECT id FROM inbox WHERE account = ? ORDER BY id DESC LIMIT 1 OFFSET ?), 0)").run(account, account, INBOX_KEEP);
+  }
+
+  /** Tell one account: into its bell always, and out as a push when it is news (not history) and the account has browsers subscribed. */
+  function announce(account: string, m: Message, o: { dedupe: string; at: number; push: boolean }): void {
+    if (ignored(account)) return;
+    record(account, m, o.dedupe, o.at);
+    if (o.push) deliver(account, m);
+  }
+
   // ---- events and reminders
 
   async function onEvents(events: IndexedEvent[]): Promise<void> {
-    if (total() === 0) return; // nobody to tell: skip the lookups
     for (const e of events) {
-      if (now() - Date.parse(e.closedAt) > FRESH_MS) continue;
+      const at = Date.parse(e.closedAt);
+      const age = Number.isFinite(at) ? now() - at : 0;
+      if (age > INBOX_FRESH_MS) continue;
+      const push = age <= FRESH_MS;
       try {
-        for (const p of await messagesFor(e, ctx)) deliver(p.account, p.message);
+        for (const p of await messagesFor(e, ctx)) announce(p.account, p.message, { dedupe: `${e.txHash}|${e.name}|${p.message.kind}`, at: Number.isFinite(at) ? at : now(), push });
+        // A reminder is only worth setting for a moment that has not passed.
+        if (!push) continue;
         const r = await remindersFor(e, ctx);
         for (const k of r.cancel) db.prepare("UPDATE push_reminders SET done = 1 WHERE key = ?").run(k);
         for (const x of r.add) {
-          if (subsOf(x.account).length === 0) continue; // nobody to remind
+          if (ignored(x.account)) continue;
           db.prepare("INSERT INTO push_reminders (key, account, kind, check_id, due_at) VALUES (?,?,?,?,?) ON CONFLICT(key) DO NOTHING").run(x.key, x.account, x.kind, x.checkId, x.dueAt);
         }
       } catch (err) {
@@ -462,9 +499,14 @@ export function createNotifier(deps: NotifierDeps) {
     }
   }
 
+  let lastPrune = 0;
   /** Sends the reminders that have come due. Called often (the indexer's heartbeat); cheap when there is nothing to do. */
   async function tick(): Promise<void> {
     const t = now();
+    if (t - lastPrune > 3600_000) {
+      lastPrune = t;
+      db.prepare("DELETE FROM inbox WHERE at < ?").run(t - INBOX_DAYS_MS);
+    }
     const due = db.prepare("SELECT key, account, kind, check_id, due_at FROM push_reminders WHERE done = 0 AND due_at <= ? ORDER BY due_at LIMIT 50").all(t) as { key: string; account: string; kind: string; check_id: string; due_at: number }[];
     if (due.length === 0) return;
     const w = await ctx.windows();
@@ -472,7 +514,7 @@ export function createNotifier(deps: NotifierDeps) {
       db.prepare("UPDATE push_reminders SET done = 1 WHERE key = ?").run(d.key);
       if (t - d.due_at > STALE_REMINDER_MS) continue;
       const r: Reminder = { key: d.key, account: d.account, kind: d.kind, checkId: d.check_id, dueAt: d.due_at };
-      deliver(r.account, reminderMessage(r, ctx.check(r.checkId), ctx, w));
+      announce(r.account, reminderMessage(r, ctx.check(r.checkId), ctx, w), { dedupe: `reminder|${d.key}`, at: d.due_at, push: true });
     }
     // Finished ones are only kept long enough to stop a replayed event from making them again.
     db.prepare("DELETE FROM push_reminders WHERE done = 1 AND due_at < ?").run(t - 24 * 3600_000);
@@ -482,10 +524,10 @@ export function createNotifier(deps: NotifierDeps) {
 
   const hits = new Map<string, number[]>();
   const limit = deps.rateLimit ?? 30;
-  function allowed(key: string): boolean {
+  function allowed(key: string, max = limit): boolean {
     const t = now();
     const recent = (hits.get(key) ?? []).filter((x) => t - x < 60_000);
-    if (recent.length >= limit) {
+    if (recent.length >= max) {
       hits.set(key, recent);
       return false;
     }
@@ -537,6 +579,22 @@ export function createNotifier(deps: NotifierDeps) {
 
   function register(app: Hono): void {
     const fail = (c: Context, b: Extract<Body, { ok: false }>) => c.json({ error: b.status === 429 ? "rate_limited" : "bad_request", message: b.message }, b.status);
+
+    // The bell: what this account was told, newest first. `after` returns only what is newer than an id the page already has.
+    // Public and read-only, like the chain events it is made from: it says nothing the check's own page does not.
+    app.get("/v1/notifications/:account", (c) => {
+      if (!allowed(`inbox:${who(c)}`, deps.inboxRateLimit ?? 240)) return c.json({ error: "rate_limited", message: "Too many requests. Try again in a minute." }, 429);
+      const account = c.req.param("account");
+      if (!isAccount(account)) return c.json({ error: "bad_request", message: "account must be a Stellar account address." }, 400);
+      const after = c.req.query("after") === undefined ? 0 : Number(c.req.query("after"));
+      if (!Number.isInteger(after) || after < 0) return c.json({ error: "bad_request", message: "after must be a whole number." }, 400);
+      const asked = c.req.query("limit") === undefined ? 30 : Number(c.req.query("limit"));
+      if (!Number.isInteger(asked) || asked < 1) return c.json({ error: "bad_request", message: "limit must be a whole number, 1 or more." }, 400);
+      const rows = db.prepare("SELECT id, kind, grp, title, body, url, tag, at FROM inbox WHERE account = ? AND id > ? ORDER BY id DESC LIMIT ?").all(account, after, Math.min(asked, 50)) as unknown as { id: number; kind: string; grp: string; title: string; body: string; url: string; tag: string; at: number }[];
+      const latest = (db.prepare("SELECT MAX(id) AS m FROM inbox WHERE account = ?").get(account) as { m: number | null }).m ?? 0;
+      c.header("cache-control", "no-store");
+      return c.json({ items: rows.map((r) => ({ id: r.id, kind: r.kind, group: r.grp, title: r.title, body: r.body, url: r.url, tag: r.tag, at: r.at })), latest });
+    });
 
     app.post("/v1/push/subscribe", async (c) => {
       const b = await body(c);

@@ -227,9 +227,12 @@ export function createApi(deps: ApiDeps) {
   // ---------------------------------------------------------------- push notifications (see notify.ts)
 
   const pushSubject = process.env.PUSH_SUBJECT ?? process.env.PUBLIC_URL ?? "mailto:landed-demo@example.com";
+  // Accounts nobody reads a bell for: the simulated checkers and this server's own keys (hidden tests are asked from the testers).
+  const ownAccounts = new Set([...s.checkers.map((c) => c.account.public), s.admin.public, s.examiner.public, s.keeper.public, s.keeper2.public, s.sponsor.public, s.issuer.public, s.gateway.public, s.requester.public, ...s.testers.map((t) => t.public)]);
   const notifier = createNotifier({
     db,
     vapid: deps.stateDir ? loadVapidKeys(deps.stateDir, pushSubject) : generateVapidKeys(pushSubject),
+    ignore: (account) => ownAccounts.has(account),
     extraHosts: (process.env.PUSH_EXTRA_HOSTS ?? "").split(","),
     log: (line) => console.log(line),
     ctx: {

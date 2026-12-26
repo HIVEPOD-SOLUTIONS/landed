@@ -6,6 +6,9 @@ import { Ask } from "./Ask";
 import { Check } from "./Check";
 import { Checker } from "./Checker";
 import { Network } from "./Network";
+import { Bell } from "./Bell";
+import { useInbox } from "./inbox";
+import { NotificationsPage } from "./NotificationsPage";
 import PhoneCheck from "./PhoneCheck";
 import { Notice } from "./ui";
 import { ExternalIcon, LandedMark, NavIcon } from "./icons";
@@ -14,7 +17,7 @@ import { Landing } from "./Landing";
 import { signOut, useSession } from "./session";
 import "./landing.css";
 
-type Route = { name: "home" } | { name: "signin" } | { name: "ask" } | { name: "checker" } | { name: "network" } | { name: "phone-check" } | { name: "agent" } | { name: "check"; id: string };
+type Route = { name: "home" } | { name: "signin" } | { name: "ask" } | { name: "checker" } | { name: "network" } | { name: "phone-check" } | { name: "agent" } | { name: "notifications" } | { name: "check"; id: string };
 
 function parse(hash: string): Route {
   const m = /^#\/check\/([0-9a-f]{64})$/.exec(hash);
@@ -25,6 +28,7 @@ function parse(hash: string): Route {
   if (hash === "#/signin") return { name: "signin" };
   if (hash === "#/phone-check") return { name: "phone-check" };
   if (hash === "#/agent") return { name: "agent" };
+  if (hash === "#/notifications") return { name: "notifications" };
   return { name: "home" };
 }
 
@@ -51,6 +55,7 @@ export function App() {
   });
   const [drawer, setDrawer] = useState(false);
   const session = useSession();
+  const inbox = useInbox(session?.account ?? null);
 
   useEffect(() => {
     const on = () => {
@@ -111,10 +116,15 @@ export function App() {
 
   // A direct link to a check should show its entry even in a fresh browser.
   const liveCheck = route.name === "check" ? route.id : lastCheck;
-  const link = (name: Route["name"], label: string, hash: string, icon: () => ReactNode) => (
+  const link = (name: Route["name"], label: string, hash: string, icon: () => ReactNode, count = 0) => (
     <a href={hash} className="side-link" aria-current={route.name === name ? "page" : undefined} title={label}>
       <span className="side-icon">{icon()}</span>
       <span className="side-text">{label}</span>
+      {count > 0 && (
+        <span className="side-count" aria-label={`${count} unread`}>
+          {count > 9 ? "9+" : count}
+        </span>
+      )}
     </a>
   );
   const brand = (
@@ -122,13 +132,13 @@ export function App() {
       <span className="brand-mark" aria-hidden="true">
         <LandedMark size={16} />
       </span>
-      Landed
+      <span className="brand-word">Landed</span>
     </a>
   );
 
   if (route.name === "home") return <Landing info={info} signedIn={session !== null} />;
 
-  const needsAccount = route.name === "ask" || route.name === "checker";
+  const needsAccount = route.name === "ask" || route.name === "checker" || route.name === "notifications";
   const wide = route.name === "network" || route.name === "signin" || (needsAccount && !session);
   const page = (
     <main className={wide ? "col-wide" : "col"} key={route.name === "check" ? route.id : route.name}>
@@ -151,10 +161,16 @@ export function App() {
             <p className="support">An AI agent buys a check with one web request and pays with x402. No passkey and no account on Landed. Watch each step.</p>
           </header>
         )}
+        {route.name === "notifications" && session && (
+          <header className="stack-8">
+            <h1 className="page-heading">Notifications</h1>
+            <p className="support">What happened on your checks. Turn on alerts below to hear about it when this page is closed.</p>
+          </header>
+        )}
         {(route.name === "signin" || (needsAccount && !session)) && (
           <header className="stack-8">
             <h1 className="page-heading">Sign in to Landed</h1>
-            <p className="support">{route.name === "ask" ? "Sign in with a passkey to ask a question." : route.name === "checker" ? "Sign in with a passkey to be a checker." : "Landed uses passkeys instead of passwords."}</p>
+            <p className="support">{route.name === "ask" ? "Sign in with a passkey to ask a question." : route.name === "checker" ? "Sign in with a passkey to be a checker." : route.name === "notifications" ? "Sign in with a passkey to see your notifications." : "Landed uses passkeys instead of passwords."}</p>
           </header>
         )}
         {infoError && (
@@ -165,6 +181,7 @@ export function App() {
         {route.name === "signin" && (session ? <Notice kind="ok">You are signed in. <a href="#/ask">Ask a question</a> or <a href="#/checker">be a checker</a>.</Notice> : <Auth onDone={() => (location.hash = "#/ask")} />)}
         {route.name === "ask" && (session ? <Ask info={info} session={session} onAsked={asked} /> : <Auth />)}
         {route.name === "checker" && (session ? <Checker info={info} session={session} /> : <Auth />)}
+        {route.name === "notifications" && (session ? <NotificationsPage info={info} session={session} /> : <Auth />)}
         {route.name === "network" && <Network info={info} />}
         {route.name === "phone-check" && <PhoneCheck />}
         {route.name === "agent" && <Agent info={info} onBought={asked} />}
@@ -236,6 +253,7 @@ export function App() {
             {link("ask", "Ask", "#/ask", NavIcon.ask)}
             {liveCheck ? link("check", "Live check", `#/check/${liveCheck}`, NavIcon.live) : null}
             {link("checker", "Be a checker", "#/checker", NavIcon.checker)}
+            {link("notifications", "Notifications", "#/notifications", NavIcon.bell, inbox.unread)}
             {link("network", "Network", "#/network", NavIcon.network)}
             {link("agent", "For agents", "#/agent", NavIcon.agent)}
           </nav>
@@ -273,6 +291,7 @@ export function App() {
           </button>
           <span className="topbar-brand">{brand}</span>
           <div className="topbar-right">
+            {session && <Bell account={session.account} />}
             <span className="env-pill banner" role="note" title="Stellar testnet. The checkers in the demo zone are simulated. No real money.">
               Testnet · simulated checkers
             </span>

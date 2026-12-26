@@ -170,7 +170,7 @@ describe("reminders", () => {
 
 type Answer = number | [number, string];
 
-function harness(o: { rateLimit?: number } = {}) {
+function harness(o: { rateLimit?: number; inboxRateLimit?: number; ignore?: (account: string) => boolean } = {}) {
   const db = new DatabaseSync(":memory:");
   // The same columns as the API's own tables (services/api/src/app.ts).
   db.exec(`
@@ -198,9 +198,16 @@ function harness(o: { rateLimit?: number } = {}) {
     now: () => clock.t,
     schedule: (fn, ms) => void timers.push({ fn, ms }),
     rateLimit: o.rateLimit ?? 1000,
+    inboxRateLimit: o.inboxRateLimit ?? 1000,
+    ignore: o.ignore,
   });
   const app = new Hono();
   notifier.register(app);
+  /** The bell's route: what an account was told, newest first. */
+  const bell = async (account: string, query = "") => {
+    const res = await app.request(`/v1/notifications/${account}${query}`);
+    return { status: res.status, cache: res.headers.get("cache-control"), json: (await res.json()) as any };
+  };
   const post = async (path: string, body: unknown) => {
     const res = await app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) });
     return { status: res.status, json: (await res.json()) as any };
@@ -231,7 +238,7 @@ function harness(o: { rateLimit?: number } = {}) {
     await notifier.flush();
     return due.map((t) => t.ms);
   };
-  return { db, notifier, app, post, clock, sent, answers, timers, duty, browser, subscribe, received, row, addCheck, addEvent, at, runTimers };
+  return { db, notifier, app, post, bell, clock, sent, answers, timers, duty, browser, subscribe, received, row, addCheck, addEvent, at, runTimers };
 }
 
 describe("the subscription routes", () => {
@@ -386,13 +393,13 @@ describe("delivery", () => {
     expect([b, gateway].map((x) => h.received(x).length)).toEqual([1, 0]);
   });
 
-  it("does nothing, and asks nothing of the database, when nobody is subscribed", async () => {
+  it("sends nothing when nobody is subscribed, though the bell still keeps the message", async () => {
     const h = harness();
     h.addCheck();
     await h.notifier.onEvents([final(h)]);
     await h.notifier.flush();
     expect(h.sent).toHaveLength(0);
-    expect(h.db.prepare("SELECT COUNT(*) AS n FROM push_reminders").get()).toEqual({ n: 0 });
+    expect((await h.bell(ASKER)).json.items.map((i: any) => i.kind)).toEqual(["final"]);
   });
 
   it("ignores events that are history, so catching up after a restart does not notify anyone", async () => {
@@ -523,13 +530,12 @@ describe("a check's life, from the checker's phone", () => {
     expect(h.db.prepare("SELECT done FROM push_reminders").get()).toEqual({ done: 1 });
   });
 
-  it("sets no reminder for someone who is not subscribed", async () => {
-    const h = harness();
-    const other = h.browser();
+  it("sets a reminder even for someone with push off, so the bell can show it, but none for an account that is ignored", async () => {
+    const h = harness({ ignore: (a) => a === B });
     h.addCheck();
-    await h.subscribe(other, B);
     await h.notifier.onEvents([h.at("assigned", { checker: A, sealed_round: true }, { subject: A })]);
-    expect(h.db.prepare("SELECT COUNT(*) AS n FROM push_reminders").get()).toEqual({ n: 0 });
+    await h.notifier.onEvents([h.at("assigned", { checker: B, sealed_round: true }, { subject: B })]);
+    expect(h.db.prepare("SELECT account FROM push_reminders").all()).toEqual([{ account: A }]);
   });
 
   it("tells the checkers who sealed, and only them, to open their answers", async () => {
@@ -595,5 +601,152 @@ describe("a check's life, from the checker's phone", () => {
     await h.notifier.tick();
     await h.notifier.flush();
     expect(h.received(b).map((m) => m.kind)).toEqual(["picked"]);
+  });
+});
+
+describe("the bell", () => {
+  const tx = (n: number) => ({ txHash: `tx${n}` });
+  const kinds = (r: { json: { items: { kind: string }[] } }) => r.json.items.map((i) => i.kind);
+
+  it("keeps what an account was told, newest first, whether or not it turned push on", async () => {
+    const h = harness();
+    h.addCheck();
+    await h.notifier.onEvents([h.at("final", { yes: true }, tx(1))]);
+    h.clock.t += 5000;
+    await h.notifier.onEvents([h.at("refunded", { amount: "20000000" }, tx(2))]);
+    const r = await h.bell(ASKER);
+    expect(r.status).toBe(200);
+    expect(r.cache).toBe("no-store");
+    expect(kinds(r)).toEqual(["refunded", "final"]);
+    expect(r.json.items[1]).toMatchObject({ group: "asked", title: "Answer: Yes", url: `/#/check/${ID}`, tag: `final:${ID}`, at: T0 });
+    expect(r.json.items[0].at).toBe(T0 + 5000);
+    expect(r.json.latest).toBe(r.json.items[0].id);
+    expect(h.sent).toHaveLength(0);
+  });
+
+  it("is about the account asked for, and nobody else's", async () => {
+    const h = harness();
+    h.addCheck();
+    await h.notifier.onEvents([h.at("assigned", { checker: A, sealed_round: true }, { subject: A })]);
+    expect(kinds(await h.bell(A))).toEqual(["picked"]);
+    expect(kinds(await h.bell(B))).toEqual([]);
+    expect(kinds(await h.bell(ASKER))).toEqual([]);
+    expect((await h.bell(B)).json).toEqual({ items: [], latest: 0 });
+  });
+
+  it("returns only what is newer than an id the page has, and honours a limit", async () => {
+    const h = harness();
+    h.addCheck();
+    for (let n = 1; n <= 5; n++) await h.notifier.onEvents([h.at("assigned", { checker: A, sealed_round: true }, { subject: A, ...tx(n) })]);
+    const all = (await h.bell(A)).json;
+    expect(all.items).toHaveLength(5);
+    const ids = all.items.map((i: { id: number }) => i.id);
+    expect([...ids].sort((a, b) => b - a)).toEqual(ids); // newest first
+    expect((await h.bell(A, "?limit=2")).json.items.map((i: { id: number }) => i.id)).toEqual(ids.slice(0, 2));
+    expect((await h.bell(A, `?after=${ids[2]}`)).json.items.map((i: { id: number }) => i.id)).toEqual(ids.slice(0, 2));
+    const none = (await h.bell(A, `?after=${ids[0]}`)).json;
+    expect(none).toEqual({ items: [], latest: ids[0] });
+  });
+
+  it("records a replayed event once", async () => {
+    const h = harness();
+    h.addCheck();
+    const e = h.at("final", { yes: true }, tx(1));
+    await h.notifier.onEvents([e]);
+    await h.notifier.onEvents([e]);
+    expect(kinds(await h.bell(ASKER))).toEqual(["final"]);
+  });
+
+  it("refuses a bad account, a bad after and a bad limit, with a reason", async () => {
+    const h = harness();
+    expect(await h.bell("nope")).toMatchObject({ status: 400, json: { message: expect.stringMatching(/Stellar account address/) } });
+    expect(await h.bell(A, "?after=-1")).toMatchObject({ status: 400, json: { message: expect.stringMatching(/after must be/) } });
+    expect(await h.bell(A, "?after=x")).toMatchObject({ status: 400 });
+    expect(await h.bell(A, "?limit=0")).toMatchObject({ status: 400, json: { message: expect.stringMatching(/limit must be/) } });
+    expect((await h.bell(A, "?limit=500")).status).toBe(200); // capped, not refused
+  });
+
+  it("keeps nothing for an account that is ignored (a simulated checker, or the server's own)", async () => {
+    const h = harness({ ignore: (a) => a === B });
+    h.addCheck();
+    await h.notifier.onEvents([h.at("assigned", { checker: A, sealed_round: true }, { subject: A, ...tx(1) }), h.at("assigned", { checker: B, sealed_round: true }, { subject: B, ...tx(2) })]);
+    expect(kinds(await h.bell(A))).toEqual(["picked"]);
+    expect(kinds(await h.bell(B))).toEqual([]);
+  });
+
+  it("keeps the newest hundred for an account and lets the rest go", async () => {
+    const h = harness();
+    h.addCheck();
+    for (let n = 0; n < 105; n++) {
+      h.clock.t += 1;
+      await h.notifier.onEvents([h.at("assigned", { checker: A, sealed_round: true }, { subject: A, ...tx(n) })]);
+    }
+    expect(h.db.prepare("SELECT COUNT(*) AS n, MIN(at) AS first FROM inbox WHERE account = ?").get(A)).toEqual({ n: 100, first: T0 + 6 });
+    const page = await h.bell(A, "?limit=50");
+    expect(page.json.items).toHaveLength(50);
+    expect(page.json.items[0].at).toBe(T0 + 105);
+  });
+
+  it("takes up to a day of history, but only pushes what is recent", async () => {
+    const h = harness();
+    const b = h.browser();
+    h.addCheck();
+    await h.subscribe(b, ASKER);
+    const old = (hours: number, n: number) => ev("final", { yes: true }, { closedAt: new Date(T0 - hours * 3600_000).toISOString(), ...tx(n) });
+    await h.notifier.onEvents([old(25, 1)]);
+    expect(kinds(await h.bell(ASKER))).toEqual([]); // more than a day old: not even the bell
+    await h.notifier.onEvents([old(2, 2)]);
+    await h.notifier.flush();
+    expect(kinds(await h.bell(ASKER))).toEqual(["final"]);
+    expect(h.sent).toHaveLength(0); // two hours old: history, so no push
+    await h.notifier.onEvents([old(0.08, 3)]);
+    await h.notifier.flush();
+    expect(h.sent).toHaveLength(1); // five minutes old: news
+    expect((await h.bell(ASKER)).json.items[0].at).toBe(T0 - 0.08 * 3600_000);
+  });
+
+  it("shows a reminder in the bell when it comes due, stamped with when it was due", async () => {
+    const h = harness();
+    h.addCheck();
+    await h.notifier.onEvents([h.at("assigned", { checker: A, sealed_round: true }, { subject: A })]);
+    expect(kinds(await h.bell(A))).toEqual(["picked"]);
+    h.clock.t += 230_000;
+    await h.notifier.tick();
+    const r = await h.bell(A);
+    expect(kinds(r)).toEqual(["seal_deadline", "picked"]);
+    expect(r.json.items[0]).toMatchObject({ group: "reminders", title: "Seal your answer soon", at: T0 + 225_000 });
+    await h.notifier.tick();
+    expect(kinds(await h.bell(A))).toEqual(["seal_deadline", "picked"]); // once
+  });
+
+  it("is also what a push says, so the two never disagree", async () => {
+    const h = harness();
+    const b = h.browser();
+    h.addCheck();
+    await h.subscribe(b, A);
+    await h.notifier.onEvents([h.at("assigned", { checker: A, sealed_round: true }, { subject: A })]);
+    await h.notifier.flush();
+    const pushed = h.received(b)[0];
+    const kept = (await h.bell(A)).json.items[0];
+    expect(kept).toMatchObject({ kind: pushed.kind, title: pushed.title, body: pushed.body, url: pushed.url, tag: pushed.tag });
+  });
+
+  it("has a limit of its own, apart from the subscription routes", async () => {
+    const h = harness({ inboxRateLimit: 3, rateLimit: 1 });
+    for (let i = 0; i < 3; i++) expect((await h.bell(A)).status).toBe(200);
+    expect((await h.bell(A)).status).toBe(429);
+    expect((await h.post("/v1/push/state", { endpoint: "https://fcm.googleapis.com/x" })).status).toBe(200); // its own bucket
+    h.clock.t += 61_000;
+    expect((await h.bell(A)).status).toBe(200);
+  });
+
+  it("forgets history after thirty days", async () => {
+    const h = harness();
+    h.addCheck();
+    await h.notifier.onEvents([h.at("final", { yes: true }, tx(1))]);
+    expect(kinds(await h.bell(ASKER))).toEqual(["final"]);
+    h.clock.t += 31 * 86_400_000;
+    await h.notifier.tick();
+    expect(kinds(await h.bell(ASKER))).toEqual([]);
   });
 });
