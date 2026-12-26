@@ -260,7 +260,7 @@ The checkers are simulated programs in every scenario except `people`. Times inc
 
 | | |
 |---|---|
-| **The seven checkers in the demo zone** | Programs (`services/checker`), not people. They read a made-up truth and attach a drawing marked "Simulated photo". They report a location near the made-up place. The app labels them "simulated" everywhere. |
+| **The seven checkers in the demo zone** | Programs (`services/checker`), not people. They read a made-up truth and attach a drawing marked "Simulated photo". They report a location near the made-up place. They have made-up Nigerian names (for example Adaeze Nwosu), and each name carries "(simulated)" on the check page, the timeline and the Network page. |
 | **The places** | Made up (real streets, made-up buildings). Nobody visits anywhere. |
 | **The token** | A self-issued `tUSDC` with a Stellar Asset Contract. Not Circle's USDC. |
 | **Funding and cash-out** | A demo faucet hands out 1,000 test tokens. There is no way to buy the token or turn it into cash; a person can only copy their wallet address to receive and send to another wallet address ([Money in and out](#money-in-and-out)). |

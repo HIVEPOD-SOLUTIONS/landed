@@ -16,29 +16,35 @@ export const DEMO_ZONES: DemoZone[] = [
 ];
 
 /**
- * The names of the demo's seven simulated checkers: common Nigerian first names (Igbo, Yoruba, Hausa, Ijaw) with a surname initial, as a
- * marketplace shows a person. They are made up and point at nobody. A name still ends in " (simulated)": that is what the check page, the
- * timeline and the Network page show beside it, and it must stay, because these are programs and not people.
+ * The names of the demo's seven simulated checkers: common Nigerian first names and surnames (Igbo, Yoruba, Hausa, Ijaw), put together for the
+ * demo. They are made up, chosen to avoid the names of well-known people, and are not meant to point at anyone: a name that happens to match a
+ * real person is a coincidence. A name still ends in " (simulated)": that is what the check page, the timeline and the Network page show beside
+ * it, and it must stay, because these are programs and not people.
  */
 export const SIMULATED_CHECKER_NAMES: Record<string, string> = {
-  A: "Adaeze N.",
-  B: "Tunde A.",
-  C: "Ibrahim S.",
-  D: "Funmilayo O.",
-  E: "Emeka U.",
-  F: "Hauwa M.",
-  G: "Ebiere T.",
+  A: "Adaeze Nwosu",
+  B: "Tunde Adebayo",
+  C: "Ibrahim Suleiman",
+  D: "Funmilayo Olawale",
+  E: "Emeka Ugwu",
+  F: "Hauwa Mohammed",
+  G: "Ebiere Tamuno",
 };
+
+/** The names these checkers had before, which state may still hold: the plain "Checker A", and for a short time a first name with an initial. */
+const EARLIER_NAMES: Record<string, string> = { A: "Adaeze N.", B: "Tunde A.", C: "Ibrahim S.", D: "Funmilayo O.", E: "Emeka U.", F: "Hauwa M.", G: "Ebiere T." };
 
 /** The stored name of simulated checker `id`, with the suffix that says what it is. */
 export const simulatedName = (id: string): string => `${SIMULATED_CHECKER_NAMES[id] ?? `Checker ${id}`} (simulated)`;
 
 /**
- * State saved before these names existed holds "Checker A (simulated)". Give those the new names when it is loaded, so a server that already
- * runs does not need its saved state rewritten. A name that is anything else (one a person chose) is left as it is.
+ * State saved before these names existed holds "Checker A (simulated)" (or the short-lived "Adaeze N. (simulated)"). Give those the current
+ * names when it is loaded, so a server that already runs does not need its saved state rewritten. A name that is anything else (one a person
+ * chose) is left as it is.
  */
 export function withSimulatedNames<T extends { id: string; name: string }>(checkers: T[]): T[] {
-  return checkers.map((c) => (/^Checker [A-Z] \(simulated\)$/.test(c.name) ? { ...c, name: simulatedName(c.id) } : c));
+  const earlier = (c: { id: string; name: string }): boolean => c.name === `Checker ${c.id} (simulated)` || (EARLIER_NAMES[c.id] !== undefined && c.name === `${EARLIER_NAMES[c.id]} (simulated)`);
+  return checkers.map((c) => (earlier(c) ? { ...c, name: simulatedName(c.id) } : c));
 }
 
 export interface DemoPlace {

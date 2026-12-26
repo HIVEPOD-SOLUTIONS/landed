@@ -32,11 +32,17 @@ describe("the demo's made-up world", () => {
 describe("the simulated checkers' names", () => {
   const ids = ["A", "B", "C", "D", "E", "F", "G"];
 
-  it("are seven different first names with a surname initial, and none is a number or a letter", () => {
+  it("are seven different full names, a first name and a surname, none of them a number or a letter", () => {
     expect(Object.keys(SIMULATED_CHECKER_NAMES).sort()).toEqual(ids);
     const names = ids.map((id) => SIMULATED_CHECKER_NAMES[id]!);
     expect(new Set(names).size).toBe(7);
-    for (const n of names) expect(n, n).toMatch(/^[A-Z][a-z]+ [A-Z]\.$/);
+    expect(new Set(names.map((n) => n.split(" ")[0])).size).toBe(7);
+    for (const n of names) expect(n, n).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+  });
+
+  it("avoid the names of well-known people the demo must not seem to be about", () => {
+    const famous = ["Emeka Okafor", "Tunde Bakare", "Funmilayo Ransome-Kuti", "Hauwa Ibrahim", "Ibrahim Babangida", "Chinua Achebe", "Wole Soyinka"];
+    for (const n of Object.values(SIMULATED_CHECKER_NAMES)) expect(famous, n).not.toContain(n);
   });
 
   it("still say what they are: every stored name ends in (simulated)", () => {
@@ -48,16 +54,18 @@ describe("the simulated checkers' names", () => {
     expect(simulatedName("Z")).toBe("Checker Z (simulated)");
   });
 
-  it("replace the old plain names in state saved before them, and leave any other name alone", () => {
+  it("replace the old names in state saved before them, and leave any other name alone", () => {
     const saved = [
       { id: "A", name: "Checker A (simulated)", port: 1 },
       { id: "E", name: "Checker E (simulated)", port: 2 },
       { id: "B", name: "Somebody's own choice (simulated)", port: 3 },
+      { id: "G", name: "Ebiere T. (simulated)", port: 4 }, // the short-lived first name and initial
     ];
     expect(withSimulatedNames(saved)).toEqual([
-      { id: "A", name: "Adaeze N. (simulated)", port: 1 },
-      { id: "E", name: "Emeka U. (simulated)", port: 2 },
+      { id: "A", name: "Adaeze Nwosu (simulated)", port: 1 },
+      { id: "E", name: "Emeka Ugwu (simulated)", port: 2 },
       { id: "B", name: "Somebody's own choice (simulated)", port: 3 },
+      { id: "G", name: "Ebiere Tamuno (simulated)", port: 4 },
     ]);
     // The saved list itself is not changed, and doing it twice changes nothing more.
     expect(saved[0]!.name).toBe("Checker A (simulated)");
