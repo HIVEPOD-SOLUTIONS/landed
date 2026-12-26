@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { cameraProblem, looksBlank } from "@landed/shared-browser";
 import { CameraIcon } from "./icons";
-import { SELFIE_QUALITY, SELFIE_SIDE, fitWithin } from "./identity";
+import { SELFIE_QUALITY, SELFIE_SETTLE_MS, SELFIE_SIDE, fitWithin, selfieTooDark } from "./identity";
 import { readEnv, useCameraStream } from "./secure";
 import { Notice } from "./ui";
 
@@ -33,11 +33,22 @@ export function Selfie({ onSelfie }: { onSelfie: (jpeg: string | null) => void }
   const [fault, setFault] = useState<string | null>(null);
   const blocked = useMemo(() => cameraProblem(readEnv())?.text ?? null, []);
   const error = cam.error ?? fault ?? blocked;
+  // A webcam's first pictures are dark until its exposure adjusts (a live selfie was once taken black on the first frame):
+  // leave the camera running a moment after it is ready before the button works.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!cam.ready) {
+      setSettled(false);
+      return;
+    }
+    const t = setTimeout(() => setSettled(true), SELFIE_SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [cam.ready]);
 
   function take() {
     const v = cam.videoRef.current;
     // Never from a camera that has not shown its first picture: that frame is 0 x 0 or empty.
-    if (!v || !cam.ready || !v.videoWidth || !v.videoHeight) return;
+    if (!v || !cam.ready || !settled || !v.videoWidth || !v.videoHeight) return;
     try {
       const { width, height } = fitWithin(v.videoWidth, v.videoHeight, SELFIE_SIDE);
       const canvas = document.createElement("canvas");
@@ -47,9 +58,15 @@ export function Selfie({ onSelfie }: { onSelfie: (jpeg: string | null) => void }
       if (!ctx) throw new Error("no canvas");
       // Not mirrored: the preview is, as a phone's own camera is, but the picture the desk gets is the way round others see you.
       ctx.drawImage(v, 0, 0, width, height);
-      // A paused or interrupted camera sends black. Keep the camera on and ask again rather than send that.
-      if (looksBlank(ctx.getImageData(0, 0, width, height).data, 11).blank) {
+      // A paused or interrupted camera sends black, and a dark room sends a picture no face can be matched in. Keep the
+      // camera on and ask again rather than send either.
+      const { blank, averageBrightness } = looksBlank(ctx.getImageData(0, 0, width, height).data, 11);
+      if (blank) {
         setFault("The picture came out black. Wait a second and take it again.");
+        return;
+      }
+      if (selfieTooDark(averageBrightness)) {
+        setFault("The picture is too dark. Face a window or a lamp, then take it again.");
         return;
       }
       const url = canvas.toDataURL("image/jpeg", SELFIE_QUALITY);
@@ -91,7 +108,12 @@ export function Selfie({ onSelfie }: { onSelfie: (jpeg: string | null) => void }
               {cam.needsTap ? "Tap the picture to start the camera preview." : "Starting the camera…"}
             </p>
           )}
-          <button type="button" className="btn btn-primary btn-block" onClick={take} disabled={!cam.ready} data-testid="take-selfie">
+          {cam.ready && !settled && (
+            <p className="caption" role="status">
+              Hold still while the camera adjusts to the light…
+            </p>
+          )}
+          <button type="button" className="btn btn-primary btn-block" onClick={take} disabled={!cam.ready || !settled} data-testid="take-selfie">
             <CameraIcon size={16} />
             Take the selfie
           </button>

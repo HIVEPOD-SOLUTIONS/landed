@@ -4,7 +4,7 @@ import { attestationMessage, personIdentity } from "@landed/shared";
 import { describe, expect, it, vi } from "vitest";
 import { FAKE_APP_ID, FAKE_SECRET, createFakeDojah, type FakeDojahOptions } from "../../../scripts/fake-dojah.js";
 import { simulatedDeskEnv } from "../../../scripts/stack.js";
-import { SIMULATED_DESK, attest, deskFromEnv, describeDesk, dojahProvider, parseSelfie, slidingLimiter, type DeskChain, type DeskDeps, type IdentityProvider } from "../src/desk.js";
+import { SIMULATED_DESK, attest, deskFromEnv, describeDesk, dojahProvider, parseSelfie, refusalWords, slidingLimiter, type DeskChain, type DeskDeps, type IdentityProvider } from "../src/desk.js";
 
 /** Just enough of a JPEG for the desk's own checks (its first bytes); the fake does not decode it. */
 const jpeg = (n = 4000, fill = 7): Buffer => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n, fill)]);
@@ -189,6 +189,58 @@ describe("Dojah, as its documentation describes it", () => {
     });
     const all = `${said.join("\n")}\n${logs.join("\n")}`;
     for (const secret of [GOOD, "70000000001", SELFIE_B64.slice(0, 40), FAKE_SECRET, "JOHN", "MUSA"]) expect(all, secret).not.toContain(secret);
+  });
+});
+
+describe("what the server's log says when Dojah refuses", () => {
+  const answering = (status: number, body: string, logs: string[]) =>
+    dojahProvider({ appId: "a", secret: "s", env: "sandbox", log: (l) => logs.push(l), fetchImpl: (async () => new Response(body, { status })) as unknown as typeof fetch });
+
+  it("gives the status and Dojah's own error words, so a person running the server can tell a missing record from a wrong address", async () => {
+    const cases: [number, string, RegExp][] = [
+      [404, JSON.stringify({ error: "Entity not found" }), /no record \(404: Entity not found\)/],
+      [404, JSON.stringify({ message: "Cannot POST /api/v1/kyc/nin/verifyy" }), /no record \(404: Cannot POST \/api\/v1\/kyc\/nin\/verifyy\)/],
+      [400, JSON.stringify({ error: { message: "selfie_image is not a valid image" } }), /rejected the request \(400: selfie_image is not a valid image\)/],
+      [401, JSON.stringify({ error: "Invalid AppId" }), /refused this desk's credentials \(401: Invalid AppId\)/],
+      [402, JSON.stringify({ error: "Insufficient wallet balance" }), /no credit \(402: Insufficient wallet balance\)/],
+      [500, "<html>oops</html>", /unavailable \(500: not JSON\)/],
+      [418, JSON.stringify({ error: "teapot" }), /unexpected status 418 \(teapot\)/],
+    ];
+    for (const [status, body, expected] of cases) {
+      const logs: string[] = [];
+      await answering(status, body, logs).verify({ document: GOOD, selfie: SELFIE });
+      expect(logs.join("\n"), `${status} ${body}`).toMatch(expected);
+    }
+  });
+
+  it("masks numbers and long tokens in those words and cuts them short, so the NIN and the picture cannot come back out", async () => {
+    const logs: string[] = [];
+    const echo = `NIN ${GOOD} was not found; image ${SELFIE_B64.slice(0, 60)} ${"x".repeat(400)}`;
+    await answering(404, JSON.stringify({ error: echo }), logs).verify({ document: GOOD, selfie: SELFIE });
+    const line = logs.join("\n");
+    expect(line).not.toContain(GOOD);
+    expect(line).not.toContain(SELFIE_B64.slice(0, 30));
+    expect(line).not.toContain("xxxxxxxxxxxxxxxxxxxxxxxx");
+    expect(line).toMatch(/NIN # was not found/);
+    expect(line.length).toBeLessThan(260);
+  });
+
+  it("says nothing about a good answer but its score: the name and birth date in it never reach the log", async () => {
+    const logs: string[] = [];
+    const good = JSON.stringify({ entity: { firstname: "JOHN", surname: "MUSA", birthdate: "10-06-1983", selfie_verification: { match: true, confidence_value: 99.81 } } });
+    expect(await answering(200, good, logs).verify({ document: GOOD, selfie: SELFIE })).toMatchObject({ ok: true });
+    expect(logs).toEqual([]);
+  });
+
+  it("cuts a refusal down to a few error words", () => {
+    expect(refusalWords('{"error":"Entity not found"}')).toBe("Entity not found");
+    expect(refusalWords('{"message":"No record for 70123456789"}')).toBe("No record for #");
+    expect(refusalWords('{"error":{"message":"bad image"}}')).toBe("bad image");
+    expect(refusalWords("<html>")).toBe("not JSON");
+    expect(refusalWords('{"detail":5}')).toBe("no words");
+    expect(refusalWords("{}")).toBe("no words");
+    expect(refusalWords("null")).toBe("no words");
+    expect(refusalWords(`{"error":"${"word ".repeat(100)}"}`).length).toBeLessThanOrEqual(120);
   });
 });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SELFIE_SIDE, deskBadge, deskCannot, deskCardBadge, deskView, fitWithin, idProblem, type DeskView } from "../src/identity";
+import { looksBlank } from "@landed/shared-browser";
+import { SELFIE_MIN_BRIGHTNESS, SELFIE_SETTLE_MS, SELFIE_SIDE, deskBadge, deskCannot, deskCardBadge, deskView, fitWithin, idProblem, selfieTooDark, type DeskView } from "../src/identity";
 
 /** An /v1/info answer with only the part the page reads. */
 const info = (identity_desk?: unknown) => ({ features: { identity: true, ...(identity_desk ? { identity_desk } : {}) } }) as unknown as Parameters<typeof deskView>[0];
@@ -69,6 +70,27 @@ describe("the size of a selfie", () => {
     expect(fitWithin(640, 480, SELFIE_SIDE)).toEqual({ width: 640, height: 480 });
     expect(fitWithin(10_000, 1, SELFIE_SIDE)).toEqual({ width: 640, height: 1 });
     expect(fitWithin(1, 10_000, SELFIE_SIDE)).toEqual({ width: 1, height: 640 });
+  });
+});
+
+describe("a selfie taken too soon or in the dark", () => {
+  /** A w x h RGBA picture of one flat colour. */
+  const flat = (rgb: [number, number, number], n = 400): Uint8ClampedArray => Uint8ClampedArray.from({ length: n * 4 }, (_, i) => (i % 4 === 3 ? 255 : rgb[i % 4]!));
+
+  it("refuses a dim picture that the black-frame check lets through, and takes a lit one", () => {
+    // What a webcam sends before its exposure has settled: dark, but not entirely black, so `looksBlank` calls it fine.
+    const dark = looksBlank(flat([14, 12, 11]), 11);
+    expect(dark.blank).toBe(false);
+    expect(selfieTooDark(dark.averageBrightness)).toBe(true);
+    expect(selfieTooDark(looksBlank(flat([0, 0, 0]), 11).averageBrightness)).toBe(true);
+    expect(selfieTooDark(looksBlank(flat([110, 95, 85]), 11).averageBrightness)).toBe(false);
+  });
+
+  it("draws the line at one number, and leaves the camera running a moment first", () => {
+    expect(selfieTooDark(SELFIE_MIN_BRIGHTNESS - 1)).toBe(true);
+    expect(selfieTooDark(SELFIE_MIN_BRIGHTNESS)).toBe(false);
+    expect(SELFIE_MIN_BRIGHTNESS).toBeGreaterThan(6); // above the black-frame limit, or the check adds nothing
+    expect(SELFIE_SETTLE_MS).toBeGreaterThanOrEqual(1000);
   });
 });
 

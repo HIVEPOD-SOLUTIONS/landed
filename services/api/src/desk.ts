@@ -90,6 +90,26 @@ export function parseSelfie(s: unknown): { base64: string; bytes: number } | str
 
 export const DOJAH_URLS = { sandbox: "https://sandbox.dojah.io", production: "https://api.dojah.io" } as const;
 
+/**
+ * What Dojah said when it refused, for this server's own log: only its error words, with long numbers and long tokens masked and
+ * never more than 120 characters. "Entity not found" and "Invalid AppId" tell whoever runs the server what is wrong, and a bare
+ * status cannot (a wrong address is a 404 as well). The NIN and the picture must never come back out through here, and a good
+ * answer (which holds a name and a birth date) is never passed to it.
+ */
+export function refusalWords(text: string): string {
+  let said: unknown;
+  try {
+    const j = JSON.parse(text) as { error?: unknown; message?: unknown; detail?: unknown } | null;
+    const pick = j?.error ?? j?.message ?? j?.detail;
+    said = typeof pick === "string" ? pick : (pick as { message?: unknown } | null | undefined)?.message;
+  } catch {
+    return "not JSON";
+  }
+  if (typeof said !== "string") return "no words";
+  // A long run of base64-looking characters is not an error word (a picture, a key); a path such as /api/v1/kyc/nin/verify is, so slashes only count toward the longer limit.
+  return said.replace(/[A-Za-z0-9+/=_-]{40,}/g, "…").replace(/[A-Za-z0-9+=_-]{24,}/g, "…").replace(/\d{4,}/g, "#").replace(/\s+/g, " ").trim().slice(0, 120) || "no words";
+}
+
 export interface DojahOptions {
   appId: string;
   /** The app's secret key. Sent as the Authorization header exactly as it is, with no "Bearer". */
@@ -150,26 +170,36 @@ export function dojahProvider(o: DojahOptions): IdentityProvider {
         log("[desk] dojah: no answer");
         return refuse(503, "desk_unavailable", "The ID service did not answer. Try again in a moment.");
       }
-      // The body of an answer holds a name and a birth date. It is read and dropped: never logged, never kept.
+      // The body of a good answer holds a name and a birth date. It is read and dropped: never logged, never kept. A refusal's
+      // body is logged only as `refusalWords` makes it (a few error words, numbers masked).
       const text = await res.text().catch(() => "");
       const s = res.status;
       if (s === 401 || s === 403) {
-        log(`[desk] dojah refused this desk's credentials (${s}). Check DOJAH_APP_ID and DOJAH_SECRET_KEY: the secret goes in the Authorization header with no "Bearer".`);
+        log(`[desk] dojah refused this desk's credentials (${s}: ${refusalWords(text)}). Check DOJAH_APP_ID and DOJAH_SECRET_KEY: the secret goes in the Authorization header with no "Bearer".`);
         return refuse(503, "desk_misconfigured", "The ID desk is not set up correctly: its provider refused its credentials. Tell whoever runs this server.");
       }
       if (s === 402) {
-        log("[desk] dojah: the provider account has no credit (402)");
+        log(`[desk] dojah: the provider account has no credit (402: ${refusalWords(text)})`);
         return refuse(503, "desk_unfunded", "The ID desk's provider account has no credit left. Tell whoever runs this server.");
       }
-      if (s === 404) return refuse(422, "not_found", "No record was found for that ID number.");
-      if (s === 400) return refuse(422, "id_rejected", "The ID service could not use that number or picture. Check the number, then take the picture again.");
-      if (s === 429) return refuse(429, "desk_busy", "The ID service is busy. Wait a minute and try again.");
+      if (s === 404) {
+        log(`[desk] dojah: no record (404: ${refusalWords(text)})`);
+        return refuse(422, "not_found", "No record was found for that ID number.");
+      }
+      if (s === 400) {
+        log(`[desk] dojah: rejected the request (400: ${refusalWords(text)})`);
+        return refuse(422, "id_rejected", "The ID service could not use that number or picture. Check the number, then take the picture again.");
+      }
+      if (s === 429) {
+        log("[desk] dojah: too many requests (429)");
+        return refuse(429, "desk_busy", "The ID service is busy. Wait a minute and try again.");
+      }
       if (s === 408 || s === 424 || s === 504 || s >= 500) {
-        log(`[desk] dojah: unavailable (${s})`);
+        log(`[desk] dojah: unavailable (${s}: ${refusalWords(text)})`);
         return refuse(503, "desk_unavailable", "The ID service could not check that just now. Try again in a moment.");
       }
       if (s !== 200) {
-        log(`[desk] dojah: unexpected status ${s}`);
+        log(`[desk] dojah: unexpected status ${s} (${refusalWords(text)})`);
         return refuse(502, "desk_error", `The ID service answered with something this desk did not expect (status ${s}), so nothing was signed.`);
       }
 

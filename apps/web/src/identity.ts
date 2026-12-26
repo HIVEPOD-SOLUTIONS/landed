@@ -58,6 +58,16 @@ export function deskCardBadge(desk: { label: string; provider: string | null }):
   return desk.provider === null ? "Simulated" : desk.label;
 }
 
+/**
+ * The least average brightness (0 to 255) a selfie may have. A dark room, or a camera that has not adjusted to the light yet,
+ * gives a picture no provider can match a face in. The check `looksBlank` makes refuses only a frame that is entirely black.
+ */
+export const SELFIE_MIN_BRIGHTNESS = 35;
+export const selfieTooDark = (averageBrightness: number): boolean => averageBrightness < SELFIE_MIN_BRIGHTNESS;
+
+/** How long the camera runs after its first picture before a selfie can be taken: a webcam's first pictures are dark until its exposure settles. */
+export const SELFIE_SETTLE_MS = 1200;
+
 /** The longest side of a selfie as it is sent, in pixels: enough for a face, small enough for a phone's mobile data. */
 export const SELFIE_SIDE = 640;
 export const SELFIE_QUALITY = 0.8;
