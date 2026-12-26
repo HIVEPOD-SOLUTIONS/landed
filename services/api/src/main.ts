@@ -4,6 +4,7 @@ import { mkdirSync } from "node:fs";
 import { LandedChain, REPO_ROOT, STATE_DIR, errorText, installCrashGuard, loadState, rateLimited } from "@landed/shared";
 import { createApi } from "./app.js";
 import { deskFromEnv } from "./desk.js";
+import { recoveryDelayFromEnv } from "./accounts.js";
 
 installCrashGuard("api");
 
@@ -23,13 +24,22 @@ if (desk.problems.length > 0) {
 }
 if (desk.provider) console.log(`[api] ID desk: ${desk.provider.label}`);
 
-const { app, indexTick } = createApi({
+// How long a started account recovery waits. A setting that cannot be used stops the API: a recovery delay of nothing would turn the
+// recovery code into a second owner key, and quietly using another number would hide that the setting was wrong.
+const recoveryDelay = recoveryDelayFromEnv(process.env, demoMode);
+if (recoveryDelay.problem) {
+  console.error(`[api] ${recoveryDelay.problem}`);
+  process.exit(1);
+}
+
+const { app, indexTick, recoveryTick } = createApi({
   state: s,
   chain,
   dbPath: process.env.API_DB ?? join(STATE_DIR, "api.sqlite"),
   stateDir: STATE_DIR,
   demoMode,
   idProvider: desk.provider,
+  recoveryDelaySeconds: recoveryDelay.seconds,
   webDist: join(REPO_ROOT, "apps", "web", "dist"),
 });
 
@@ -42,6 +52,8 @@ console.log(`[api] http://${host}:${port}  demo endpoints ${demoMode ? "ENABLED"
 
 let running = false;
 const indexerFailed = rateLimited(console.log); // a failing network once wrote this line every 2 seconds for hours
+// Finishes any account recovery whose waiting time is up (it does nothing unless one is waiting).
+setInterval(() => void recoveryTick().catch((e) => indexerFailed(`[api] recovery: ${errorText(e)}`)), 5000);
 setInterval(async () => {
   if (running) return;
   running = true;

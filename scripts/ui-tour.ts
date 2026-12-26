@@ -1,4 +1,4 @@
-// npm run ui-tour [-- --url http://localhost:4000] [-- --only ask|phone|checker|missed|hiddentest|appeal|private|claim|phonecheck]
+// npm run ui-tour [-- --url http://localhost:4000] [-- --only ask|phone|checker|missed|hiddentest|appeal|private|claim|phonecheck|recovery]
 //
 // Drives the REAL web app in a real Chrome (headless) and checks the whole story.
 // Every flow creates an account with a passkey: a WebAuthn virtual authenticator
@@ -19,6 +19,8 @@
 //   claim       a PERSON holds a winning ticket in a private draw, takes the seat and seals in
 //               one step (with a location reading), and is paid
 //   phonecheck  the phone self-test page, at phone width, with a passkey test
+//   recovery    an account that survives losing its passkeys: the recovery code at sign-up, a backup passkey, a recovery
+//               cancelled by a passkey, then every passkey lost on a "new phone" and the account recovered with the code
 // and saves screenshots at phone (375 px) and desktop width to docs/screenshots/.
 //
 // Needs a running demo (./landed) and Google Chrome (set CHROME=/path to override).
@@ -57,6 +59,17 @@ async function waitText(page: Page, re: RegExp, timeoutS: number, what: string):
       throw new Error(`timed out waiting for ${what} (${re})${alerts.length ? `; the page showed: ${alerts.join(" | ").slice(0, 300)}` : ""}`);
     }
     await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+/** Wait for an element, and if it never comes say what the page was showing (an error banner explains most timeouts). */
+async function waitFor(page: Page, selector: string, timeoutS: number, what: string): Promise<void> {
+  try {
+    await page.waitForSelector(selector, { timeout: timeoutS * 1000 });
+  } catch {
+    const alerts = await page.$$eval("[role=alert]", (els) => els.map((e) => (e as HTMLElement).innerText.trim()).filter(Boolean)).catch(() => [] as string[]);
+    const body = (await text(page).catch(() => "")).replace(/\s+/g, " ").slice(0, 240);
+    throw new Error(`timed out waiting for ${what} (${selector}); the page showed: ${alerts.length ? alerts.join(" | ").slice(0, 300) : body}`);
   }
 }
 
@@ -107,11 +120,25 @@ async function launch(width: number, height: number, mobile: boolean): Promise<{
 
 const sessionAccount = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem("landed.session.v1") ?? "null") as { kind: string; account: string } | null)?.account ?? "");
 
+/**
+ * A new account shows its recovery code before anyone is signed in. A tour has nowhere to keep it, so it reads it, says it saved it and
+ * goes on. Returns the code, or "" when the server shows none.
+ */
+async function saveRecoveryCode(page: Page): Promise<string> {
+  await page.waitForSelector("[data-testid=recovery-code], [data-testid=account-address]", { timeout: 180_000 });
+  if (!(await page.$("[data-testid=recovery-code]"))) return "";
+  const code = await page.$eval("[data-testid=recovery-code]", (e) => (e as HTMLElement).innerText.trim());
+  await page.$eval("[data-testid=recovery-saved]", (e) => (e as HTMLInputElement).click());
+  await click(page, /continue to my account/);
+  await page.waitForSelector("[data-testid=account-address]", { timeout: 60_000 });
+  return code;
+}
+
 /** Create an account with a passkey from whatever page asked for sign-in, and get test tokens. */
 async function signUp(page: Page): Promise<string> {
   await waitText(page, /Create account with a passkey/, 30, "the sign-in screen");
   await click(page, /^create account with a passkey$/);
-  await page.waitForSelector("[data-testid=account-address]", { timeout: 180_000 });
+  await saveRecoveryCode(page);
   await click(page, /get test tokens/);
   await waitText(page, /Added 1,000 test tokens|already has enough/i, 120, "test tokens");
   return sessionAccount(page);
@@ -469,6 +496,119 @@ async function phoneCheckFlow(): Promise<void> {
   }
 }
 
+async function recoveryFlow(): Promise<void> {
+  log("--- 10. recovery: a backup passkey, a recovery cancelled, then every passkey lost and the account recovered ---");
+  const info = (await fetch(`${url}/v1/info`).then((r) => r.json()).catch(() => null)) as { features?: { recovery?: { delay_seconds: number } } } | null;
+  const delayS = info?.features?.recovery?.delay_seconds;
+  if (!delayS) throw new Error("this server offers no account recovery");
+  if (delayS > 600) throw new Error(`the recovery delay is ${delayS} s: start the API with RECOVERY_DELAY_S=60 to run this flow`);
+  const phone1 = await launch(1024, 900, false);
+  const phone2 = await launch(1024, 900, false); // the "new phone": a browser with a passkey store of its own, which has none of phone 1's passkeys
+  try {
+    const { page } = phone1;
+    const lost = phone2.page;
+    const attr = (p: Page, sel: string) => p.$eval(sel, (e) => (e as HTMLElement).innerText.trim()).catch(() => "");
+
+    // 1. Sign up: the recovery code is shown once, and nobody is signed in until it is saved.
+    await page.goto(`${url}/#/checker`);
+    await waitText(page, /Create account with a passkey/, 30, "the sign-in screen");
+    await click(page, /^create account with a passkey$/);
+    await page.waitForSelector("[data-testid=recovery-code]", { timeout: 180_000 });
+    const code = await attr(page, "[data-testid=recovery-code]");
+    check("a new account shows its recovery code before anyone is signed in", /^LANDED-RECOVERY-1:C[A-Z2-7]{55}:/.test(code) && (await page.$("[data-testid=account-address]")) === null);
+    check("the way on is closed until the person says they saved the code", await page.$eval("[data-testid=recovery-continue]", (e) => (e as HTMLButtonElement).disabled));
+    await shot(page, "70-recovery-code-desktop");
+    await page.$eval("[data-testid=recovery-saved]", (e) => (e as HTMLInputElement).click());
+    await click(page, /continue to my account/);
+    await page.waitForSelector("[data-testid=recovery-card]", { timeout: 60_000 });
+    const account = await sessionAccount(page);
+    await waitText(page, /1 of 5/, 60, "the passkey count");
+    check("Your account shows the recovery card: one passkey, a recovery code set", /1 of 5/.test(await attr(page, "[data-testid=passkey-count]")) && /^Set/.test(await attr(page, "[data-testid=recovery-status]")));
+    await click(page, /get test tokens/);
+    await waitText(page, /Added 1,000 test tokens|already has enough/i, 120, "test tokens");
+
+    // 2. A backup passkey: made on the device, then added to the account by the passkey in use.
+    await click(page, /add a backup passkey/);
+    await page.waitForSelector("[data-testid=backup-ready]", { timeout: 60_000 });
+    await click(page, /add it to my account/);
+    await waitText(page, /2 of 5/, 120, "the account to hold two passkeys");
+    check("a backup passkey was added to the account (2 of 5 passkeys)", true);
+    await shot(page, "71-recovery-card-desktop");
+
+    // 3. Sign out and in again: the account is the same whichever of the two passkeys the browser offers.
+    await click(page, /^sign out$/);
+    await waitText(page, /Sign in with a passkey/, 30, "the sign-in screen");
+    await click(page, /sign in with a passkey/);
+    await page.waitForSelector("[data-testid=account-address]", { timeout: 120_000 });
+    check("signing in with either passkey opens the same account", (await sessionAccount(page)) === account);
+
+    // 4. Phone 2 has lost nothing but has none of phone 1's passkeys: it starts a recovery with the code.
+    await lost.goto(`${url}/#/checker`);
+    await waitText(lost, /Lost your passkey\?/, 30, "the sign-in screen on the new phone");
+    check("the new phone has no passkey for this account: signing in there finds none", true);
+    await click(lost, /lost your passkey/);
+    await lost.waitForSelector("[data-testid=recovery-input]");
+    await click(lost, /check my code/).catch(() => undefined); // disabled until text is typed
+    await lost.type("[data-testid=recovery-input]", code);
+    await click(lost, /check my code/);
+    await lost.waitForSelector("[data-testid=recovery-checked]", { timeout: 60_000 });
+    check("the pasted code is read, and the account it names is shown", new RegExp(account.slice(0, 5)).test(await attr(lost, "[data-testid=recovery-checked]")));
+    await shot(lost, "72-recover-checked-desktop");
+    await click(lost, /make a passkey here and start the recovery/);
+    await lost.waitForSelector("[data-testid=recovery-progress]", { timeout: 120_000 });
+    await waitText(lost, /The recovery has started/, 60, "the recovery to start");
+    await shot(lost, "73-recover-waiting-desktop");
+
+    // 5. Phone 1 still has a passkey, so it sees the recovery and cancels it.
+    await page.goto(`${url}/#/checker`);
+    await page.waitForSelector("[data-testid=recovery-pending]", { timeout: 90_000 });
+    check("the account's own page shows the recovery that was started, with a way to cancel it", /A recovery is waiting/.test(await text(page)));
+    await shot(page, "74-recovery-pending-desktop");
+    await click(page, /cancel the recovery/);
+    await page.waitForFunction(() => !document.querySelector("[data-testid=recovery-pending]"), { timeout: 120_000 });
+    check("a passkey cancelled the recovery: the warning is gone", true);
+
+    // 6. Phone 2 tries again, and this time nobody cancels: the account comes back by itself when the waiting time is up.
+    await click(lost, /back to sign in/);
+    await waitText(lost, /Lost your passkey\?/, 30, "the sign-in screen");
+    await click(lost, /lost your passkey/);
+    await lost.waitForSelector("[data-testid=recovery-input]");
+    await lost.type("[data-testid=recovery-input]", code);
+    await click(lost, /check my code/);
+    await lost.waitForSelector("[data-testid=recovery-checked]", { timeout: 60_000 });
+    await click(lost, /make a passkey here and start the recovery/);
+    await lost.waitForSelector("[data-testid=recovery-progress]", { timeout: 120_000 });
+    log(`waiting for the recovery (${delayS} s)…`);
+    await lost.waitForFunction(() => document.querySelector("[data-testid=recovery-progress]")?.getAttribute("data-state") === "done", { timeout: (delayS + 300) * 1000 });
+    check("after the waiting time the recovery finished by itself", true);
+    await shot(lost, "75-recover-done-desktop");
+    await click(lost, /sign in with the new passkey/);
+    await waitFor(lost, "[data-testid=recovery-card]", 120, "the new phone to be signed in");
+    check("the new phone is signed in to the SAME account", (await sessionAccount(lost)) === account);
+    await waitText(lost, /1 of 5/, 60, "the passkey count after the recovery");
+    check("it holds one passkey and no recovery code (the one used is used up), and says the account is at risk", /1 of 5/.test(await attr(lost, "[data-testid=passkey-count]")) && /Not set/.test(await attr(lost, "[data-testid=recovery-status]")) && /At risk/i.test(await text(lost)));
+    await waitText(lost, /1,?000\.00 tUSDC/, 60, "the balance");
+    check("the balance the account held before is still there", true);
+
+    // 7. A new recovery code, and the old phone's passkeys no longer work.
+    await click(lost, /make a recovery code/);
+    await lost.waitForSelector("[data-testid=recovery-code]", { timeout: 120_000 });
+    const second = await attr(lost, "[data-testid=recovery-code]");
+    check("the new passkey made a new recovery code, different from the first", /^LANDED-RECOVERY-1:/.test(second) && second !== code);
+    await lost.$eval("[data-testid=recovery-saved]", (e) => (e as HTMLInputElement).click());
+    await click(lost, /^done$/);
+    await waitText(lost, /Set\. A recovery waits/, 60, "the recovery code to be set");
+    await click(page, /^sign out$/);
+    await waitText(page, /Sign in with a passkey/, 30, "the sign-in screen on phone 1");
+    await click(page, /sign in with a passkey/);
+    await waitText(page, /no longer on that account/i, 120, "phone 1 to be told its passkey was replaced");
+    check("the old phone's passkeys are refused: they were replaced in the recovery", true);
+  } finally {
+    await phone1.browser.close();
+    await phone2.browser.close();
+  }
+}
+
 async function main() {
   const health = await fetch(`${url}/health`).then((r) => r.json() as Promise<{ ok: boolean; product?: string }>).catch(() => null);
   if (!health?.ok) throw new Error(`No demo at ${url}. Start it first with ./landed`);
@@ -480,7 +620,7 @@ async function main() {
   const roster = await fetch(`${url}/v1/checkers`).then((r) => r.json() as Promise<{ checkers: { simulated: boolean; available: boolean; address: string }[] }>).catch(() => null);
   const stray = roster?.checkers.filter((c) => !c.simulated && c.available) ?? [];
   if (stray.length) log(`WARNING: ${stray.length} account(s) that are not simulated are on duty (${stray.map((c) => c.address.slice(0, 8)).join(", ")}). They can be picked and never answer, which makes a flow time out.`);
-  const flows: [string, () => Promise<void>][] = [["ask", askFlow], ["phone", phoneFlow], ["checker", checkerFlow], ["missed", missedFlow], ["hiddentest", hiddenTestFlow], ["appeal", appealFlow], ["private", privateFlow], ["claim", claimFlow], ["phonecheck", phoneCheckFlow]];
+  const flows: [string, () => Promise<void>][] = [["ask", askFlow], ["phone", phoneFlow], ["checker", checkerFlow], ["missed", missedFlow], ["hiddentest", hiddenTestFlow], ["appeal", appealFlow], ["private", privateFlow], ["claim", claimFlow], ["phonecheck", phoneCheckFlow], ["recovery", recoveryFlow]];
   const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : undefined;
   for (const [name, flow] of flows) {
     if (only && only !== name) continue;

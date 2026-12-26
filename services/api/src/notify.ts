@@ -448,8 +448,8 @@ export function createNotifier(deps: NotifierDeps) {
   }
 
   /** Queue one message for every browser of this account that wants this group. Returns how many it was queued for. */
-  function deliver(account: string, m: Message): number {
-    const subs = subsOf(account).filter((s) => wants(s, m.group));
+  function deliver(account: string, m: Message, always = false): number {
+    const subs = subsOf(account).filter((s) => always || wants(s, m.group));
     for (const s of subs) {
       waiting.push(async () => void (await send(s, m)));
     }
@@ -469,10 +469,10 @@ export function createNotifier(deps: NotifierDeps) {
   }
 
   /** Tell one account: into its bell always, and out as a push when it is news (not history) and the account has browsers subscribed. */
-  function announce(account: string, m: Message, o: { dedupe: string; at: number; push: boolean }): void {
+  function announce(account: string, m: Message, o: { dedupe: string; at: number; push: boolean; always?: boolean }): void {
     if (ignored(account)) return;
     record(account, m, o.dedupe, o.at);
-    if (o.push) deliver(account, m);
+    if (o.push) deliver(account, m, o.always === true);
   }
 
   // ---- events and reminders
@@ -676,7 +676,8 @@ export function createNotifier(deps: NotifierDeps) {
     });
   }
 
-  return { register, onEvents, tick, flush, publicKey: vapid.publicKey, count: total };
+  /** For a message that is not about a check (a security alert on the account). `always` pushes it whichever switches the person has off. */
+  return { register, onEvents, tick, flush, tell: announce, publicKey: vapid.publicKey, count: total };
 }
 
 export type Notifier = ReturnType<typeof createNotifier>;

@@ -43,7 +43,7 @@ It picks `cloudflared` if you have it, then `ssh` (to localhost.run).
 - It is the Stellar testnet. The tokens are test tokens and the checkers are simulated. No real money.
 - The tunnel service ends the https connection for you, so it can see the traffic.
 - With `ssh`, the first run adds localhost.run's key to `~/.ssh/known_hosts`.
-- **Passkeys belong to the address they were made at.** An account you make on the tunnel address is separate from one made on `localhost`. The next tunnel gets a new address, so passkeys from this session will not work then, and those testnet accounts cannot be signed for from the new address. Passkey accounts have no recovery.
+- **Passkeys belong to the address they were made at.** An account you make on the tunnel address is separate from one made on `localhost`. The next tunnel gets a new address, so passkeys from this session will not work then, and those testnet accounts cannot be signed for from the new address. An account made before 26 December 2026 has no recovery. A newer one can be recovered with its recovery code, from any address, which makes a new passkey for that address (docs/RECOVERY.md); a backup passkey belongs to the address it was made at, like any passkey.
 
 ## Checklist
 

@@ -12,6 +12,7 @@ export * from "./network.js";
 export * from "./node.js";
 export * from "./sqlite.js";
 export * from "./passkey.js";
+export * from "./recovery.js";
 export * from "./passkey-node.js";
 export * from "./passkey-login.js";
 export * from "./submit.js";

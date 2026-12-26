@@ -69,6 +69,10 @@ import {
   u32,
   unhex,
   verifyLoginAssertion,
+  credentialKeyId,
+  optionalRecoveryScVal,
+  signerScVal,
+  MAX_PASSKEYS,
   type AppealView,
   type CheckView,
   type CheckerView,
@@ -100,9 +104,10 @@ import {
   type Scenario,
 } from "./logic.js";
 import { X402Refusal, readBodyCapped, registerX402, X402_ROUTE } from "./x402.js";
-import { createNotifier } from "./notify.js";
+import { createNotifier, type Message } from "./notify.js";
 import { rolesOf } from "./roles.js";
 import { attest as deskAttest, describeDesk, slidingLimiter, type IdentityProvider } from "./desk.js";
+import { accountCall, accountErrorText, keysFor, loginCandidates, parseChange, readAccount, refuseChange } from "./accounts.js";
 import { generateVapidKeys, loadVapidKeys } from "./webpush.js";
 
 export interface ApiDeps {
@@ -114,6 +119,8 @@ export interface ApiDeps {
   demoMode: boolean;
   /** A real ID provider for the ID desk. Without one the desk is simulated: it checks nothing. */
   idProvider?: IdentityProvider | null;
+  /** Seconds a started account recovery waits before it can finish (RECOVERY_DELAY_S). Defaults to 120 on the demo and two days otherwise. */
+  recoveryDelaySeconds?: number;
   webDist?: string;
   fetchTimeoutMs?: number;
 }
@@ -125,6 +132,7 @@ const isAccount = (v: unknown): v is string => typeof v === "string" && (StrKey.
 export function createApi(deps: ApiDeps) {
   const s = deps.state;
   const chain = deps.chain;
+  const recoveryDelay = deps.recoveryDelaySeconds ?? (deps.demoMode ? 120 : 172_800);
   const db = new DatabaseSync(deps.dbPath);
   db.exec(`
     CREATE TABLE IF NOT EXISTS checks (
@@ -143,6 +151,8 @@ export function createApi(deps: ApiDeps) {
     CREATE TABLE IF NOT EXISTS claim_order (check_id TEXT NOT NULL, checker TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (check_id, checker));
     CREATE TABLE IF NOT EXISTS people (
       identity TEXT PRIMARY KEY, account TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS recoveries (
+      account TEXT PRIMARY KEY, signer TEXT NOT NULL, ready_at INTEGER NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, cancelled_at INTEGER);
   `);
   // Columns added after the first version of this table.
   for (const col of ["private INTEGER NOT NULL DEFAULT 0", "appeal_of TEXT", "beneficiary TEXT"]) {
@@ -492,6 +502,7 @@ export function createApi(deps: ApiDeps) {
         features: {
           x402: { route: X402_ROUTE, network: "stellar:testnet", scheme: "exact", asset: s.tokenId, pay_to: s.gateway.public },
           push: { public_key: notifier.publicKey },
+          recovery: { delay_seconds: recoveryDelay, max_passkeys: MAX_PASSKEYS },
           identity: (await chain.getAttester().catch(() => null)) !== null,
           identity_desk: { label: deskInfo.label, needs_selfie: deskInfo.needsSelfie, id_name: deskInfo.idName, simulated: deskInfo.simulated, checks: deskInfo.checks },
           private_draw: true,
@@ -1373,6 +1384,29 @@ export function createApi(deps: ApiDeps) {
     serialize: oneAtATime,
   });
 
+  /**
+   * Build a call for the sponsor to pay for, simulate it, and say what `caller` has to sign. `contractId` is the Landed contract for
+   * a person's action, or a passkey account itself for a change to it.
+   */
+  async function prepareSponsored(contractId: string, fn: string, args: xdr.ScVal[], caller: string) {
+    const account = await getAccountSteady(chain.server, sponsor.public);
+    const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase }).addOperation(new Contract(contractId).call(fn, ...args)).setTimeout(300).build();
+    const sim = await chain.server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) return { kind: "refused" as const, simError: sim.error };
+    const assembled = rpc.assembleTransaction(tx, sim).build();
+    const op = assembled.operations[0] as { func: xdr.HostFunction; auth?: xdr.SorobanAuthorizationEntry[] };
+    const validUntil = (await chain.server.getLatestLedger()).sequence + 300;
+    const signers: { index: number; payload: string }[] = [];
+    (op.auth ?? []).forEach((entry, index) => {
+      if (inspectAuthEntry(entry).address !== caller) return;
+      const preimage = buildAuthorizationEntryPreimage(entry, validUntil, s.network.passphrase);
+      signers.push({ index, payload: Buffer.from(hash(preimage.toXDR())).toString("hex") });
+    });
+    if (signers.length === 0) return { kind: "no_auth" as const };
+    remember(op.func);
+    return { kind: "ready" as const, xdr: assembled.toXDR(), validUntil, signers };
+  }
+
   app.post("/v1/sponsored/prepare", async (c) => {
     const b = (await c.req.json().catch(() => null)) as ActionBody | null;
     if (!b || !isAccount(b.caller)) return c.json({ error: "bad_request", message: "caller is required" }, 400);
@@ -1380,25 +1414,10 @@ export function createApi(deps: ApiDeps) {
     if (pre) return c.json({ error: "bad_request", message: pre.error }, pre.status);
     const call = callFor(b);
     if ("error" in call) return c.json({ error: "bad_request", message: call.error }, call.status);
-    const account = await getAccountSteady(chain.server, sponsor.public);
-    const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: s.network.passphrase })
-      .addOperation(new Contract(s.contractId).call(call.fn, ...call.args))
-      .setTimeout(300)
-      .build();
-    const sim = await chain.server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim)) return c.json({ error: "chain_error", message: friendlyChainError(new ChainError(call.fn, sim.error)) }, 409);
-    const assembled = rpc.assembleTransaction(tx, sim).build();
-    const op = assembled.operations[0] as { func: xdr.HostFunction; auth?: xdr.SorobanAuthorizationEntry[] };
-    const validUntil = (await chain.server.getLatestLedger()).sequence + 300;
-    const signers: { index: number; payload: string }[] = [];
-    (op.auth ?? []).forEach((entry, index) => {
-      if (inspectAuthEntry(entry).address !== b.caller) return;
-      const preimage = buildAuthorizationEntryPreimage(entry, validUntil, s.network.passphrase);
-      signers.push({ index, payload: Buffer.from(hash(preimage.toXDR())).toString("hex") });
-    });
-    if (signers.length === 0) return c.json({ error: "no_auth_needed", message: "That account does not need to sign this transaction." }, 409);
-    remember(op.func);
-    return c.json({ xdr: assembled.toXDR(), valid_until: validUntil, signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase, action: b.action, ...(call.extra ?? {}) });
+    const p = await prepareSponsored(s.contractId, call.fn, call.args, b.caller);
+    if (p.kind === "refused") return c.json({ error: "chain_error", message: friendlyChainError(new ChainError(call.fn, p.simError)) }, 409);
+    if (p.kind === "no_auth") return c.json({ error: "no_auth_needed", message: "That account does not need to sign this transaction." }, 409);
+    return c.json({ xdr: p.xdr, valid_until: p.validUntil, signers: p.signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase, action: b.action, ...(call.extra ?? {}) });
   });
 
   app.post("/v1/sponsored/submit", async (c) => {
@@ -1429,6 +1448,7 @@ export function createApi(deps: ApiDeps) {
       const r = await sponsorSend(fn!, auth);
       indexTick().catch(() => undefined);
       membersCache = null;
+      afterSponsored(fn!);
       return c.json({ hash: r.hash, ledger: r.ledger, explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: sponsor.public });
     } catch (e) {
       return chainFail(c, e);
@@ -1470,33 +1490,35 @@ export function createApi(deps: ApiDeps) {
   // (passkeyAccountAddress). Signing in is a WebAuthn assertion over a one-time challenge,
   // checked against the public key the account holds on chain.
 
-  const readPublicKey = async (account: string): Promise<Uint8Array | null> => {
-    try {
-      const v = await chain.viewOn<Uint8Array | Buffer>(account, "public_key");
-      return v ? new Uint8Array(v) : null;
-    } catch {
-      return null; // not deployed (or not a passkey account)
-    }
-  };
-
   const validCredential = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{16,1400}$/.test(v);
   const validPoint = (v: unknown): v is string => typeof v === "string" && /^04[0-9a-f]{128}$/i.test(v);
+  const keyIdHex = (credentialId: string): string => credentialKeyId(credentialId).toString("hex");
 
-  /** Create a passkey account. The browser just made the passkey, so it holds the private key. */
+  /**
+   * Create a passkey account. The browser just made the passkey, so it holds the private key. The account is version 2: this
+   * passkey is its first, and `recovery_key` (the public half of the recovery code the browser made, 64 hex characters) is its
+   * recovery key if one is given. The wait before a recovery finishes is this server's (RECOVERY_DELAY_S).
+   */
   app.post("/v1/passkeys/register", async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { credential_id?: unknown; public_key?: unknown } | null;
+    const b = (await c.req.json().catch(() => null)) as { credential_id?: unknown; public_key?: unknown; recovery_key?: unknown } | null;
     if (!b || !validCredential(b.credential_id) || !validPoint(b.public_key)) return c.json({ error: "bad_request", message: "credential_id (base64url) and public_key (130 hex characters) are required" }, 400);
+    if (b.recovery_key !== undefined && b.recovery_key !== null && !(typeof b.recovery_key === "string" && /^[0-9a-f]{64}$/i.test(b.recovery_key))) {
+      return c.json({ error: "bad_request", message: "recovery_key must be 64 hex characters (an ed25519 public key)" }, 400);
+    }
     const account = passkeyAccountAddress(sponsor.public, b.credential_id, s.network.passphrase);
-    const existing = await readPublicKey(account);
+    const point = b.public_key.toLowerCase();
+    const existing = await readAccount(chain, account);
     if (existing) {
-      if (Buffer.from(existing).toString("hex") !== b.public_key.toLowerCase()) return c.json({ error: "conflict", message: "This passkey id already belongs to another key." }, 409);
-      return c.json({ account, created: false, explorer_url: `${EXPLORER_CONTRACT}${account}` });
+      if (!existing.passkeys.some((k) => Buffer.from(k.key).toString("hex") === point)) return c.json({ error: "conflict", message: "This passkey id already belongs to another key." }, 409);
+      return c.json({ account, created: false, version: existing.version, explorer_url: `${EXPLORER_CONTRACT}${account}` });
     }
     const credentialId = b.credential_id;
-    const point = b.public_key;
-    const id = await oneAtATime(() => deployWasm(chain.server, sponsor, "passkey_account", [bytes(unhex(point))], passkeySalt(credentialId)));
+    const recoveryKey = typeof b.recovery_key === "string" ? unhex(b.recovery_key) : null;
+    const id = await oneAtATime(() =>
+      deployWasm(chain.server, sponsor, "passkey_account_v2", [signerScVal(credentialKeyId(credentialId), unhex(point)), optionalRecoveryScVal(recoveryKey, recoveryDelay)], passkeySalt(credentialId)),
+    );
     if (id !== account) throw new Error(`passkey account deployed at ${id}, expected ${account}`);
-    return c.json({ account, created: true, explorer_url: `${EXPLORER_CONTRACT}${account}` }, 201);
+    return c.json({ account, created: true, version: 2, recovery: { enabled: recoveryKey !== null, delay_seconds: recoveryDelay }, explorer_url: `${EXPLORER_CONTRACT}${account}` }, 201);
   });
 
   const challenges = new Map<string, number>();
@@ -1508,22 +1530,171 @@ export function createApi(deps: ApiDeps) {
     return c.json({ challenge, expires_in_seconds: 300 });
   });
 
-  /** Sign in: which account does this passkey control? Proven by a signature, never taken on trust. */
+  /**
+   * Sign in: which account does this passkey control? Proven by a signature, never taken on trust. The account is the one the
+   * passkey's user handle names (a passkey added to an account later) or the one its credential id fixes (the first passkey).
+   */
   app.post("/v1/passkeys/login", async (c) => {
-    const b = (await c.req.json().catch(() => null)) as { credential_id?: unknown; challenge?: unknown; authenticator_data?: unknown; client_data_json?: unknown; signature?: unknown } | null;
+    const b = (await c.req.json().catch(() => null)) as { credential_id?: unknown; challenge?: unknown; authenticator_data?: unknown; client_data_json?: unknown; signature?: unknown; user_handle?: unknown } | null;
     if (!b || !validCredential(b.credential_id) || typeof b.challenge !== "string" || typeof b.authenticator_data !== "string" || typeof b.client_data_json !== "string" || typeof b.signature !== "string") {
       return c.json({ error: "bad_request", message: "credential_id, challenge, authenticator_data, client_data_json and signature are required" }, 400);
     }
     const until = challenges.get(b.challenge);
     challenges.delete(b.challenge); // one use only
     if (!until || until < Date.now()) return c.json({ error: "challenge_expired", message: "The sign-in request expired. Try again." }, 401);
-    const account = passkeyAccountAddress(sponsor.public, b.credential_id, s.network.passphrase);
-    const key = await readPublicKey(account);
-    if (!key) return c.json({ error: "no_account", message: "This passkey has no Landed account yet. Create one first." }, 404);
-    const v = verifyLoginAssertion(key, { authenticatorData: b.authenticator_data, clientDataJson: b.client_data_json, signature: b.signature }, b.challenge);
-    if (!v.ok) return c.json({ error: "bad_signature", message: v.reason }, 401);
-    return c.json({ account, explorer_url: `${EXPLORER_CONTRACT}${account}` });
+    const keyId = keyIdHex(b.credential_id);
+    const derived = passkeyAccountAddress(sponsor.public, b.credential_id, s.network.passphrase);
+    let found = false;
+    let why = "This passkey is no longer on that account: it was removed, or replaced in a recovery.";
+    for (const account of loginCandidates({ derived, userHandleB64: b.user_handle })) {
+      const view = await readAccount(chain, account);
+      if (!view) continue;
+      found = true;
+      for (const key of keysFor(view, keyId)) {
+        const v = verifyLoginAssertion(key, { authenticatorData: b.authenticator_data, clientDataJson: b.client_data_json, signature: b.signature }, b.challenge);
+        if (v.ok) return c.json({ account, version: view.version, explorer_url: `${EXPLORER_CONTRACT}${account}` });
+        why = v.reason;
+      }
+    }
+    if (!found) return c.json({ error: "no_account", message: "This passkey has no Landed account yet. Create one first." }, 404);
+    return c.json({ error: "bad_signature", message: why }, 401);
   });
+
+  // --- Changing an account, and recovering it (contracts/passkey-account-v2, docs/RECOVERY.md) -----------------
+  //
+  // A change is a call on the ACCOUNT itself, signed by one of its passkeys (or, to start a recovery, by the recovery code) and
+  // paid for by the sponsor: prepare here, sign in the browser, send with POST /v1/sponsored/submit like any other action.
+
+  const accountFail = (c: Context, e: unknown) => {
+    const ce = e instanceof ChainError ? e : new ChainError("call", errorText(e));
+    return c.json({ error: "chain_error", message: accountErrorText(ce.contractCode, errorText(e)), code: ce.contractCode ?? null }, 409);
+  };
+  const when = (readyAt: number): string => `${new Date(readyAt * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  const security = (kind: string, title: string, body: string, account: string, ttlS: number): Message => ({ kind, group: "work", title, body, url: "/#/ask", tag: `account:${account}`, urgency: "high", ttlS });
+
+  app.get("/v1/accounts/:account", async (c) => {
+    const account = c.req.param("account");
+    if (!StrKey.isValidContract(account)) return c.json({ error: "bad_request", message: "A passkey account is a contract address (C…)." }, 400);
+    const view = await readAccount(chain, account);
+    if (!view) return c.json({ error: "not_found", message: "There is no passkey account at that address." }, 404);
+    return c.json({
+      account,
+      version: view.version,
+      passkeys: view.passkeys.map((k) => ({ id: k.id })),
+      max_passkeys: MAX_PASSKEYS,
+      recovery: view.recovery ? { enabled: true, delay_seconds: view.recovery.delaySeconds } : { enabled: false, delay_seconds: null },
+      pending: view.pending ? { signer: view.pending.signer, ready_at: view.pending.readyAt } : null,
+      server_time: Math.floor(Date.now() / 1000),
+    });
+  });
+
+  app.post("/v1/accounts/:account/prepare", async (c) => {
+    const account = c.req.param("account");
+    if (!StrKey.isValidContract(account)) return c.json({ error: "bad_request", message: "A passkey account is a contract address (C…)." }, 400);
+    const change = parseChange(await c.req.json().catch(() => null));
+    if (typeof change === "string") return c.json({ error: "bad_request", message: change }, 400);
+    const view = await readAccount(chain, account);
+    if (!view) return c.json({ error: "not_found", message: "There is no passkey account at that address." }, 404);
+    const refusal = refuseChange(view, change, keyIdHex);
+    if (refusal) return c.json({ error: "refused", message: refusal }, 409);
+    const call = accountCall(change, recoveryDelay);
+    const p = await prepareSponsored(account, call.fn, call.args, account);
+    if (p.kind === "refused") return c.json({ error: "chain_error", message: accountErrorText(new ChainError(call.fn, p.simError).contractCode, errorText(p.simError)) }, 409);
+    if (p.kind === "no_auth") return c.json({ error: "no_auth_needed", message: "That account does not need to sign this change." }, 409);
+    return c.json({ xdr: p.xdr, valid_until: p.validUntil, signers: p.signers, sponsor: sponsor.public, network_passphrase: s.network.passphrase, action: change.action });
+  });
+
+  /** The sponsor completes a recovery whose time has come. Anyone may ask: it only finishes what the recovery code started and no passkey cancelled. */
+  async function finishRecovery(account: string): Promise<{ hash: string }> {
+    const fn = xdr.HostFunction.hostFunctionTypeInvokeContract(new xdr.InvokeContractArgs({ contractAddress: Address.fromString(account).toScAddress(), functionName: "finish_recovery", args: [] }));
+    const r = await sponsorSend(fn, []);
+    db.prepare("UPDATE recoveries SET finished_at = ? WHERE account = ? AND finished_at IS NULL").run(Math.floor(Date.now() / 1000), account);
+    notifier.tell(account, security("recovery-finished", "Your account was recovered", "A new passkey now controls this account, and the old ones were removed. The recovery code was used up: make a new one in Your account.", account, 7 * 86_400), { dedupe: `recovery-finished|${r.hash}`, at: Date.now(), push: true, always: true });
+    return { hash: r.hash };
+  }
+
+  app.post("/v1/accounts/:account/finish-recovery", async (c) => {
+    const account = c.req.param("account");
+    if (!StrKey.isValidContract(account)) return c.json({ error: "bad_request", message: "A passkey account is a contract address (C…)." }, 400);
+    const view = await readAccount(chain, account);
+    if (!view || view.version !== 2) return c.json({ error: "not_found", message: "There is no recoverable account at that address." }, 404);
+    if (!view.pending) return c.json({ error: "no_recovery", message: "No recovery is waiting on this account." }, 409);
+    if (view.pending.readyAt > Math.floor(Date.now() / 1000)) return c.json({ error: "not_ready", message: `The recovery can finish at ${when(view.pending.readyAt)}.`, ready_at: view.pending.readyAt }, 409);
+    try {
+      const r = await finishRecovery(account);
+      return c.json({ hash: r.hash, explorer_url: `${EXPLORER_TX}${r.hash}`, fee_paid_by: sponsor.public });
+    } catch (e) {
+      return accountFail(c, e);
+    }
+  });
+
+  /** What was just sent to a passkey account, noticed: a started recovery is kept (so it finishes by itself) and the owner is told. */
+  function afterSponsored(fn: xdr.HostFunction): void {
+    try {
+      if (fn.type !== "hostFunctionTypeInvokeContract") return;
+      const target = Address.fromScAddress(fn.invokeContract.contractAddress).toString();
+      if (target !== s.contractId) void onAccountCall(target, fn.invokeContract.functionName.toString());
+    } catch {
+      /* not a contract call */
+    }
+  }
+
+  async function onAccountCall(account: string, name: string): Promise<void> {
+    if (name !== "start_recovery" && name !== "cancel_recovery" && name !== "set_recovery") return;
+    try {
+      const view = await readAccount(chain, account);
+      const nowS = Math.floor(Date.now() / 1000);
+      if (name === "start_recovery" && view?.pending) {
+        db.prepare(
+          "INSERT INTO recoveries (account, signer, ready_at, started_at, finished_at, cancelled_at) VALUES (?,?,?,?,NULL,NULL) ON CONFLICT(account) DO UPDATE SET signer = excluded.signer, ready_at = excluded.ready_at, started_at = excluded.started_at, finished_at = NULL, cancelled_at = NULL",
+        ).run(account, view.pending.signer, view.pending.readyAt, nowS);
+        notifier.tell(
+          account,
+          security("recovery-started", "A recovery was started on your account", `Someone used your recovery code. It takes effect at ${when(view.pending.readyAt)}. If that was not you, open Your account now and cancel it.`, account, Math.max(60, view.pending.readyAt - nowS)),
+          { dedupe: `recovery-started|${account}|${view.pending.readyAt}`, at: Date.now(), push: true, always: true },
+        );
+      } else if (name !== "start_recovery" && !view?.pending) {
+        const open = db.prepare("SELECT 1 FROM recoveries WHERE account = ? AND finished_at IS NULL AND cancelled_at IS NULL").get(account);
+        if (!open) return;
+        db.prepare("UPDATE recoveries SET cancelled_at = ? WHERE account = ? AND finished_at IS NULL AND cancelled_at IS NULL").run(nowS, account);
+        notifier.tell(account, security("recovery-cancelled", "The recovery on your account was cancelled", "No passkey was changed.", account, 86_400), { dedupe: `recovery-cancelled|${account}|${nowS}`, at: Date.now(), push: true, always: true });
+      }
+    } catch (e) {
+      console.log(`[recovery] could not note ${name} on ${account}: ${errorText(e)}`);
+    }
+  }
+
+  let recoveryBusy = false;
+  /** Finishes the recoveries whose time has come, so a person who started one need not keep the page open. Safe to call often. */
+  async function recoveryTick(): Promise<void> {
+    if (recoveryBusy) return;
+    recoveryBusy = true;
+    try {
+      const nowS = Math.floor(Date.now() / 1000);
+      const due = db.prepare("SELECT account FROM recoveries WHERE finished_at IS NULL AND cancelled_at IS NULL AND ready_at <= ?").all(nowS) as { account: string }[];
+      for (const { account } of due) {
+        const view = await readAccount(chain, account);
+        if (!view?.pending) {
+          // Cancelled, or finished by someone else: nothing is waiting any more.
+          db.prepare("UPDATE recoveries SET cancelled_at = ? WHERE account = ? AND finished_at IS NULL AND cancelled_at IS NULL").run(nowS, account);
+          continue;
+        }
+        if (view.pending.readyAt > nowS) {
+          db.prepare("UPDATE recoveries SET ready_at = ?, signer = ? WHERE account = ?").run(view.pending.readyAt, view.pending.signer, account);
+          continue;
+        }
+        try {
+          await finishRecovery(account);
+        } catch (e) {
+          // The ledger's clock can be a few seconds behind this one: "not ready yet" is tried again on the next tick.
+          const code = e instanceof ChainError ? e.contractCode : null;
+          if (code !== 12) console.log(`[recovery] could not finish the recovery of ${account}: ${errorText(e)}`);
+        }
+      }
+    } finally {
+      recoveryBusy = false;
+    }
+  }
 
   // --- Demo-only endpoints ------------------------------------------------------
 
@@ -1748,7 +1919,7 @@ export function createApi(deps: ApiDeps) {
     return c.json({ error: "internal", message: err instanceof Error ? err.message : String(err) }, 500);
   });
 
-  return { app, indexTick, db, snapshot };
+  return { app, indexTick, recoveryTick, db, snapshot };
 }
 
 class ApiError extends Error {

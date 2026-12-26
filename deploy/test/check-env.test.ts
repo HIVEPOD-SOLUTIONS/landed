@@ -102,6 +102,19 @@ describe("deploy/check-env.sh", () => {
     }
   });
 
+  it("knows RECOVERY_DELAY_S, wants 60 to 2592000 whole seconds, and reads an empty value as not set", () => {
+    for (const ok of ["60", "120", "172800", "2592000", ""]) {
+      const r = check(`${GOOD}RECOVERY_DELAY_S=${ok}\n`);
+      expect(r.status, `RECOVERY_DELAY_S=${ok}`).toBe(0);
+      expect(r.out, ok).not.toMatch(/WARN|FAIL/);
+    }
+    for (const bad of ["59", "0", "2592001", "soon", "1.5", "-5", "2 days"]) {
+      const r = check(`${GOOD}RECOVERY_DELAY_S=${bad}\n`);
+      expect(r.status, `RECOVERY_DELAY_S=${bad}`).toBe(1);
+      expect(r.out).toMatch(/RECOVERY_DELAY_S must be a whole number of seconds from 60 to 2592000/);
+    }
+  });
+
   describe("the ID desk", () => {
     const SECRET = "not-a-real-key-abc123XYZ";
     const DOJAH = `${GOOD}ID_DESK=dojah\nDOJAH_APP_ID=app-123\nDOJAH_SECRET_KEY=${SECRET}\n`;

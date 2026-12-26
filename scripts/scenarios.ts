@@ -25,7 +25,14 @@ import {
   handBackFromMultisig,
   i128,
   invokeAsMultisig,
+  accountUserHandle,
+  credentialKeyId,
+  newRecoverySeed,
   passkeySignatureScVal,
+  passkeySignatureV2ScVal,
+  recoveryKeypair,
+  recoveryPublicKey,
+  recoverySignatureScVal,
   rpcServer,
   sealHash,
   sleep,
@@ -203,8 +210,8 @@ export class Driver {
   reset = () => this.http("POST", "/demo/reset");
 }
 
-export type Scenario = "normal" | "liar" | "noshow" | "hide" | "refund" | "hiddentest" | "repaid" | "people" | "escrow" | "ownership" | "multisig" | "upgrade" | "identity" | "private" | "location" | "appeal" | "x402";
-export const ALL_SCENARIOS: Scenario[] = ["normal", "liar", "noshow", "hide", "refund", "hiddentest", "repaid", "people", "escrow", "ownership", "multisig", "upgrade", "identity", "private", "location", "appeal", "x402"];
+export type Scenario = "normal" | "liar" | "noshow" | "hide" | "refund" | "hiddentest" | "repaid" | "people" | "escrow" | "ownership" | "multisig" | "upgrade" | "identity" | "private" | "location" | "appeal" | "x402" | "recovery";
+export const ALL_SCENARIOS: Scenario[] = ["normal", "liar", "noshow", "hide", "refund", "hiddentest", "repaid", "people", "escrow", "ownership", "multisig", "upgrade", "identity", "private", "location", "appeal", "x402", "recovery"];
 
 /** A real, tiny PNG (1x1). A person's phone would send a camera photo here. */
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
@@ -214,6 +221,8 @@ interface Person {
   passkey: SoftwarePasskey;
   credentialId: string;
   account: string;
+  /** 1: one passkey, no recovery (made before recovery existed). 2: up to five passkeys and a recovery code. */
+  version: 1 | 2;
 }
 
 /**
@@ -230,7 +239,7 @@ async function loadPeople(d: Driver): Promise<Person[]> {
     const passkey = new SoftwarePasskey(old?.pem);
     const credentialId = old?.credentialId ?? toBase64Url(randomBytes(32));
     const r = await d.http("POST", "/v1/passkeys/register", { credential_id: credentialId, public_key: passkey.publicKey.toString("hex") });
-    out.push({ label, passkey, credentialId, account: r.account as string });
+    out.push({ label, passkey, credentialId, account: r.account as string, version: r.version === 1 ? 1 : 2 });
   }
   writeFileSync(file, JSON.stringify(out.map((p) => ({ label: p.label, pem: p.passkey.exportPrivate(), credentialId: p.credentialId })), null, 2), { mode: 0o600 });
   return out;
@@ -417,7 +426,7 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
       const [p1, p2, asker] = (await loadPeople(d)) as [Person, Person, Person];
       const sponsored = async (p: Person, body: Record<string, unknown>) => {
         const prep = await d.http("POST", "/v1/sponsored/prepare", { ...body, caller: p.account });
-        const signatures = (prep.signers as { index: number; payload: string }[]).map((sg) => ({ index: sg.index, signature_scval: passkeySignatureScVal(p.passkey.assert(Buffer.from(sg.payload, "hex"))).toXDR("base64") }));
+        const signatures = (prep.signers as { index: number; payload: string }[]).map((sg) => ({ index: sg.index, signature_scval: (p.version === 2 ? passkeySignatureV2ScVal(credentialKeyId(p.credentialId), p.passkey.assert(Buffer.from(sg.payload, "hex"))) : passkeySignatureScVal(p.passkey.assert(Buffer.from(sg.payload, "hex")))).toXDR("base64") }));
         return d.http<{ hash: string; fee_paid_by: string }>("POST", "/v1/sponsored/submit", { xdr: prep.xdr, valid_until: prep.valid_until, signatures });
       };
       notes.push(`passkey accounts: ${p1.account}, ${p2.account} (checkers) and ${asker.account} (requester)`);
@@ -816,6 +825,125 @@ export async function runScenario(d: Driver, which: Scenario): Promise<ScenarioR
       const gatewayAfter = await d.chain.tokenBalance(d.s.tokenId, d.s.gateway.public);
       check(agentBefore - agentAfter === fee, `the agent paid exactly the fee, ${u(fee)}, and nothing else (down ${u(agentBefore - agentAfter)})`);
       check(gatewayAfter === gatewayBefore, `the gateway is back where it started: it fronted ${u(fee)} and was repaid it (${u(gatewayBefore)} then ${u(gatewayAfter)})`);
+      break;
+    }
+    case "recovery": {
+      // An account that survives losing its passkey (contracts/passkey-account-v2, docs/RECOVERY.md), through the public API as the web
+      // app uses it, with software passkeys and a recovery code: a backup passkey, signing in with it, replacing the recovery code,
+      // cancelling a recovery, then losing every passkey and coming back with the code. The account address, and what it holds, stay.
+      // It waits out the API's recovery delay once (RECOVERY_DELAY_S: 120 s on the demo, at least 60).
+      const info = await d.http("GET", "/v1/info");
+      const delayS = Number(info.features?.recovery?.delay_seconds ?? 0);
+      if (!delayS) throw new Error("this API does not offer account recovery (no features.recovery in /v1/info)");
+      if (delayS > 900) throw new Error(`the recovery delay is ${delayS} s: start the API with RECOVERY_DELAY_S=60 to run this scenario`);
+
+      const newPasskey = () => ({ pk: new SoftwarePasskey(), credentialId: toBase64Url(randomBytes(32)) });
+      type Key = ReturnType<typeof newPasskey>;
+      const pub = (k: Key) => k.pk.publicKey.toString("hex");
+      const idOf = (k: Key) => credentialKeyId(k.credentialId).toString("hex");
+      const signWith = (k: Key) => (payloadHex: string) => passkeySignatureV2ScVal(credentialKeyId(k.credentialId), k.pk.assert(Buffer.from(payloadHex, "hex"))).toXDR("base64");
+      const signWithCode = (seed: Uint8Array) => (payloadHex: string) => recoverySignatureScVal(recoveryKeypair(seed).sign(Buffer.from(payloadHex, "hex"))).toXDR("base64");
+      const codeKey = (seed: Uint8Array) => Buffer.from(recoveryPublicKey(seed)).toString("hex");
+      const change = async (account: string, body: Record<string, unknown>, sign: (payloadHex: string) => string) => {
+        const prep = await d.http("POST", `/v1/accounts/${account}/prepare`, body);
+        const signatures = (prep.signers as { index: number; payload: string }[]).map((sg) => ({ index: sg.index, signature_scval: sign(sg.payload) }));
+        return d.http<{ hash: string }>("POST", "/v1/sponsored/submit", { xdr: prep.xdr, valid_until: prep.valid_until, signatures });
+      };
+      const view = (account: string) => d.http("GET", `/v1/accounts/${account}`);
+      const signIn = async (k: Key, accountForHandle?: string) => {
+        const { challenge } = await d.http("POST", "/v1/passkeys/challenge", {});
+        const a = k.pk.assert(Buffer.from(challenge, "base64url"));
+        return d.http("POST", "/v1/passkeys/login", {
+          credential_id: k.credentialId,
+          challenge,
+          authenticator_data: toBase64Url(a.authenticatorData),
+          client_data_json: toBase64Url(a.clientDataJson),
+          signature: toBase64Url(a.signature),
+          ...(accountForHandle ? { user_handle: toBase64Url(accountUserHandle(accountForHandle)) } : {}),
+        });
+      };
+
+      // 1. A new account: one passkey and a recovery code (made in the browser; only its public half goes to the server).
+      const p1 = newPasskey();
+      let seed = newRecoverySeed();
+      const reg = await d.http("POST", "/v1/passkeys/register", { credential_id: p1.credentialId, public_key: pub(p1), recovery_key: codeKey(seed) });
+      const account = reg.account as string;
+      check(reg.version === 2 && reg.created === true && reg.recovery?.enabled === true, `a new account is a version 2 account with a recovery code: ${account}`);
+      let v = await view(account);
+      check(v.version === 2 && v.passkeys.length === 1 && v.recovery.enabled === true && v.recovery.delay_seconds === delayS && v.pending === null, `it starts with one passkey, a recovery code (waiting ${delayS} s) and nothing pending`);
+      await d.http("POST", "/demo/wallet/fund", { public: account });
+      const held = BigInt((await d.http("GET", `/demo/balance/${account}`)).balance);
+      check(held > 0n, `it holds ${formatUnits(held)} test tokens, which must still be there at the end`);
+      const first = await signIn(p1);
+      check(first.account === account && first.version === 2, "signing in with the first passkey opens the account");
+
+      // 2. A backup passkey (a second device): added by the first passkey, found again through the account its user handle names.
+      const p2 = newPasskey();
+      const add = await change(account, { action: "add_passkey", credential_id: p2.credentialId, public_key: pub(p2) }, signWith(p1));
+      tx("add a backup passkey (signed by the first passkey)", add.hash);
+      check((await view(account)).passkeys.length === 2, "the account holds two passkeys");
+      check((await signIn(p2, account)).account === account, "the backup passkey signs in to the same account, through its user handle");
+      await expectFail("the backup passkey signing in with no user handle (nothing tells the server which account it is on)", () => signIn(p2));
+
+      // 3. The backup passkey can do everything the first can: here it replaces the recovery code. The old code stops working.
+      const oldSeed = seed;
+      seed = newRecoverySeed();
+      const rotate = await change(account, { action: "set_recovery", recovery_key: codeKey(seed) }, signWith(p2));
+      tx("replace the recovery code (signed by the backup passkey)", rotate.hash);
+      const probe = newPasskey();
+      await expectFail("the replaced recovery code starting a recovery", () => change(account, { action: "start_recovery", credential_id: probe.credentialId, public_key: pub(probe) }, signWithCode(oldSeed)));
+
+      // 4. Removing a passkey: it stops working, and the last one cannot be removed.
+      const removed = await change(account, { action: "remove_passkey", passkey_id: idOf(p2) }, signWith(p1));
+      tx("remove the backup passkey (signed by the first passkey)", removed.hash);
+      check((await view(account)).passkeys.length === 1, "removing the backup leaves one passkey");
+      await expectFail("signing in with the removed passkey", () => signIn(p2, account));
+      await expectFail("removing the only passkey", () => change(account, { action: "remove_passkey", passkey_id: idOf(p1) }, signWith(p1)));
+
+      // 5. The recovery code can start a recovery and nothing else; a passkey that still works can cancel it.
+      const fresh = newPasskey(); // the passkey on the new phone
+      await expectFail("the recovery code adding a passkey (it may only start a recovery)", () => change(account, { action: "add_passkey", credential_id: probe.credentialId, public_key: pub(probe) }, signWithCode(seed)));
+      const started = await change(account, { action: "start_recovery", credential_id: fresh.credentialId, public_key: pub(fresh) }, signWithCode(seed));
+      tx("start a recovery with the recovery code", started.hash);
+      v = await view(account);
+      check(v.pending !== null && v.pending.signer === idOf(fresh) && Math.abs(v.pending.ready_at - (v.server_time + delayS)) < 90, `the recovery is pending, for the new passkey, and ready in about ${delayS} s`);
+      await expectFail("finishing the recovery before its time", () => d.http("POST", `/v1/accounts/${account}/finish-recovery`, {}));
+      const cancelled = await change(account, { action: "cancel_recovery" }, signWith(p1));
+      tx("cancel the recovery (signed by the first passkey)", cancelled.hash);
+      check((await view(account)).pending === null, "a passkey cancelled the recovery before its time: nothing changed");
+
+      // 6. Now lose every passkey: start again, and wait. Nobody has to press anything: the API finishes it when the time comes.
+      const again = await change(account, { action: "start_recovery", credential_id: fresh.credentialId, public_key: pub(fresh) }, signWithCode(seed));
+      tx("start the recovery again with the recovery code", again.hash);
+      let finishHash: string | null = null;
+      const t1 = Date.now();
+      while (Date.now() - t1 < (delayS + 240) * 1000) {
+        v = await view(account);
+        if (!v.pending) break;
+        if (v.pending.ready_at <= v.server_time) {
+          try {
+            finishHash = (await d.http<{ hash: string }>("POST", `/v1/accounts/${account}/finish-recovery`, {})).hash;
+          } catch {
+            /* the API's own timer finished it first, or the ledger's clock is a moment behind */
+          }
+        }
+        await sleep(4000);
+      }
+      v = await view(account);
+      check(v.pending === null && v.passkeys.length === 1 && v.passkeys[0]!.id === idOf(fresh), `after about ${Math.round((Date.now() - t1) / 1000)} s the new passkey is the account's only passkey`);
+      if (finishHash) tx("finish the recovery (the sponsor; anyone may)", finishHash);
+      else notes.push("the recovery was finished by the API's own timer");
+      check(v.recovery.enabled === false, "the recovery code was used up: the account has none until the owner makes a new one");
+
+      // 7. Same account, new passkey.
+      check((await signIn(fresh, account)).account === account, "the new passkey signs in to the same account");
+      await expectFail("the first passkey, which the recovery replaced, signing in", () => signIn(p1));
+      const kept = BigInt((await d.http("GET", `/demo/balance/${account}`)).balance);
+      check(kept === held, `the balance is untouched, ${formatUnits(kept)}: it is the same account`);
+      seed = newRecoverySeed();
+      const renewed = await change(account, { action: "set_recovery", recovery_key: codeKey(seed) }, signWith(fresh));
+      tx("make a new recovery code (signed by the new passkey)", renewed.hash);
+      check((await view(account)).recovery.enabled === true, "the new passkey made a new recovery code");
       break;
     }
   }

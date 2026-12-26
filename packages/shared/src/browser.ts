@@ -9,4 +9,5 @@ export * from "./geo.js";
 export * from "./identity.js";
 export * from "./demo-world.js";
 export * from "./passkey.js";
+export * from "./recovery.js";
 export * from "./webauthn-support.js";

@@ -21,6 +21,7 @@ import {
   hexToBytes,
   passkeyProblem,
   passkeySignatureScVal,
+  passkeySignatureV2ScVal,
   toBase64Url,
   type ErrorContext,
   type KeySource,
@@ -86,8 +87,14 @@ export interface CreatedPasskey {
   credentialIdLength: number;
 }
 
-/** Ask the device for a new passkey. Returns its id and the 65-byte public key (hex). */
-export async function createPasskey(name?: string): Promise<CreatedPasskey> {
+/**
+ * Ask the device for a new passkey. Returns its id and the 65-byte public key (hex).
+ *
+ * `userHandle` is what the passkey will say about itself at sign-in: a passkey made as an extra signer of an existing account carries
+ * that account's address (accountUserHandle), so signing in finds the account. `exclude` lists passkeys the device must not make a
+ * second copy of (the one already in use).
+ */
+export async function createPasskey(name?: string, opts: { userHandle?: Uint8Array; exclude?: string[] } = {}): Promise<CreatedPasskey> {
   const label = name?.trim() || "Landed account";
   // Nothing is awaited before the request below: Safari wants the passkey prompt to follow the tap straight away.
   const problem = passkeyProblem(readEnv());
@@ -97,9 +104,10 @@ export async function createPasskey(name?: string): Promise<CreatedPasskey> {
     cred = (await navigator.credentials.create({
       publicKey: {
         rp: { name: "Landed (testnet demo)", id: location.hostname },
-        user: { id: crypto.getRandomValues(new Uint8Array(16)), name: label, displayName: label },
+        user: { id: opts.userHandle ?? crypto.getRandomValues(new Uint8Array(16)), name: label, displayName: label },
         challenge: crypto.getRandomValues(new Uint8Array(32)),
         pubKeyCredParams: [{ type: "public-key", alg: -7 }], // ES256 / P-256
+        ...(opts.exclude?.length ? { excludeCredentials: opts.exclude.map((id) => ({ type: "public-key" as const, id: fromBase64Url(id), transports: transportsFor(id) })) } : {}),
         // A discoverable passkey, so signing in later needs no username. Older browsers know only requireResidentKey.
         authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "preferred" },
         timeout: 60_000,
@@ -174,19 +182,33 @@ export async function getAssertion(opts: { challenge: Uint8Array; credentialId?:
   };
 }
 
-/** Sign in: the device lets the person pick one of their passkeys for this site and signs the server's challenge. */
-export async function signInAssertion(challengeB64Url: string): Promise<{ credential_id: string; authenticator_data: string; client_data_json: string; signature: string }> {
-  const a = await getAssertion({ challenge: fromBase64Url(challengeB64Url) });
+/**
+ * Sign in: the device lets the person pick one of their passkeys for this site and signs the server's challenge. With `credentialId`
+ * it asks for that passkey only (a recovery knows which one it just made; a device that tried twice holds a stale one as well).
+ */
+export async function signInAssertion(challengeB64Url: string, credentialId?: string): Promise<{ credential_id: string; authenticator_data: string; client_data_json: string; signature: string; user_handle?: string }> {
+  const a = await getAssertion({ challenge: fromBase64Url(challengeB64Url), ...(credentialId ? { credentialId } : {}) });
+  // A passkey added to an account later says which account it belongs to (see createPasskey), so the server can find it.
+  const handle = a.response.userHandle && a.response.userHandle.byteLength > 0 ? toBase64Url(new Uint8Array(a.response.userHandle)) : undefined;
   return {
     credential_id: toBase64Url(a.credentialId),
     authenticator_data: toBase64Url(a.authenticatorData),
     client_data_json: toBase64Url(a.clientDataJson),
     signature: toBase64Url(a.signature),
+    ...(handle ? { user_handle: handle } : {}),
   };
 }
 
-/** Sign an authorisation payload (32 bytes, hex) with the passkey; returns the ScVal XDR the contract expects. */
-export async function signPayload(credentialId: string, payloadHex: string): Promise<string> {
+/** What a version 2 account stores for a passkey: SHA-256 of the credential id's raw bytes. */
+export async function credentialKeyId(credentialId: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", fromBase64Url(credentialId) as BufferSource));
+}
+
+/**
+ * Sign an authorisation payload (32 bytes, hex) with the passkey; returns the ScVal XDR the contract expects. A version 2 account
+ * (recovery) wants to be told which of its passkeys signed; a version 1 account has only one and does not.
+ */
+export async function signPayload(credentialId: string, payloadHex: string, version: 1 | 2 = 1): Promise<string> {
   let challenge: Uint8Array;
   try {
     challenge = hexToBytes(payloadHex);
@@ -194,5 +216,7 @@ export async function signPayload(credentialId: string, payloadHex: string): Pro
     throw new Error("The payload to sign is not valid hex, so the passkey was not asked.");
   }
   const a = await getAssertion({ challenge, credentialId });
-  return passkeySignatureScVal(assertionFromWebAuthn(a.response)).toXDR("base64");
+  const assertion = assertionFromWebAuthn(a.response);
+  if (version === 2) return passkeySignatureV2ScVal(await credentialKeyId(credentialId), assertion).toXDR("base64");
+  return passkeySignatureScVal(assertion).toXDR("base64");
 }

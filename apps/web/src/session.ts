@@ -8,13 +8,15 @@
 // under the passkey buttons, so nobody without a passkey is stuck.
 
 import { useSyncExternalStore } from "react";
+import { bytesToHex, formatRecoveryCode, newRecoverySeed, recoveryPublicKey } from "@landed/shared-browser";
 import { api, type Action } from "./api";
 import { createPasskey, passkeySupported, signInAssertion, signPayload } from "./passkey";
 import { forget } from "./push";
-import { getWallet, resetWallet } from "./wallet";
+import { getWallet, importDemoKey, resetWallet } from "./wallet";
 
 export type Session =
-  | { kind: "passkey"; account: string; credentialId: string; name: string }
+  /** `version` 2 is an account with recovery (up to five passkeys and a recovery code). An account made before that is 1, and so is a session saved before the field existed. */
+  | { kind: "passkey"; account: string; credentialId: string; name: string; version?: 1 | 2 }
   | { kind: "demo-key"; account: string };
 
 const KEY = "landed.session.v1";
@@ -55,21 +57,36 @@ export function useSession(): Session | null {
   );
 }
 
-/** New account: the device creates a passkey and the sponsor deploys the account it controls. */
-export async function createAccount(name: string): Promise<Session> {
-  const created = await createPasskey(name);
-  const r = await api.passkeyRegister(created.credentialId, created.publicKeyHex);
-  const s: Session = { kind: "passkey", account: r.account, credentialId: created.credentialId, name: name.trim() || "Landed account" };
-  write(s);
-  return s;
+export interface NewAccount {
+  session: Extract<Session, { kind: "passkey" }>;
+  /** The recovery code to show the person, once: it exists only here and on whatever they save it to. Null when the server offers none. */
+  recovery: { code: string; delaySeconds: number } | null;
 }
 
-/** Sign in with a passkey already on this device (or synced to it). The server checks the signature against the key held on chain. */
-export async function signIn(): Promise<Session> {
+/**
+ * New account: the device creates a passkey, this browser makes a recovery code, and the sponsor deploys the account the passkey
+ * controls with the code's PUBLIC half on it. The person is NOT signed in yet: the caller shows the code first and calls
+ * `startSession` once they have saved it, because this is the only moment the code exists.
+ */
+export async function createAccount(name: string): Promise<NewAccount> {
+  const seed = newRecoverySeed();
+  const created = await createPasskey(name);
+  const r = await api.passkeyRegister(created.credentialId, created.publicKeyHex, bytesToHex(recoveryPublicKey(seed)));
+  const session = { kind: "passkey" as const, account: r.account, credentialId: created.credentialId, name: name.trim() || "Landed account", version: r.version ?? 1 };
+  return { session, recovery: r.recovery?.enabled ? { code: formatRecoveryCode(r.account, seed), delaySeconds: r.recovery.delay_seconds } : null };
+}
+
+/** Sign in as `s`. */
+export function startSession(s: Session): void {
+  write(s);
+}
+
+/** Sign in with a passkey already on this device (or synced to it), or with this one if `credentialId` is given. The server checks the signature against the key held on chain. */
+export async function signIn(credentialId?: string): Promise<Session> {
   const { challenge } = await api.passkeyChallenge();
-  const assertion = await signInAssertion(challenge);
+  const assertion = await signInAssertion(challenge, credentialId);
   const r = await api.passkeyLogin({ ...assertion, challenge });
-  const s: Session = { kind: "passkey", account: r.account, credentialId: assertion.credential_id, name: "Landed account" };
+  const s: Session = { kind: "passkey", account: r.account, credentialId: assertion.credential_id, name: "Landed account", version: r.version ?? 1 };
   write(s);
   return s;
 }
@@ -77,6 +94,13 @@ export async function signIn(): Promise<Session> {
 /** For devices with no passkey: a throwaway testnet key kept in this browser. */
 export function startDemoKey(): Session {
   const s: Session = { kind: "demo-key", account: getWallet().public };
+  write(s);
+  return s;
+}
+
+/** Use a saved demo key (see DemoKeyBackup): the same demo account again. */
+export function restoreDemoKey(secret: string): Session {
+  const s: Session = { kind: "demo-key", account: importDemoKey(secret) };
   write(s);
   return s;
 }
@@ -104,7 +128,7 @@ export async function authorize(s: Session, a: Action, onStep?: (label: string) 
     const prep = await api.sponsoredPrepare({ ...a, caller: s.account });
     onStep?.("Waiting for your passkey…");
     const signatures: { index: number; signature_scval: string }[] = [];
-    for (const sg of prep.signers) signatures.push({ index: sg.index, signature_scval: await signPayload(s.credentialId, sg.payload) });
+    for (const sg of prep.signers) signatures.push({ index: sg.index, signature_scval: await signPayload(s.credentialId, sg.payload, s.version ?? 1) });
     onStep?.("Waiting for Stellar to confirm…");
     const done = await api.sponsoredSubmit(prep.xdr, prep.valid_until, signatures);
     return { ...done, appeal_id: prep.appeal_id };

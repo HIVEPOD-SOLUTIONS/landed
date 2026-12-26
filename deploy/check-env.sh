@@ -60,6 +60,16 @@ for k in CHECKER_TRAVEL_S EXAMINER_EVERY_S CHECKER_DEPOSIT UPGRADE_DELAY_S; do
   fi
 done
 
+# --- RECOVERY_DELAY_S: how long a started account recovery waits, in seconds. Empty is read as unset, as Landed reads it.
+if has RECOVERY_DELAY_S; then
+  r="$(value RECOVERY_DELAY_S)"
+  case "$r" in
+    '') ;;
+    *[!0-9]*) fail "RECOVERY_DELAY_S must be a whole number of seconds from 60 to 2592000" ;;
+    *) { [ "$r" -ge 60 ] && [ "$r" -le 2592000 ]; } 2>/dev/null || fail "RECOVERY_DELAY_S must be a whole number of seconds from 60 to 2592000" ;;
+  esac
+fi
+
 # --- PUBLIC_URL: where the outside world reaches this server, if the forwarded headers are not enough.
 if has PUBLIC_URL; then
   case "$(value PUBLIC_URL)" in
@@ -138,7 +148,7 @@ done
 sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$file" | sort -u | while read -r k; do
   case "$k" in
     DOMAIN | PUBLIC_URL | PUSH_SUBJECT | PUSH_EXTRA_HOSTS | CHECKER_TRAVEL_S | EXAMINER_EVERY_S | CHECKER_DEPOSIT | UPGRADE_DELAY_S) ;;
-    ID_DESK | DOJAH_APP_ID | DOJAH_SECRET_KEY | DOJAH_ENV | DOJAH_THRESHOLD | DOJAH_BASE_URL) ;;
+    ID_DESK | DOJAH_APP_ID | DOJAH_SECRET_KEY | DOJAH_ENV | DOJAH_THRESHOLD | DOJAH_BASE_URL | RECOVERY_DELAY_S) ;;
     LANDED_STATE_DIR | LANDED_WASM | API_HOST | API_PORT | API_URL | API_DB | EXAMINER_PORT | EXAMINER_URL | EXAMINER_DB) ;;
     CHECKER_PORT | CHECKER_ID | CHECKER_DB | KEEPER | KEEPER_START_LEDGER | DEMO_MODE | NODE_ENV) ;;
     *) warn "$k is not a setting Landed reads" ;;

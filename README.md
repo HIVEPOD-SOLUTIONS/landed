@@ -28,6 +28,7 @@ Some checks are **hidden tests** with a known answer. They look like any other c
 - **Location proof.** Ask for the photo to be taken within a radius of the place. The phone's location reading is sealed with the answer. A checker whose reading is missing, too vague or too far cannot open its answer, and is charged like one who hid it. A phone's location can be faked, so this raises the cost of lying; it is evidence, not proof.
 - **Appeals.** If you think a final answer is wrong, appeal while the winners' stakes are still held, with a bond of 3 times the fee. A panel of three checkers who answered nothing before decides. If it overturns the answer, the answer is replaced, those who were wrong lose half their stake to the panel, and your bond comes back.
 - **One person, one account.** The contract trusts one key (an ID desk) to say which identity belongs to which checker account, and refuses a second account for the same identity. The desk in this demo is **simulated: it checks nothing**. An optional desk checks a NIN and a live selfie with Dojah's sandbox ([docs/ID-DESK.md](docs/ID-DESK.md); built and tested against a fake, not yet run against Dojah). The desk can withdraw an identity for good.
+- **Getting an account back.** A new account holds up to five passkeys (add a backup device) and has a **recovery code**, made in your browser and shown once. Lose every passkey and the code gets you **the same account** back (same address, balance, deposit and identity) on a new device after a waiting time, which a passkey can cancel. Landed never holds your key, so without a backup passkey or the code nothing can help, and an account made before this has one key and no recovery ([docs/RECOVERY.md](docs/RECOVERY.md); the testnet run is in it).
 - **Who runs what.** The **Network** page lists every role (requester, checker, owner, examiner, ID desk, keeper, sponsor, x402 gateway) with who holds it in this demo, what it can do and what it cannot. The owner, examiner and desk are read from the contract; the keepers, sponsor and gateway are the accounts this server runs. Public addresses only, read-only.
 - **Notifications.** A **bell** in the top bar counts what you have not read and lists it: you were picked for a check, an answer is ready, you were paid or charged, a deadline is close. It needs no permission. Turn on **push** (in **Notifications**) to hear the same without keeping the page open. Standard Web Push, encrypted for your browser, with no notification service of anyone else's in between ([docs/PUSH.md](docs/PUSH.md): what was built, and what was not checked on a real device).
 - **Agents pay with x402.** An AI agent buys a check with one web request, using the stock x402 client on Stellar. Landed's gateway fronts the fee and names the agent as beneficiary, so a refund goes straight back to the agent on chain ([docs/X402.md](docs/X402.md)). To watch it happen, open **For agents** (`#/agent`) in the web app: it plays the agent in your browser with a throwaway testnet key and shows each step of the `402`.
@@ -175,6 +176,9 @@ The examiner cannot turn a real check into a test afterwards: no answer and salt
 POST /v1/checks                 ask: who, where, the question, the fee, consent
 POST /v1/actions/tx             an unsigned transaction for a classic account to sign
 POST /v1/sponsored/prepare      the same for a passkey account (the sponsor pays the fee)
+GET  /v1/accounts/:account      a passkey account: its passkeys, whether it has a recovery code, any recovery waiting
+POST /v1/accounts/:account/prepare  change it: add or remove a passkey, set or cancel the recovery code, start a recovery
+POST /v1/accounts/:account/finish-recovery  complete a recovery whose waiting time is over (the server also does it by itself)
 GET  /v1/checks/:id             the live state, the checkers, the photos, the timeline
 GET  /v1/results/:id            the short answer: {"status":"final","answer":"yes","settled":true,"proof":{"tx":"…"}}
 POST /v1/agent/checks           buy a check with x402: 402 with the price, then pay and send it again
@@ -276,7 +280,8 @@ npm run evidence -- --summaries-only       # rewrite the summaries from the save
 
 ```
 contracts/landed/           the check contract (Rust) and its tests
-contracts/passkey-account/  WebAuthn (P-256) smart account: one passkey, one account
+contracts/passkey-account/  WebAuthn (P-256) smart account: one passkey, one account (the first version, still used by older accounts)
+contracts/passkey-account-v2/  the same with up to five passkeys and a recovery code (new accounts)
 contracts/multisig-account/ M-of-N account that can own the contract
 contracts/milestone-escrow/ EXAMPLE: an escrow that pays a seller when Landed says yes
 packages/shared/            types, hashes, the draw chain and tickets, the location rule, the ID desk, chain client, the demo's made-up world, node helpers
@@ -307,7 +312,7 @@ To rebuild the contract you need Rust, the `wasm32v1-none` target and [stellar-c
 - **x402: one fee is at risk and only simple accounts pay.** The gateway fronts the fee before the agent's payment settles, so a payer who empties their account in the seconds between the two costs the gateway one fee. Only G accounts can pay. The token is a test token. Not tried with a third party's facilitator ([docs/X402.md](docs/X402.md)).
 - **Passkeys, the camera and the location were tested with software stand-ins** (Chrome's virtual authenticator, fake camera device and emulated position), not with a physical phone. `./landed phone` and `#/phone-check` are there so that can be done in minutes; the results table in [docs/PHONE-TEST.md](docs/PHONE-TEST.md) is empty until someone does it.
 - **No mainnet.** Not built.
-- **The passkey account is not audited**, has one key and no recovery.
+- **The passkey account is not audited.** An account made before 26 December 2026 has one key and no recovery. A newer one can be recovered with a backup passkey or its recovery code, which is a bearer secret (whoever holds it can start a recovery, and only a passkey that still works can cancel one); [docs/RECOVERY.md](docs/RECOVERY.md) says what that does and does not cover.
 - **Ownership and pausing use an unreleased OpenZeppelin Stellar Contracts commit**, because no release supports `soroban-sdk` 30 yet.
 - **No user research yet.** The interviews in `docs/INTERVIEWS.md` are not done. The fee, stake and penalty sizes are assumptions.
 - The name "Landed" was checked on 23 December 2026: other uses exist (landed.com, npm `landed`). No trademark search was done.

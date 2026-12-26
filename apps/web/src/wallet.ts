@@ -49,3 +49,26 @@ export function resetWallet(): void {
   }
   cached = null;
 }
+
+/** The demo key's secret, to keep somewhere: the only way to open the same demo account in another browser. TESTNET ONLY. */
+export function exportDemoKey(): string {
+  cached ??= load();
+  return cached.secret();
+}
+
+/** Use a saved demo key instead of this browser's. Says, in plain words, if it is not a Stellar secret key. Returns the account. */
+export function importDemoKey(secret: string): string {
+  let kp: Keypair;
+  try {
+    kp = Keypair.fromSecret(secret.trim());
+  } catch {
+    throw new Error("That is not a Stellar secret key. It starts with S and is 56 characters long.");
+  }
+  try {
+    localStorage.setItem(KEY, kp.secret());
+  } catch {
+    /* a private window: the key lasts for this tab only */
+  }
+  cached = kp;
+  return kp.publicKey();
+}

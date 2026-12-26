@@ -1301,6 +1301,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "passkey-account-v2"
+version = "0.2.0"
+dependencies = [
+ "ed25519-dalek",
+ "p256",
+ "rand_core",
+ "sha2",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"

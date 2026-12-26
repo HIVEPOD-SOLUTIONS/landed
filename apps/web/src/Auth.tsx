@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { ApiFailure } from "./api";
-import { createAccount, passkeySupported, signIn, startDemoKey } from "./session";
+import { createAccount, passkeySupported, signIn, startDemoKey, startSession, type NewAccount } from "./session";
 import { passkeyProblemText } from "./passkey";
+import { RecoverAccount } from "./RecoverAccount";
+import { RecoveryCodeCard } from "./RecoveryCodeCard";
 import { Busy, Notice } from "./ui";
 
 const message = (e: unknown, fallback: string) => {
@@ -15,14 +17,26 @@ export function Auth({ onDone }: { onDone?: () => void }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<"create" | "signin" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** An account just made, whose recovery code is on screen: nobody is signed in until it has been saved. */
+  const [fresh, setFresh] = useState<NewAccount | null>(null);
+  const [recovering, setRecovering] = useState(false);
   const supported = passkeySupported();
 
   async function run(kind: "create" | "signin") {
     setBusy(kind);
     setError(null);
     try {
-      if (kind === "create") await createAccount(name);
-      else await signIn();
+      if (kind === "create") {
+        const made = await createAccount(name);
+        if (made.recovery) {
+          setFresh(made);
+          return;
+        }
+        // A server with no recovery has no code to show.
+        startSession(made.session);
+      } else {
+        await signIn();
+      }
       onDone?.();
     } catch (e) {
       setError(message(e, kind === "create" ? "Could not create the account." : "Could not sign in."));
@@ -42,6 +56,23 @@ export function Auth({ onDone }: { onDone?: () => void }) {
     );
   }
 
+  if (fresh?.recovery) {
+    return (
+      <RecoveryCodeCard
+        code={fresh.recovery.code}
+        account={fresh.session.account}
+        delaySeconds={fresh.recovery.delaySeconds}
+        continueLabel="Continue to my account"
+        onSaved={() => {
+          startSession(fresh.session);
+          onDone?.();
+        }}
+      />
+    );
+  }
+
+  if (recovering) return <RecoverAccount onDone={onDone} onBack={() => setRecovering(false)} />;
+
   return (
     <div className="grid-2 auth-grid">
       <section className="panel stack-16" aria-labelledby="signin-h">
@@ -52,12 +83,15 @@ export function Auth({ onDone }: { onDone?: () => void }) {
         <button className="btn btn-primary btn-block" onClick={() => run("signin")} disabled={busy !== null} aria-busy={busy === "signin"}>
           {busy === "signin" ? <Busy label="Waiting for your passkey…" /> : "Sign in with a passkey"}
         </button>
+        <div>
+          <button type="button" className="text-action" onClick={() => setRecovering(true)} disabled={busy !== null} data-testid="lost-passkey">Lost your passkey?</button>
+        </div>
       </section>
 
       <form className="panel stack-16" aria-labelledby="create-h" onSubmit={(e) => { e.preventDefault(); void run("create"); }}>
         <div className="stack-8">
           <h2 id="create-h" className="section-heading">New to Landed?</h2>
-          <p className="small">Create an account with a passkey, to ask questions or to be a checker. It becomes a smart account on Stellar that only your passkey controls. You need no XLM: a sponsor pays the network fees.</p>
+          <p className="small">Create an account with a passkey, to ask questions or to be a checker. It becomes a smart account on Stellar that only your passkeys control. You need no XLM: a sponsor pays the network fees. You get a recovery code to keep, in case you lose the passkey.</p>
         </div>
         <label className="field" htmlFor="acct-name">
           <span className="label">Name for this passkey (optional)</span>
@@ -81,7 +115,7 @@ export function Auth({ onDone }: { onDone?: () => void }) {
         . It is a throwaway testnet key kept in this browser, not protected by a passkey.
       </div>
       <p className="caption" style={{ gridColumn: "1 / -1" }}>
-        Testnet only. Passkey accounts are not audited and have one key with no recovery: if you delete the passkey, the account cannot be used again. Tested with Chrome's virtual authenticator, not yet with a physical sensor.
+        Testnet only. Passkey accounts are not audited. A new account can hold backup passkeys and has a recovery code; Landed never holds your key, so without a backup passkey or the code, losing the passkey ends the account. An account made before recovery existed has one passkey and no recovery. Tested with Chrome's virtual authenticator, not yet with a physical sensor.
       </p>
     </div>
   );

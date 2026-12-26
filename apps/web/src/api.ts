@@ -32,6 +32,8 @@ export interface Info {
     identity: boolean;
     /** Which ID desk this server runs and what the page must ask for. Absent from a server that predates the choice: simulated. */
     identity_desk?: { label: string; needs_selfie: boolean; id_name: string; simulated: boolean; checks?: string };
+    /** Account recovery: how long a started recovery waits, and how many passkeys one account holds. Absent from a server that predates it. */
+    recovery?: { delay_seconds: number; max_passkeys: number };
     private_draw: boolean;
     location: boolean;
     appeals: { bond_multiple: number; window_seconds: string; panel: number };
@@ -242,6 +244,20 @@ export interface Roles {
   gateway: string;
 }
 
+/** A passkey account, read from the chain (GET /v1/accounts/:account). */
+export interface AccountStatus {
+  account: string;
+  /** 1: one passkey, no recovery (made before recovery existed). 2: up to `max_passkeys` passkeys and a recovery code. */
+  version: 1 | 2;
+  /** SHA-256 of each passkey's credential id, hex. Null for a version 1 account, which does not store one. */
+  passkeys: { id: string | null }[];
+  max_passkeys: number;
+  recovery: { enabled: boolean; delay_seconds: number | null };
+  /** A started recovery: this passkey replaces all the others at `ready_at` (ledger time, seconds). */
+  pending: { signer: string; ready_at: number } | null;
+  server_time: number;
+}
+
 export interface IdentityProof {
   identity: string;
   expires_at: string;
@@ -379,9 +395,16 @@ export const api = {
   /** Opening a sealed answer needs no signature: the salt is the proof. The photo goes with it. */
   reveal: (id: string, b: { checker: string; yes: boolean; salt: string; evidence_hash: string; data?: string } & Partial<ReadingBody>) => req<Tx & { evidence_stored: boolean; evidence_note: string | null }>("POST", `/v1/checks/${id}/reveal`, b),
   evidence: (b: { check_id: string; checker: string; data: string }) => req<{ hash: string; url: string }>("POST", "/v1/evidence", b),
-  passkeyRegister: (credentialId: string, publicKeyHex: string) => req<{ account: string; created: boolean; explorer_url: string }>("POST", "/v1/passkeys/register", { credential_id: credentialId, public_key: publicKeyHex }),
+  /** `recoveryKeyHex` is the public half of the recovery code the browser made (64 hex characters); the secret never leaves the browser. */
+  passkeyRegister: (credentialId: string, publicKeyHex: string, recoveryKeyHex?: string) =>
+    req<{ account: string; created: boolean; version?: 1 | 2; recovery?: { enabled: boolean; delay_seconds: number }; explorer_url: string }>("POST", "/v1/passkeys/register", { credential_id: credentialId, public_key: publicKeyHex, ...(recoveryKeyHex ? { recovery_key: recoveryKeyHex } : {}) }),
   passkeyChallenge: () => req<{ challenge: string }>("POST", "/v1/passkeys/challenge", {}),
-  passkeyLogin: (b: { credential_id: string; challenge: string; authenticator_data: string; client_data_json: string; signature: string }) => req<{ account: string; explorer_url: string }>("POST", "/v1/passkeys/login", b),
+  passkeyLogin: (b: { credential_id: string; challenge: string; authenticator_data: string; client_data_json: string; signature: string; user_handle?: string }) => req<{ account: string; version?: 1 | 2; explorer_url: string }>("POST", "/v1/passkeys/login", b),
+  // --- account recovery (services/api/src/accounts.ts, docs/RECOVERY.md) ---
+  account: (account: string) => req<AccountStatus>("GET", `/v1/accounts/${account}`),
+  /** A change to the account (add or remove a passkey, set or cancel the recovery code, start a recovery): sign what comes back, then send it with `sponsoredSubmit`. */
+  accountPrepare: (account: string, b: Record<string, unknown>) => req<SponsoredPrep>("POST", `/v1/accounts/${account}/prepare`, b),
+  finishRecovery: (account: string) => req<Tx>("POST", `/v1/accounts/${account}/finish-recovery`, {}),
   // --- demo only ---
   walletPrepare: (pub: string) => req<{ needs_trustline: boolean; xdr?: string; network_passphrase?: string }>("POST", "/demo/wallet/prepare", { public: pub }),
   walletFund: (pub: string) => req<{ funded: boolean; balance: string }>("POST", "/demo/wallet/fund", { public: pub }),

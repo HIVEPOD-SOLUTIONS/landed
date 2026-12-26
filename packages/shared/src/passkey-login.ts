@@ -21,6 +21,11 @@ export function passkeySalt(credentialId: string): Buffer {
   return createHash("sha256").update(SALT_PREFIX + credentialId).digest();
 }
 
+/** The id a v2 passkey account stores for a passkey: SHA-256 of the credential id's raw bytes (what the browser's rawId holds). */
+export function credentialKeyId(credentialId: string): Buffer {
+  return createHash("sha256").update(fromBase64Url(credentialId)).digest();
+}
+
 /** The address a contract deployed by `deployer` with `salt` will have on this network. */
 export function contractAddress(deployer: string, salt: Buffer, networkPassphrase: string): string {
   const preimage = xdr.HashIdPreimage.envelopeTypeContractId(

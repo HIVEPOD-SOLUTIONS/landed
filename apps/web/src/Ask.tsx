@@ -5,6 +5,8 @@ import { currentReading, whyNoReading } from "./location";
 import { Badge, Busy, HeroAmount, Notice, Row, Skeleton, StatusPill, mmss, short, tok } from "./ui";
 import { KeyIcon } from "./icons";
 import { Notifications } from "./Notifications";
+import { DemoKeyBackup } from "./DemoKeyBackup";
+import { RecoveryCard } from "./RecoveryCard";
 import { authorize, getTestTokens, newDemoKey, signOut, type Session } from "./session";
 
 const fail = (e: unknown, fallback: string): string =>
@@ -74,8 +76,10 @@ export function AccountPanel({ info, session, onBalance }: { info: Info | null; 
         )}
         <button className="btn btn-ghost" onClick={signOut}>Sign out</button>
       </div>
+      {session.kind === "demo-key" && <DemoKeyBackup />}
       {msg && <Notice kind="info">{msg}</Notice>}
     </section>
+    {session.kind === "passkey" && <RecoveryCard info={info} session={session} />}
     <Notifications info={info} session={session} />
     </>
   );

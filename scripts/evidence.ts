@@ -168,6 +168,7 @@ const SHOWS: Record<Scenario, string> = {
   location: "A check that asks for the photo to be taken at the place. A checker who reports a faraway location cannot open its answer and is charged like one who hid it.",
   appeal: "Two liars agree on a wrong answer and are paid. The requester appeals; a panel of three fresh checkers puts it right, the liars pay, the bond comes back.",
   x402: "An agent buys a check with one web request, paying with the stock x402 client. The gateway fronts the fee and names the agent as beneficiary.",
+  recovery: "An account survives losing its passkey: a backup passkey, a replaced recovery code, a recovery cancelled by a passkey, then every passkey lost and the account recovered with the code. Same address, same balance.",
 };
 
 /** The one transaction that best stands for a scenario: where its check was settled, else its first step. */
