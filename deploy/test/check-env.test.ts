@@ -43,6 +43,7 @@ describe("deploy/check-env.sh", () => {
       [".landed.example.com", /not a valid host name/],
       ["landed..example.com", /not a valid host name/],
       ["landed.example.com.", /not a valid host name/],
+      ["203.0.113.7", /IP address.*sslip\.io/],
       ["", /missing or empty/],
     ];
     for (const [domain, why] of cases) {
@@ -53,13 +54,12 @@ describe("deploy/check-env.sh", () => {
     expect(check("CHECKER_TRAVEL_S=10\n").out).toMatch(/DOMAIN is missing/);
   });
 
-  it("warns, without failing, about a DOMAIN that cannot work in public", () => {
-    for (const [domain, why] of [["localhost", /localhost/], ["203.0.113.7", /IP address/]] as const) {
-      const r = check(`DOMAIN=${domain}\n`);
-      expect(r.status, domain).toBe(0);
-      expect(r.out, domain).toMatch(why);
-    }
+  it("warns, without failing, about localhost, and takes an IP address as a name only through sslip.io", () => {
+    const r = check("DOMAIN=localhost\n");
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/localhost/);
     expect(check("DOMAIN=203.0.113.7.sslip.io\n").out).not.toMatch(/WARN|FAIL/);
+    expect(check("DOMAIN=203-0-113-7.sslip.io\n").status).toBe(0);
   });
 
   it("uses the last line that sets a name, as the container does", () => {

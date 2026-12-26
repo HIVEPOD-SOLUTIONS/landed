@@ -9,10 +9,11 @@ const SCRIPT = fileURLToPath(new URL("../wait-for-landed.sh", import.meta.url));
 
 /**
  * Run the script with a fake `curl` and a fake `docker` first on the PATH.
- * - curl answers on its Nth public call (`okAfter`), never if that is 0; a call that skips DNS (--resolve) answers when `caddyLocal`.
- * - docker says what `state` and `health` are, and prints a marker for each log it is asked for.
+ * - curl answers on its Nth public call (`okAfter`), never if that is 0, and otherwise fails with status `rc` (7: refused);
+ *   a call that skips DNS (--resolve) answers when `caddyLocal`.
+ * - docker says what `state` and `health` are, and prints a marker for each log it is asked for, Caddy's with `caddyLog` after it.
  */
-function run(o: { okAfter?: number; caddyLocal?: boolean; health?: string; env?: Record<string, string> }): { status: number; out: string; seconds: number } {
+function run(o: { okAfter?: number; caddyLocal?: boolean; health?: string; rc?: number; caddyLog?: string; env?: Record<string, string> }): { status: number; out: string; seconds: number } {
   const dir = mkdtempSync(join(tmpdir(), "landed-wait-"));
   const fake = (name: string, body: string) => {
     writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
@@ -23,13 +24,13 @@ function run(o: { okAfter?: number; caddyLocal?: boolean; health?: string; env?:
     `case "$*" in *--resolve*) [ "$FAKE_LOCAL" = 1 ] && exit 0; exit 7;; esac
 n=$(cat "${dir}/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${dir}/n"
 [ "$FAKE_OK_AFTER" -gt 0 ] && [ "$n" -ge "$FAKE_OK_AFTER" ] && exit 0
-exit 7`,
+exit "$FAKE_RC"`,
   );
   fake(
     "docker",
     `case "$*" in
   *"ps -q"*) echo abc123 ;;
-  *"logs"*"caddy"*) echo "LOG caddy" ;;
+  *"logs"*"caddy"*) echo "LOG caddy $FAKE_CADDY_LOG" ;;
   *"logs"*"--tail 1"*) echo "landed-1  | the last line" ;;
   *"logs"*) echo "LOG landed" ;;
   *" ps"*) echo "PS OUTPUT" ;;
@@ -48,6 +49,8 @@ esac`,
       FAKE_OK_AFTER: String(o.okAfter ?? 0),
       FAKE_LOCAL: o.caddyLocal ? "1" : "0",
       FAKE_HEALTH: o.health ?? "starting",
+      FAKE_RC: String(o.rc ?? 7),
+      FAKE_CADDY_LOG: o.caddyLog ?? "",
       ...o.env,
     },
   });
@@ -83,6 +86,20 @@ describe("deploy/wait-for-landed.sh", () => {
     const r = run({ health: "healthy", caddyLocal: true, env: { WAIT_S: "1" } });
     expect(r.status).toBe(1);
     expect(r.out).toMatch(/problem is outside it: DOMAIN's DNS.*ports 80 and 443/);
+  });
+
+  it("says the certificate is not trusted, not DNS, when curl refuses it (an IP address as DOMAIN gets Caddy's own certificate)", () => {
+    // Caddy answers on this machine (caddyLocal), so only curl's status 60 tells this apart from a firewall problem.
+    const r = run({ health: "healthy", caddyLocal: true, rc: 60, env: { WAIT_S: "1" } });
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/certificate that is not trusted.*<ip>\.sslip\.io/);
+    expect(r.out).not.toMatch(/DNS|firewall/);
+  });
+
+  it("says the same when Caddy's own log shows it made the certificate itself", () => {
+    const r = run({ health: "healthy", rc: 35, caddyLog: '"certificate obtained successfully","issuer":"local"', env: { WAIT_S: "1" } });
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/certificate that is not trusted/);
   });
 
   it("points at Caddy's certificate when Landed is healthy and Caddy does not answer", () => {

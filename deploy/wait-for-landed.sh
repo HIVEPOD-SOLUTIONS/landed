@@ -27,7 +27,9 @@ say_at="$SAY_S"
 echo "Waiting up to $((WAIT_S / 60)) minutes for $url ..."
 while :; do
   elapsed=$(( $(date +%s) - start ))
-  if curl -fsS --connect-timeout 5 --max-time 8 "$url" >/dev/null 2>&1; then
+  curl -fsS --connect-timeout 5 --max-time 8 "$url" >/dev/null 2>&1
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
     echo "Landed answered after ${elapsed}s"
     exit 0
   fi
@@ -41,8 +43,12 @@ done
 
 echo "ERROR: $url did not answer in ${WAIT_S}s. Landed is $(state)."
 # Is Landed itself fine and only the public side broken? Ask Caddy from this machine, which skips DNS and the firewall.
+# curl's last status (rc) says how the public try failed: 60 and 51 are a certificate it does not trust, which is what
+# Caddy's own certificate looks like (its log says "issuer":"local": DOMAIN is an IP address, localhost or a .local name).
 if [ "$(health)" != "healthy" ]; then
   echo "Landed is not healthy yet or has stopped: read its log below (friendbot or the Stellar RPC out of reach, or too little memory)."
+elif [ "$rc" -eq 60 ] || [ "$rc" -eq 51 ] || $COMPOSE logs --no-color --tail 200 caddy 2>/dev/null | grep -q '"issuer":"local"'; then
+  echo "Landed is healthy and Caddy answers, but with a certificate that is not trusted: Caddy made it itself because no public authority issues one for this DOMAIN (an IP address, localhost, or a name ending in .local or .internal). Set DOMAIN in .env.vm to a real host name, or <ip>.sslip.io (203.0.113.7.sslip.io for 203.0.113.7), and deploy again."
 elif curl -fsSk --connect-timeout 5 --max-time 8 --resolve "${DOMAIN}:443:127.0.0.1" "$url" >/dev/null 2>&1; then
   echo "Landed is healthy and Caddy answers on this machine, so the problem is outside it: DOMAIN's DNS must point at this VM, and ports 80 and 443 must be open in the cloud firewall."
 else

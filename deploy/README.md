@@ -124,9 +124,9 @@ that looks like a Stellar secret key in it. It never prints a value from the fil
 
 ## If the deploy waits and then fails
 
-The workflow's wait says what it found: Landed itself (not healthy, restarting, out of memory), Caddy's certificate (Landed is
-healthy but Caddy does not answer), or the outside (Caddy answers on the VM but not from the internet). Then it prints Landed's and
-Caddy's logs. To look yourself, on the VM:
+The workflow's wait says what it found: Landed itself (not healthy, restarting, out of memory), a certificate nobody trusts (Caddy
+answers, but with one it made itself), Caddy's certificate (Landed is healthy but Caddy does not answer), or the outside (Caddy
+answers on the VM but not from the internet). Then it prints Landed's and Caddy's logs. To look yourself, on the VM:
 
 ```bash
 cd ~/landed
@@ -135,8 +135,10 @@ docker compose -f docker-compose.cd.yml --env-file .env.vm logs --tail 40 landed
 docker compose -f docker-compose.cd.yml --env-file .env.vm logs --tail 30 caddy
 ```
 
-The usual causes, most likely first: the domain's DNS does not point at the VM, or ports 80 and 443 are closed in the cloud firewall
-(Caddy cannot get its certificate, though Landed is fine); the VM cannot reach `friendbot.stellar.org` or `soroban-testnet.stellar.org`;
+The usual causes, most likely first: `DOMAIN` is a bare IP address (Landed is fine and Caddy's log says `"issuer":"local"`: no public
+authority issues a certificate for an IP, so Caddy makes its own and the wait's `curl` refuses it; `check-env.sh` now refuses an IP, and
+the fix is `DOMAIN=<ip>.sslip.io` in `.env.vm`); the domain's DNS does not point at the VM, or ports 80 and 443 are closed in the cloud
+firewall (Caddy cannot get its certificate, though Landed is fine); the VM cannot reach `friendbot.stellar.org` or `soroban-testnet.stellar.org`;
 the VM has under 2 GB of memory. Nothing is lost when a deploy fails: the volume keeps what the first start made, so run `deploy` again.
 
 ## Check it
