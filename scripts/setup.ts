@@ -35,6 +35,7 @@ import {
   personIdentity,
   signAttestation,
   simulatedChain,
+  simulatedName,
   deployContract,
   deployedDataLayout,
   ensureAssetContract,
@@ -234,7 +235,7 @@ export async function setup(opts: { fresh?: boolean; newContract?: boolean } = {
   const dep = await deployContract(server, { admin: accounts.admin, examiner: accounts.examiner.public, tokenId, rules: DEMO_RULES, upgradeDelaySeconds });
   log(`deployed the Landed check contract ${dep.contractId} (wasm ${dep.wasmHash.slice(0, 12)}…)`);
 
-  const checkers: SimulatedChecker[] = checkerKeys.map((c, i) => ({ id: c.id, name: `Checker ${c.id} (simulated)`, account: c.kp, zone: DEMO_ZONES[0]!.id, port: CHECKER_PORT_BASE + i }));
+  const checkers: SimulatedChecker[] = checkerKeys.map((c, i) => ({ id: c.id, name: simulatedName(c.id), account: c.kp, zone: DEMO_ZONES[0]!.id, port: CHECKER_PORT_BASE + i }));
   const state: LandedState = {
     version: 2,
     product: "checks",

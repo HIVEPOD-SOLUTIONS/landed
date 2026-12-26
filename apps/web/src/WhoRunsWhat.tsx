@@ -123,6 +123,17 @@ export function WhoRunsWhat() {
       cannot: deskCannot(roles?.desk),
     },
     {
+      id: "guardian",
+      name: "Guardian",
+      who: (
+        <span className="small">
+          Anyone an account's owner names, in <a href="#/ask">Your account</a>. A guardian is itself a Landed passkey account, so a requester or a checker can be one.
+        </span>
+      ),
+      does: "Approves a new passkey for a friend's account, from its own passkey, when the friend has lost every passkey and the recovery code. When enough of the friend's guardians have approved (the threshold the friend chose), a recovery starts and waits.",
+      cannot: "Do anything else to the account or move its money. One guardian alone cannot start a recovery unless the friend set the threshold to one, and a passkey of the account can cancel what they start.",
+    },
+    {
       id: "keeper",
       name: "Keeper",
       who: !roles ? (failed ? unknown : null) : (
@@ -167,7 +178,7 @@ export function WhoRunsWhat() {
       <div className="stack-8">
         <h2 id="roles-h" className="section-heading">Who runs what</h2>
         <p className="small">
-          Every role in Landed: who holds it in this demo, what it can do, and what it cannot. Requesters and checkers are people. The owner, examiner and ID desk are named in the contract. The keepers, sponsor and gateway are accounts this server runs. Read from the contract and this server; nothing here changes anything.
+          Every role in Landed: who holds it in this demo, what it can do, and what it cannot. Requesters and checkers are people. Guardians are accounts a person names for their own account. The owner, examiner and ID desk are named in the contract. The keepers, sponsor and gateway are accounts this server runs. Read from the contract and this server; nothing here changes anything.
         </p>
       </div>
       {failed && <Notice kind="warn">The addresses could not be loaded just now. The roles are described below.</Notice>}

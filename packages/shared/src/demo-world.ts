@@ -15,6 +15,32 @@ export const DEMO_ZONES: DemoZone[] = [
   { id: 2, name: "Lagos · Yaba", note: "People only. A check needs at least two people registered here." },
 ];
 
+/**
+ * The names of the demo's seven simulated checkers: common Nigerian first names (Igbo, Yoruba, Hausa, Ijaw) with a surname initial, as a
+ * marketplace shows a person. They are made up and point at nobody. A name still ends in " (simulated)": that is what the check page, the
+ * timeline and the Network page show beside it, and it must stay, because these are programs and not people.
+ */
+export const SIMULATED_CHECKER_NAMES: Record<string, string> = {
+  A: "Adaeze N.",
+  B: "Tunde A.",
+  C: "Ibrahim S.",
+  D: "Funmilayo O.",
+  E: "Emeka U.",
+  F: "Hauwa M.",
+  G: "Ebiere T.",
+};
+
+/** The stored name of simulated checker `id`, with the suffix that says what it is. */
+export const simulatedName = (id: string): string => `${SIMULATED_CHECKER_NAMES[id] ?? `Checker ${id}`} (simulated)`;
+
+/**
+ * State saved before these names existed holds "Checker A (simulated)". Give those the new names when it is loaded, so a server that already
+ * runs does not need its saved state rewritten. A name that is anything else (one a person chose) is left as it is.
+ */
+export function withSimulatedNames<T extends { id: string; name: string }>(checkers: T[]): T[] {
+  return checkers.map((c) => (/^Checker [A-Z] \(simulated\)$/.test(c.name) ? { ...c, name: simulatedName(c.id) } : c));
+}
+
 export interface DemoPlace {
   id: string;
   zone: number;

@@ -24,6 +24,7 @@ import { addr, bytes, u64 } from "./encoding.js";
 import { getAccountSteady, submitAndConfirm } from "./submit.js";
 import { FRIENDBOT, NETWORK_PASSPHRASE, TESTNET_RPC } from "./constants.js";
 import { LandedChain, rulesScVal } from "./chain.js";
+import { withSimulatedNames } from "./demo-world.js";
 import { tuneNetwork } from "./network.js";
 import type { Rules } from "./types.js";
 
@@ -109,6 +110,7 @@ export function loadState(): LandedState {
   if (!existsSync(STATE_FILE)) throw new Error(`No ${STATE_FILE}. Run \`./landed\` (or \`npm run setup\`) first.`);
   const s = JSON.parse(readFileSync(STATE_FILE, "utf8")) as LandedState;
   if (s.product !== "checks") throw new Error(`${STATE_FILE} belongs to the payout product, not to checks. Run \`npm run setup\` to set it aside and start fresh.`);
+  s.checkers = withSimulatedNames(s.checkers);
   return s;
 }
 
