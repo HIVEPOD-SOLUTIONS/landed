@@ -2,7 +2,7 @@ import { Account, Asset, Keypair, Operation, TransactionBuilder, Contract, BASE_
 import { describe, expect, it } from "vitest";
 import type { CheckView, Rules, SlotView } from "@landed/shared";
 import { NETWORK_PASSPHRASE, ONE, StrKeyHelpers } from "./helpers.js";
-import { SCENARIOS, bytesHex, cleanText, deadlineLabel, derivedStatus, describeEvent, headline, planFor, reliability, sniffImage, transactionAllowed, type IndexedEvent } from "../src/logic.js";
+import { SCENARIOS, bytesHex, cleanText, deadlineLabel, derivedStatus, describeEvent, headline, planFor, readAgain, readProfiles, reliability, sniffImage, transactionAllowed, type IndexedEvent } from "../src/logic.js";
 
 const CONTRACT = StrKeyHelpers.contract(0x11);
 const TOKEN = StrKeyHelpers.contract(0x22);
@@ -235,5 +235,85 @@ describe("private draws, appeals and locations in plain words", () => {
     expect(headline(final, appeal("Overturned"))).toBe("A panel overturned the first answer. The answer is now no.");
     expect(headline(final, appeal("Upheld"))).toContain("agreed");
     expect(headline(check({ status: "Sealing", appealOf: "cd".repeat(32), panel: 3, slots: [slot({}), slot({}), slot({})] }))).toContain("panel of three");
+  });
+});
+
+describe("reading the chain when the network is unsteady", () => {
+  const netFail = () => Object.assign(new TypeError("fetch failed"), { cause: { code: "ETIMEDOUT" } });
+  const noWait = { sleep: async () => {} };
+
+  it("readAgain tries a read once more when the network failed, and returns the second answer", async () => {
+    let calls = 0;
+    const waits: number[] = [];
+    const v = await readAgain(
+      async () => {
+        calls += 1;
+        if (calls === 1) throw netFail();
+        return "rules";
+      },
+      { sleep: async (ms) => void waits.push(ms) },
+    );
+    expect(v).toBe("rules");
+    expect(calls).toBe(2);
+    expect(waits).toEqual([300]);
+  });
+
+  it("readAgain gives up after the second failure, with that failure", async () => {
+    let calls = 0;
+    await expect(
+      readAgain(async () => {
+        calls += 1;
+        throw netFail();
+      }, noWait),
+    ).rejects.toThrow("fetch failed");
+    expect(calls).toBe(2);
+  });
+
+  it("readAgain throws the contract's own 'no' at once, without a second try", async () => {
+    let calls = 0;
+    await expect(
+      readAgain(async () => {
+        calls += 1;
+        throw new Error("HostError: Error(Contract, #5)");
+      }, noWait),
+    ).rejects.toThrow("Error(Contract, #5)");
+    expect(calls).toBe(1);
+  });
+
+  it("readProfiles returns every profile when all reads work", async () => {
+    const out = await readProfiles(["A", "B"], async (a) => ({ who: a }), new Map(), noWait);
+    expect(out).toEqual([{ who: "A" }, { who: "B" }]);
+  });
+
+  it("readProfiles keeps a checker whose read the network failed twice, as it was last seen, instead of dropping it", async () => {
+    const last = new Map([["B", { who: "B", seen: "before" }]]);
+    const out = await readProfiles(
+      ["A", "B", "C"],
+      async (a) => {
+        if (a === "A") return { who: "A", seen: "now" };
+        throw netFail();
+      },
+      last,
+      noWait,
+    );
+    expect(out).toEqual([{ who: "A", seen: "now" }, { who: "B", seen: "before" }, null]); // C was never seen: nothing to keep
+  });
+
+  it("readProfiles leaves out an address the contract says is no checker, even if it was seen before", async () => {
+    const out = await readProfiles(["A"], async () => { throw new Error("HostError: Error(Contract, #3)"); }, new Map([["A", { who: "A" }]]), noWait);
+    expect(out).toEqual([null]);
+  });
+
+  it("readProfiles reads all addresses at the same time, not one after another", async () => {
+    let running = 0;
+    let most = 0;
+    await readProfiles(["A", "B", "C", "D"], async (a) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 10));
+      running -= 1;
+      return a;
+    }, new Map(), noWait);
+    expect(most).toBe(4);
   });
 });

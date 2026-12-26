@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ApiFailure, type CheckerRow, type Info } from "./api";
 import { Badge, Notice, Row, Skeleton, mmss, short, tok } from "./ui";
 import { BlockIcon, CheckIcon, ClockIcon, ExternalIcon } from "./icons";
+import { WhoRunsWhat } from "./WhoRunsWhat";
 
 type Data = Awaited<ReturnType<typeof api.checkers>>;
 
@@ -43,7 +44,7 @@ export function Network({ info }: { info: Info | null }) {
     <>
       <header className="stack-8">
         <h1 className="page-heading">The network</h1>
-        <p className="support">Read from the contract every few seconds.</p>
+        <p className="support">Read from the contract every few seconds. Below the checkers: who runs the contract, the examiner, the ID desk, the keepers and the sponsor.</p>
       </header>
 
       {data.zones.map((z) => {
@@ -83,6 +84,8 @@ export function Network({ info }: { info: Info | null }) {
           </section>
         );
       })}
+
+      <WhoRunsWhat />
 
       <section className="panel stack-16" aria-labelledby="rep-h">
         <h2 id="rep-h" className="section-heading">How reliability is worked out</h2>

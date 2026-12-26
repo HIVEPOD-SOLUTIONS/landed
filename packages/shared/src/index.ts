@@ -8,6 +8,7 @@ export * from "./identity.js";
 export * from "./desk.js";
 export * from "./demo-world.js";
 export * from "./chain.js";
+export * from "./network.js";
 export * from "./node.js";
 export * from "./sqlite.js";
 export * from "./passkey.js";

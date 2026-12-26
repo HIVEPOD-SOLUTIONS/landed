@@ -3,7 +3,7 @@
 // transactions the API will relay. No I/O here, so all of it is unit-tested.
 
 import { Address, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
-import { formatUnits, type AppealView, type CheckView, type Status, type Tier } from "@landed/shared";
+import { formatUnits, isNetworkError, type AppealView, type CheckView, type Status, type Tier } from "@landed/shared";
 
 export interface IndexedEvent {
   name: string;
@@ -289,4 +289,44 @@ export function sniffImage(b: Uint8Array): "image/jpeg" | "image/png" | "image/w
   if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
   if (b.length > 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "image/webp";
   return null;
+}
+
+// ---------------------------------------------------------------- reading the chain when the network is unsteady
+
+interface ReadOptions {
+  /** Wait before the second try. */
+  waitMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Run a read of the chain. If the NETWORK fails (a connect that timed out, a request that was aborted), try once more
+ * after a short wait: a read does no harm twice. Anything else, such as the contract's own "no", is thrown at once.
+ */
+export async function readAgain<T>(read: () => Promise<T>, o: ReadOptions = {}): Promise<T> {
+  try {
+    return await read();
+  } catch (e) {
+    if (!isNetworkError(e)) throw e;
+    await (o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(o.waitMs ?? 300);
+    return await read();
+  }
+}
+
+/**
+ * Read each checker's record, all at once. A read the network failed is tried once more, and if it fails again the record
+ * from the last good read (`last`) is used. Dropping the checker instead made a whole zone look short of checkers ("only
+ * one checker free") when it was the network, not the zone, that failed. An address the contract says is no checker is left
+ * out (null), as before.
+ */
+export async function readProfiles<P>(addrs: string[], read: (addr: string) => Promise<P>, last: ReadonlyMap<string, P>, o: ReadOptions = {}): Promise<(P | null)[]> {
+  return Promise.all(
+    addrs.map(async (a) => {
+      try {
+        return await readAgain(() => read(a), o);
+      } catch (e) {
+        return isNetworkError(e) ? (last.get(a) ?? null) : null;
+      }
+    }),
+  );
 }

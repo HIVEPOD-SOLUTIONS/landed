@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import { LandedChain, REPO_ROOT, STATE_DIR, errorText, installCrashGuard, loadState } from "@landed/shared";
+import { LandedChain, REPO_ROOT, STATE_DIR, errorText, installCrashGuard, loadState, rateLimited } from "@landed/shared";
 import { createApi } from "./app.js";
 
 installCrashGuard("api");
@@ -29,13 +29,14 @@ serve({ fetch: app.fetch, port, hostname: host });
 console.log(`[api] http://${host}:${port}  demo endpoints ${demoMode ? "ENABLED" : "disabled"}`);
 
 let running = false;
+const indexerFailed = rateLimited(console.log); // a failing network once wrote this line every 2 seconds for hours
 setInterval(async () => {
   if (running) return;
   running = true;
   try {
     await indexTick();
   } catch (e) {
-    console.log(`[api] indexer: ${errorText(e)}`);
+    indexerFailed(`[api] indexer: ${errorText(e)}`);
   } finally {
     running = false;
   }

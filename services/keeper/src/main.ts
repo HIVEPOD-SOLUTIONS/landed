@@ -1,4 +1,4 @@
-import { LandedChain, errorText, installCrashGuard, loadState } from "@landed/shared";
+import { LandedChain, errorText, installCrashGuard, loadState, rateLimited } from "@landed/shared";
 import { createKeeper } from "./keeper.js";
 
 installCrashGuard("keeper");
@@ -33,13 +33,14 @@ const keeper = createKeeper({
 
 console.log(`[keeper ${which}] watching ${s.contractId} as ${kp.public}`);
 let running = false;
+const tickFailed = rateLimited(console.log); // a failing network once wrote this line every 3 seconds for hours
 setInterval(async () => {
   if (running) return;
   running = true;
   try {
     await keeper.tick();
   } catch (e) {
-    console.log(`[keeper ${which}] tick failed: ${errorText(e)}`);
+    tickFailed(`[keeper ${which}] tick failed: ${errorText(e)}`);
   } finally {
     running = false;
   }

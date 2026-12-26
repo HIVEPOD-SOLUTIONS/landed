@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Info } from "./api";
+import { loadUntilItWorks } from "./retry";
 import { Agent } from "./Agent";
 import { Ask } from "./Ask";
 import { Check } from "./Check";
@@ -59,8 +60,27 @@ export function App() {
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
+  // Most pages need /v1/info. If it fails (the API is starting, or its own call to Stellar failed for a moment), keep
+  // trying by itself, and try at once when the tab comes back or the network does.
   useEffect(() => {
-    api.info().then(setInfo, () => setInfoError(true));
+    const loader = loadUntilItWorks({
+      load: () => api.info(),
+      onValue: (i) => {
+        setInfo(i);
+        setInfoError(false);
+      },
+      onFail: () => setInfoError(true),
+    });
+    const again = () => {
+      if (document.visibilityState === "visible") loader.retryNow();
+    };
+    addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      loader.stop();
+      removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", again);
+    };
   }, []);
   useEffect(() => {
     if (!drawer) return;
@@ -139,7 +159,7 @@ export function App() {
         )}
         {infoError && (
           <Notice kind="error">
-            The Landed API is not reachable right now. Start it with <code>./landed start</code>.
+            The Landed API is not reachable right now. This page keeps trying by itself. If you run Landed yourself, start it with <code>./landed start</code>.
           </Notice>
         )}
         {route.name === "signin" && (session ? <Notice kind="ok">You are signed in. <a href="#/ask">Ask a question</a> or <a href="#/checker">be a checker</a>.</Notice> : <Auth onDone={() => (location.hash = "#/ask")} />)}

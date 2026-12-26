@@ -75,6 +75,7 @@ import {
   type CheckView,
   type CheckerView,
   type CreateOptions,
+  isNetworkError,
   type GeoView,
   type LandedState,
   type QuestionRecord,
@@ -91,6 +92,8 @@ import {
   describeEvent,
   headline,
   planFor,
+  readAgain,
+  readProfiles,
   reliability,
   sniffImage,
   transactionAllowed,
@@ -100,6 +103,7 @@ import {
 } from "./logic.js";
 import { X402Refusal, registerX402, X402_ROUTE } from "./x402.js";
 import { createNotifier } from "./notify.js";
+import { rolesOf } from "./roles.js";
 import { generateVapidKeys, loadVapidKeys } from "./webpush.js";
 
 export interface ApiDeps {
@@ -269,7 +273,14 @@ export function createApi(deps: ApiDeps) {
   let rulesCache: { at: number; v: Awaited<ReturnType<LandedChain["getRules"]>> } | null = null;
   async function rules() {
     if (rulesCache && Date.now() - rulesCache.at < 30_000) return rulesCache.v;
-    rulesCache = { at: Date.now(), v: await chain.getRules() };
+    try {
+      rulesCache = { at: Date.now(), v: await readAgain(() => chain.getRules()) };
+    } catch (e) {
+      // The rules change rarely. If the network fails while an older copy is on hand, use it rather than fail the page,
+      // and look again in 5 seconds (not on every request meanwhile).
+      if (!rulesCache || !isNetworkError(e)) throw e;
+      rulesCache = { at: Date.now() - 25_000, v: rulesCache.v };
+    }
     return rulesCache.v;
   }
 
@@ -286,22 +297,34 @@ export function createApi(deps: ApiDeps) {
    */
   async function members(maxAgeMs = 3000): Promise<Member[]> {
     if (membersCache && Date.now() - membersCache.at < maxAgeMs) return membersCache.v;
-    const zoneIds = new Set(s.zones.map((z) => z.id));
-    const addrs: string[] = [];
-    const add = (a: string) => void (!addrs.includes(a) && addrs.push(a));
-    for (const z of s.zones) (await chain.getZone(z.id)).forEach(add);
-    simulated.forEach((x) => add(x.address));
-    const seen = db.prepare("SELECT subject FROM events WHERE name = 'checker_registered' AND subject IS NOT NULL ORDER BY n DESC LIMIT ?").all(MEMBERS_MAX) as { subject: string }[];
-    seen.forEach((r) => add(r.subject));
-    const list = addrs.slice(0, MEMBERS_MAX);
-    const profiles = await Promise.all(list.map((a) => chain.getChecker(a).catch(() => null)));
-    const out: Member[] = [];
-    list.forEach((a, i) => {
-      const p = profiles[i];
-      if (p && zoneIds.has(p.zone)) out.push({ address: a, zone: p.zone, profile: p });
-    });
-    membersCache = { at: Date.now(), v: out };
-    return out;
+    try {
+      const zoneIds = new Set(s.zones.map((z) => z.id));
+      const addrs: string[] = [];
+      const add = (a: string) => void (!addrs.includes(a) && addrs.push(a));
+      for (const z of s.zones) (await readAgain(() => chain.getZone(z.id))).forEach(add);
+      simulated.forEach((x) => add(x.address));
+      const seen = db.prepare("SELECT subject FROM events WHERE name = 'checker_registered' AND subject IS NOT NULL ORDER BY n DESC LIMIT ?").all(MEMBERS_MAX) as { subject: string }[];
+      seen.forEach((r) => add(r.subject));
+      const list = addrs.slice(0, MEMBERS_MAX);
+      // A read the network fails keeps the checker as it was last seen: dropping it made a zone look short of checkers.
+      const last = new Map((membersCache?.v ?? []).map((m) => [m.address, m.profile] as const));
+      const profiles = await readProfiles(list, (a) => chain.getChecker(a), last);
+      const out: Member[] = [];
+      list.forEach((a, i) => {
+        const p = profiles[i];
+        if (p && zoneIds.has(p.zone)) out.push({ address: a, zone: p.zone, profile: p });
+      });
+      membersCache = { at: Date.now(), v: out };
+      return out;
+    } catch (e) {
+      // The network failed while the zones were read, and an older list is on hand: use it rather than fail the page,
+      // and look again in a second (not on every request meanwhile).
+      if (membersCache && isNetworkError(e)) {
+        membersCache = { at: Date.now() - Math.max(0, maxAgeMs - 1000), v: membersCache.v };
+        return membersCache.v;
+      }
+      throw e;
+    }
   }
 
   const balanceOf = async (who: string): Promise<bigint> => {
@@ -1109,6 +1132,13 @@ export function createApi(deps: ApiDeps) {
       desk: { simulated: true, public_key: onchain ?? deskHex, checks: "nothing: it accepts any ID number you type, once. Nothing is read, verified or stored except a salted hash." },
       valid_for_seconds: IDENTITY_SECONDS,
     });
+  });
+
+  // Who holds each role: public addresses only (see roles.ts). A few chain reads, so kept for half a minute.
+  let rolesCache: { at: number; v: Record<string, unknown> } | null = null;
+  app.get("/v1/roles", async (c) => {
+    if (!rolesCache || Date.now() - rolesCache.at > 30_000) rolesCache = { at: Date.now(), v: safe(await rolesOf(chain, s, deskHex)) };
+    return c.json(rolesCache.v);
   });
 
   /** The desk signs that an ID number belongs to this account, unless it already belongs to another account or was withdrawn. */

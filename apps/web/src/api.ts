@@ -226,6 +226,18 @@ export interface IdentityInfo {
   valid_for_seconds: number;
 }
 
+/** Who holds each role (GET /v1/roles). Public addresses only. A null is a read that failed. */
+export interface Roles {
+  contract_id: string;
+  owner: { address: string; kind: "account" | "contract"; held_here: boolean } | null;
+  upgrade: { delay_seconds: number | null; pending: boolean | null };
+  examiner: { address: string; held_here: boolean } | null;
+  desk: { public_key: string; set_on_chain: boolean; simulated: true; held_here: boolean };
+  keepers: string[];
+  sponsor: string;
+  gateway: string;
+}
+
 export interface IdentityProof {
   identity: string;
   expires_at: string;
@@ -300,7 +312,16 @@ export class ApiFailure extends Error {
   }
 }
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+/**
+ * How a READ that fails for a moment is tried again: after 0.4 s, then after 1.2 s. The API's own call to the Stellar
+ * network can fail for a moment (its answer is then a 5xx), or the API can be restarting (the browser's fetch throws).
+ * Only a GET is ever repeated: a write may already have reached the chain, so the browser never sends one twice.
+ * The tests set `delaysMs` to zeros.
+ */
+export const retryPolicy: { delaysMs: number[] } = { delaysMs: [400, 1200] };
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+async function once<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
@@ -310,6 +331,20 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiFailure(json?.message ?? json?.error ?? `Request failed (${res.status})`, res.status, json);
   return json as T;
+}
+
+async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (method !== "GET") return once<T>(method, path, body);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await once<T>(method, path, body);
+    } catch (e) {
+      const transient = e instanceof ApiFailure && (e.status === 0 || e.status >= 500);
+      const wait = retryPolicy.delaysMs[attempt];
+      if (!transient || wait === undefined) throw e;
+      await pause(wait);
+    }
+  }
 }
 
 type Tx = { hash: string; explorer_url: string };
@@ -325,6 +360,7 @@ export const api = {
   jobs: (addr: string) => req<{ jobs: Job[]; server_time: number }>("GET", `/v1/checkers/${addr}/jobs`),
   claimable: (addr: string) => req<{ checks: Claimable[]; server_time: number }>("GET", `/v1/checkers/${addr}/claimable`),
   identity: () => req<IdentityInfo>("GET", "/v1/identity"),
+  roles: () => req<Roles>("GET", "/v1/roles"),
   attest: (account: string, document: string) => req<IdentityProof>("POST", "/v1/identity/attest", { account, document }),
   /** For a classic key that pays its own fee: an unsigned transaction to sign. */
   actionTx: (b: Action & { caller: string }) => req<{ xdr: string; network_passphrase: string; appeal_id?: string }>("POST", "/v1/actions/tx", b),

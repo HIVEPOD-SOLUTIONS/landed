@@ -23,6 +23,8 @@ You do not have to trust anyone for these. They are in `contracts/landed/src/lib
 
 ## What you have to trust in version 1
 
+The **Network** page shows who holds each role below (the owner, the examiner, the ID desk, the keepers, the sponsor and the gateway), read from the contract and from the API (`GET /v1/roles`), with the same limits in plain words.
+
 **The examiner.** One key opens hidden tests, and so decides which checkers fail one. It cannot change a real check's result, move a fee, or touch a deposit except through a test that was sealed before the check ran. A real network needs more than one examiner and a way to challenge one.
 
 **The random draw.** The contract uses Soroban's built-in randomness. That is fine on testnet and not for real money: a validator could influence which checkers are picked.

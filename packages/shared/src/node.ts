@@ -24,7 +24,12 @@ import { addr, bytes, u64 } from "./encoding.js";
 import { getAccountSteady, submitAndConfirm } from "./submit.js";
 import { FRIENDBOT, NETWORK_PASSPHRASE, TESTNET_RPC } from "./constants.js";
 import { LandedChain, rulesScVal } from "./chain.js";
+import { tuneNetwork } from "./network.js";
 import type { Rules } from "./types.js";
+
+// Every Node program in this repository (each service, every script) loads this module, so this is where the network
+// setting is made. Without it a slow connection makes Node give up on the Stellar servers: see network.ts.
+tuneNetwork();
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 // The payout product (tag payouts-v4) kept its state in `.landed`. Checks use their own folder,

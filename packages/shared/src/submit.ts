@@ -6,6 +6,7 @@
 // bounds still allow, and only then give up.
 
 import { rpc, type FeeBumpTransaction, type Transaction } from "@stellar/stellar-sdk";
+import { networkCause } from "./network.js";
 
 export interface Landed {
   hash: string;
@@ -23,7 +24,11 @@ export interface SubmitOptions {
 
 /** The words of whatever was thrown. The RPC client rejects with plain objects ({ code, message }), not Errors. */
 export function errorText(e: unknown): string {
-  if (e instanceof Error) return e.message;
+  if (e instanceof Error) {
+    // A bare "fetch failed" says nothing: add the network error under it (ETIMEDOUT, ECONNREFUSED, ...).
+    const why = /fetch failed/i.test(e.message) ? networkCause(e) : undefined;
+    return why ? `${e.message} (${why})` : e.message;
+  }
   if (e && typeof e === "object" && typeof (e as { message?: unknown }).message === "string") return (e as { message: string }).message;
   if (typeof e === "string") return e;
   try {
