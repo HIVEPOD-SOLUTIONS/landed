@@ -76,8 +76,8 @@ The page then says "Fake Dojah (local test server)".
 
 The author cannot create a Dojah account or hold your keys. These steps are for you, on your own computer. **Never paste a key into a chat, a ticket or a commit.** If something fails, send the error text, never the key.
 
-1. Sign up at dojah.io and create an app. Copy its **App ID** and its **Secret Key** from the app's page (use the sandbox ones; Dojah's documentation says the sandbox is free).
-2. In a terminal, put them in the shell without writing them to a file:
+1. Sign up at dojah.io and create an app. In the dashboard turn the **Sandbox** switch on (top right; the page says "You are in sandbox mode"), then open **Developers → Configuration**. The **Sandbox Private Keys** value, which starts `test_sk_`, is the secret key (`DOJAH_SECRET_KEY`). The **App ID** in your app's row of the table under the keys, a 24-character code, is `DOJAH_APP_ID`. The public key (`test_pk_…`) is not used. Dojah's documentation says the sandbox is free. If a key ever appears in a screenshot or a chat, press **Generate New Keys** and use the new one.
+2. In a terminal **on your own computer** (where Landed runs at http://localhost:4000; the VM has no `./landed`), put them in the shell without writing them to a file:
 
    ```bash
    export DOJAH_APP_ID=<the app id>
@@ -101,7 +101,23 @@ A sandbox NIN is one person: **one sandbox NIN can register one checker account*
 
 ## On a server
 
-The Docker/VM deployment stays on the simulated desk. If you want the Dojah sandbox there, put the three settings in `.env.vm` (`deploy/vm.env.example` has them commented), `chmod 600 .env.vm`, and run `sh deploy/check-env.sh .env.vm`, which refuses a half-set desk, a bad threshold or a key with a stray quote, and prints no value. A secret key in that file is the one secret the deploy allows: use a **sandbox** key only.
+The Docker/VM deployment stays on the simulated desk unless you change `.env.vm` on the VM. Once this code has been deployed (check: `curl -s https://<DOMAIN>/v1/info` mentions `identity_desk`), switching to Dojah's sandbox needs no new push:
+
+1. **On the VM** (the AWS browser terminal; its `~/landed` is the deploy folder, not your code checkout), add the three settings to `.env.vm` without showing the key, and check the file. It asks for the App ID, then for the secret key, which stays hidden:
+
+   ```bash
+   cd ~/landed && read -rp "Dojah App ID: " a && read -rsp "Dojah secret key (hidden): " k && echo && printf '\nID_DESK=dojah\nDOJAH_APP_ID=%s\nDOJAH_SECRET_KEY=%s\n' "$a" "$k" >> .env.vm; unset a k; chmod 600 .env.vm && sh check-env.sh .env.vm
+   ```
+
+   It should end with `OK`, after a `WARN` that a secret key is in the file (expected: keep the file private and use a sandbox key only). A `FAIL` names the setting that is wrong and never prints a value.
+2. On GitHub open **Actions → deploy → Run workflow** (branch `main`). The deploy checks the file again, restarts the container with the new settings and waits until the site is healthy.
+3. Check it: `curl -s https://<DOMAIN>/v1/info | grep -o '"identity_desk":{[^}]*}'` should name "Dojah sandbox (mock data)", and **Be a checker** on the site should ask for a NIN and a selfie.
+
+If the site still says "Simulated ID desk" after a green deploy, the container was not recreated. On the VM, `IMAGE_PREFIX=<your Docker Hub user name> docker compose -f docker-compose.cd.yml --env-file .env.vm up -d --force-recreate landed` forces it.
+
+To go back to the simulated desk, on the VM run `sed -i '/^ID_DESK=/d;/^DOJAH_/d' .env.vm` and run the deploy again.
+
+**Think before switching the live site.** With the Dojah desk, **Be a checker** needs a NIN that Dojah's sandbox accepts. Dojah documents one, `70123456789`, and says nothing about other numbers (expect "No record was found"). One NIN can register only one account, so after the first person, everyone who types it is told it already belongs to another account. The simulated desk accepts any number once, which is why the live demo uses it. A middle way is to keep the live site simulated and show the Dojah desk from your own computer. `.env.vm` holds the one secret the deploy allows: use a **sandbox** key only, and never copy the file into the repository or a chat.
 
 ## What was run, and what was not
 
