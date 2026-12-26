@@ -54,8 +54,29 @@ docker compose -f docker-compose.cd.yml --env-file .env.vm up -d
    plugin, ports 80 and 443 open to the internet, outbound HTTPS to the Stellar testnet (`soroban-testnet.stellar.org`,
    `friendbot.stellar.org`). The image the workflow builds is for `amd64`, which is what GitHub's runners and most VMs are;
    on an ARM VM build there with `docker-compose.vm.yml`.
-2. DNS: point a domain at the VM, or use `<vm-ip>.sslip.io` (no DNS needed).
-3. On the VM:
+2. Docker on Ubuntu, with the compose plugin (Docker's own apt method). The older recipe that pipes the key into `apt-key add` fails on
+   Ubuntu 26.04, where `apt-key` no longer exists: it leaves a Docker repository nothing can verify (`NO_PUBKEY`) and `docker-ce` has no
+   candidate. If that already happened, delete the file it made first:
+   `sudo rm /etc/apt/sources.list.d/archive_uri-https_download_docker_com_linux_ubuntu-*.list`.
+   ```bash
+   sudo install -m 0755 -d /etc/apt/keyrings
+   sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+   sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null <<EOF
+   Types: deb
+   URIs: https://download.docker.com/linux/ubuntu
+   Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+   Components: stable
+   Signed-By: /etc/apt/keyrings/docker.asc
+   EOF
+   sudo apt update
+   sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+   sudo usermod -aG docker "$USER"
+   ```
+   Log out and back in once (the deploy's SSH user must run `docker` without `sudo`), then `docker compose version` should print a version.
+   Installing `docker-ce` alone does not give you `docker compose`: the `docker-compose-plugin` package does.
+3. DNS: point a domain at the VM, or use `<vm-ip>.sslip.io` (no DNS needed). On AWS give the instance an Elastic IP first: a plain public
+   IP changes when the instance is stopped and started, and the `SSH_HOST` secret and the DNS record would both go stale.
+4. On the VM:
    ```bash
    mkdir -p ~/landed
    ```
