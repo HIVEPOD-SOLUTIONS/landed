@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Landed">
+  <title>Landed</title>
+  <defs>
+    <linearGradient id="bg" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#2b2bff"/>
+      <stop offset="1" stop-color="#0000b4"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <g transform="translate(0 15)">
+    <!-- the place: a pin that has landed -->
+    <path d="M512 726 L359 519 A190 190 0 1 1 665 519 Z" fill="#ffffff" stroke="#ffffff" stroke-width="44" stroke-linejoin="round"/>
+    <!-- the answer: yes -->
+    <path d="M440 408 L494 462 L592 354" fill="none" stroke="#0a0ae8" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- the ground it landed on -->
+    <path d="M300 774 H724" fill="none" stroke="#c9a84c" stroke-width="52" stroke-linecap="round"/>
+  </g>
+</svg>
