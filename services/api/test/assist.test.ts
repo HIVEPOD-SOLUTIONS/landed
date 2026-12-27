@@ -2,7 +2,8 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type Anthropic from "@anthropic-ai/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ASSIST_LIMITS, DEFAULT_ASSIST_MODEL, assistantFromEnv, createAssistant, lintQuestion, parseAssistInput, readSuggestion, type CreateMessage } from "../src/assist.js";
+import { ASSIST_LIMITS, DEFAULT_ASSIST_MODEL, assistantFromEnv, createAssistant, createAssistantWith, lintQuestion, parseAssistInput, readSuggestion, type CreateMessage } from "../src/assist.js";
+import { DEFAULT_QWEN_BASE_URL, DEFAULT_QWEN_MODEL, isAlibabaHost, qwenProvider, unwrapAnswer } from "../src/assistQwen.js";
 
 const FEES = { min: 1, max: 100 };
 const PLACE = "12 Marina Road, Lagos";
@@ -117,6 +118,7 @@ describe("the assistant with only its rules", () => {
   it("answers from the rules, says so, and has no model", async () => {
     const a = createAssistant({ create: null });
     expect(a.model).toBeNull();
+    expect(a.provider).toBeNull();
     expect(a.fake).toBe(false);
     expect(await a.assist({ place: PLACE, question: "What time does it open?", fee: null }, FEES)).toEqual({
       mode: "rules",
@@ -133,6 +135,7 @@ describe("the assistant with Claude", () => {
     const { create } = fake(() => message(answer({ warnings: ["Say which shop."] })));
     const a = createAssistant({ create });
     expect(a.model).toBe(DEFAULT_ASSIST_MODEL);
+    expect(a.provider).toBe("claude");
     const r = await a.assist({ place: PLACE, question: "What time does the shop open?", fee: 2 }, FEES);
     expect(r.mode).toBe("ai");
     expect(r.question).toBe("Is the shop on Marina Road open?");
@@ -248,7 +251,7 @@ describe("the settings", () => {
   });
 
   it("refuse a setting that cannot be used", () => {
-    expect(assistantFromEnv({ ASK_ASSISTANT: "gpt" }).problems).toEqual([expect.stringMatching(/must be rules or claude/)]);
+    expect(assistantFromEnv({ ASK_ASSISTANT: "gpt" }).problems).toEqual([expect.stringMatching(/must be rules, claude or qwen/)]);
     expect(assistantFromEnv({ ASK_ASSISTANT: "claude", ANTHROPIC_API_KEY: "k", ASSIST_MODEL: "gpt-5" }).problems).toEqual([expect.stringMatching(/Claude model id/)]);
     expect(assistantFromEnv({ ASK_ASSISTANT: "claude", ANTHROPIC_API_KEY: "k", ASSIST_BASE_URL: "ftp://x" }).problems).toEqual([expect.stringMatching(/http/)]);
     const fake = assistantFromEnv({ ASK_ASSISTANT: "claude", ANTHROPIC_API_KEY: "k", ASSIST_BASE_URL: "http://127.0.0.1:9" });
@@ -335,6 +338,333 @@ describe("through the real SDK, against a local stand-in for Anthropic", () => {
     for (const [status, type] of [[429, "rate_limit_error"], [500, "api_error"]] as const) {
       logs.length = 0;
       reply = () => ({ status, body: { type: "error", error: { type, message: "try later" } } });
+      const r = await live().assistant.assist(input, FEES);
+      expect(r.mode, String(status)).toBe("rules");
+      expect(logs, String(status)).toHaveLength(1);
+      expect(logs[0], String(status)).toMatch(status === 429 ? /rate limiting this key/ : /answered 500/);
+    }
+  }, 30_000);
+});
+
+// ---------------------------------------------------------------- Qwen
+
+const chat = (text: string, over: { finish?: string } = {}): Response =>
+  new Response(
+    JSON.stringify({ id: "chatcmpl-test", object: "chat.completion", model: DEFAULT_QWEN_MODEL, choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: over.finish ?? "stop" }], usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 } }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+const failed = (status: number, error: Record<string, unknown>): Response => new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json" } });
+
+interface Sent {
+  url: string;
+  init: RequestInit;
+}
+/** A stand-in for fetch: each call gets the next reply, and the last one repeats. */
+function fakeFetch(...replies: (() => Response | Promise<Response>)[]) {
+  const sent: Sent[] = [];
+  const f = (async (url: string | URL | Request, init?: RequestInit) => {
+    sent.push({ url: String(url), init: init ?? {} });
+    return replies[Math.min(sent.length - 1, replies.length - 1)]!();
+  }) as typeof fetch;
+  return { fetch: f, sent };
+}
+const noWait = async () => undefined;
+const qwen = (f: typeof fetch, over: Partial<Parameters<typeof qwenProvider>[0]> = {}) => qwenProvider({ key: "sk-qwen-test", baseURL: DEFAULT_QWEN_BASE_URL, model: DEFAULT_QWEN_MODEL, fetch: f, sleep: noWait, ...over });
+const bodyOf = (s: Sent): Record<string, any> => JSON.parse(String(s.init.body));
+
+describe("what a Qwen answer is cleaned to", () => {
+  it("drops a <think> block or a code fence around the JSON, and nothing else", () => {
+    expect(unwrapAnswer('{"a":1}')).toBe('{"a":1}');
+    expect(unwrapAnswer('<think>hmm, a shop</think>\n{"a":1}')).toBe('{"a":1}');
+    expect(unwrapAnswer('```json\n{"a":1}\n```')).toBe('{"a":1}');
+    expect(unwrapAnswer('```\n{"a":1}\n```')).toBe('{"a":1}');
+    expect(unwrapAnswer('  <think>x</think>```json\n{"a":1}```  ')).toBe('{"a":1}');
+    expect(unwrapAnswer("Sure! Here you go.")).toBe("Sure! Here you go.");
+  });
+
+  it("knows Alibaba's own hosts, and not a look-alike", () => {
+    for (const h of ["dashscope-intl.aliyuncs.com", "dashscope.aliyuncs.com", "cn-hongkong.dashscope.aliyuncs.com", "ws-123.ap-southeast-1.maas.aliyuncs.com"]) expect(isAlibabaHost(h), h).toBe(true);
+    for (const h of ["openrouter.ai", "127.0.0.1", "evilaliyuncs.com", "aliyuncs.com.evil.example"]) expect(isAlibabaHost(h), h).toBe(false);
+  });
+});
+
+describe("the assistant with Qwen", () => {
+  it("posts the question to /chat/completions with the key as a bearer token, and reads the answer", async () => {
+    const { fetch: f, sent } = fakeFetch(() => chat(answer({ warnings: ["Say which shop."] })));
+    const a = createAssistantWith(qwen(f));
+    expect(a.model).toBe(DEFAULT_QWEN_MODEL);
+    expect(a.provider).toBe("qwen");
+    expect(a.fake).toBe(false);
+    const r = await a.assist({ place: PLACE, question: "What time does the shop open?", fee: 2 }, FEES);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe(`${DEFAULT_QWEN_BASE_URL}/chat/completions`);
+    expect(sent[0]!.init.method).toBe("POST");
+    expect(sent[0]!.init.headers).toEqual({ authorization: "Bearer sk-qwen-test", "content-type": "application/json" });
+    const b = bodyOf(sent[0]!);
+    expect(b.model).toBe(DEFAULT_QWEN_MODEL);
+    expect(b.messages.map((m: { role: string }) => m.role)).toEqual(["system", "user"]);
+    expect(b.messages[0].content).toMatch(/never choose, rank, name or recommend checkers/);
+    expect(b.messages[0].content).toMatch(/JSON/); // JSON mode refuses a prompt that does not say the word
+    expect(Object.keys(JSON.parse(b.messages[1].content)).sort()).toEqual(["current_fee", "fee_range", "place", "question"]);
+    expect(b.response_format).toEqual({ type: "json_object" });
+    expect(b.max_tokens).toBe(1000);
+    expect(b.enable_thinking).toBe(false);
+    for (const k of ["temperature", "top_p", "stream", "tools", "tool_choice"]) expect(b, k).not.toHaveProperty(k);
+    expect(r.mode).toBe("ai");
+    expect(r.question).toBe("Is the shop on Marina Road open?");
+    expect(r.fee).toEqual({ amount: 3, why: "A short trip." });
+    expect(r.warnings[0]).toMatch(/yes or no/); // the rules' own warning first
+    expect(r.warnings).toContain("Say which shop.");
+    expect(r.note).toBeNull();
+  });
+
+  it("tells only Alibaba's hosts not to think, because another server may reject a field it does not know", async () => {
+    const other = fakeFetch(() => chat(answer()));
+    await createAssistantWith(qwen(other.fetch, { baseURL: "https://openrouter.ai/api/v1" })).assist(input, FEES);
+    expect(other.sent[0]!.url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(bodyOf(other.sent[0]!)).not.toHaveProperty("enable_thinking");
+    const workspace = fakeFetch(() => chat(answer()));
+    await createAssistantWith(qwen(workspace.fetch, { baseURL: "https://ws-123.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/" })).assist(input, FEES);
+    expect(workspace.sent[0]!.url).toBe("https://ws-123.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions");
+    expect(bodyOf(workspace.sent[0]!).enable_thinking).toBe(false);
+  });
+
+  it("reads an answer a server wrapped in a code fence or a <think> block", async () => {
+    for (const text of [`\`\`\`json\n${answer()}\n\`\`\``, `<think>a shop, on a road</think>\n${answer()}`]) {
+      const r = await createAssistantWith(qwen(fakeFetch(() => chat(text)).fetch)).assist(input, FEES);
+      expect(r.mode, text.slice(0, 12)).toBe("ai");
+      expect(r.question).toBe("Is the shop on Marina Road open?");
+    }
+  });
+
+  it("never sends a phone number or an email address, and says why", async () => {
+    const { fetch: f, sent } = fakeFetch(() => chat(answer()));
+    const r = await createAssistantWith(qwen(f)).assist({ place: PLACE, question: "Is the shop open? mail me ade@example.com", fee: null }, FEES);
+    expect(sent).toHaveLength(0);
+    expect(r.mode).toBe("rules");
+    expect(r.note).toMatch(/never sent to the AI/);
+  });
+
+  it("falls back to the rules when the key is refused, and logs why without the key or anything a person typed", async () => {
+    const logged: string[] = [];
+    const secret = "my cousin lives at number 9";
+    const { fetch: f, sent } = fakeFetch(() => failed(401, { message: `Incorrect API key provided: sk-qwen-test. ${secret}`, type: "invalid_request_error", code: "invalid_api_key" }));
+    const r = await createAssistantWith(qwen(f), (l) => logged.push(l)).assist({ place: PLACE, question: `Is ${secret} open?`, fee: null }, FEES);
+    expect(r.mode).toBe("rules");
+    expect(r.note).toMatch(/only the built-in checks ran/);
+    expect(sent).toHaveLength(1); // a refused key is not tried again
+    expect(logged).toEqual(["[api] assistant: dashscope-intl.aliyuncs.com refused the API key (HTTP 401): check QWEN_API_KEY, and that the key was made in the same region as QWEN_BASE_URL"]);
+    expect(logged.join(" ")).not.toContain("sk-qwen-test");
+    expect(logged.join(" ")).not.toContain(secret);
+  });
+
+  it("words each kind of failure for the owner, and tries again only when the server was busy", async () => {
+    const cases: [number, Record<string, unknown>, RegExp, number][] = [
+      [403, { type: "invalid_request_error" }, /refused the API key \(HTTP 403\)/, 1],
+      [404, { type: "invalid_request_error", code: "model_not_found" }, /answered 404: check QWEN_BASE_URL and ASSIST_MODEL/, 1],
+      [429, { type: "invalid_request_error" }, /rate limiting this key, or its quota is used up/, 1],
+      [400, { type: "invalid_request_error", code: "invalid_parameter_error" }, /answered 400 \(invalid_parameter_error\)/, 1],
+      [500, { type: "server_error" }, /answered 500 \(server_error\)/, 2],
+      [503, { type: "server_error", code: "service_unavailable" }, /answered 503 \(service_unavailable\)/, 2],
+    ];
+    for (const [status, error, words, calls] of cases) {
+      const logged: string[] = [];
+      const { fetch: f, sent } = fakeFetch(() => failed(status, error));
+      const r = await createAssistantWith(qwen(f), (l) => logged.push(l)).assist(input, FEES);
+      expect(r.mode, String(status)).toBe("rules");
+      expect(r.note, String(status)).toMatch(/only the built-in checks ran/);
+      expect(sent, String(status)).toHaveLength(calls);
+      expect(logged, String(status)).toHaveLength(1);
+      expect(logged[0], String(status)).toMatch(words);
+    }
+  });
+
+  it("answers from the second try when the server was busy the first time", async () => {
+    const { fetch: f, sent } = fakeFetch(() => failed(503, { type: "server_error" }), () => chat(answer()));
+    const r = await createAssistantWith(qwen(f)).assist(input, FEES);
+    expect(sent).toHaveLength(2);
+    expect(r.mode).toBe("ai");
+  });
+
+  it("falls back when it cannot connect, or the server does not answer in time", async () => {
+    const down = fakeFetch(() => {
+      throw new TypeError("fetch failed");
+    });
+    const logged: string[] = [];
+    const r = await createAssistantWith(qwen(down.fetch), (l) => logged.push(l)).assist(input, FEES);
+    expect(r.mode).toBe("rules");
+    expect(down.sent).toHaveLength(2); // a dropped connection is tried once more
+    expect(logged).toEqual(["[api] assistant: could not reach dashscope-intl.aliyuncs.com"]);
+    const hang = (async (_url: unknown, init?: RequestInit) => new Promise<Response>((_ok, no) => init?.signal?.addEventListener("abort", () => no(init.signal!.reason)))) as typeof fetch;
+    const slow: string[] = [];
+    const s = await createAssistantWith(qwen(hang, { timeoutMs: 30 }), (l) => slow.push(l)).assist(input, FEES);
+    expect(s.mode).toBe("rules");
+    expect(slow).toHaveLength(1);
+    expect(slow[0]).toMatch(/did not answer within/);
+  });
+
+  it("falls back, with its own note, when the service declines", async () => {
+    const byCheck = await createAssistantWith(qwen(fakeFetch(() => failed(400, { type: "data_inspection_failed", message: "Input data may contain inappropriate content." })).fetch)).assist(input, FEES);
+    expect(byCheck.mode).toBe("rules");
+    expect(byCheck.note).toMatch(/declined/);
+    const byFinish = await createAssistantWith(qwen(fakeFetch(() => chat("", { finish: "content_filter" })).fetch)).assist(input, FEES);
+    expect(byFinish.note).toMatch(/declined/);
+  });
+
+  it("falls back when the answer ran out of room, is not JSON, or is not a chat answer", async () => {
+    const logged: string[] = [];
+    for (const f of [fakeFetch(() => chat(answer(), { finish: "length" })).fetch, fakeFetch(() => chat("Sure! Here you go.")).fetch]) {
+      expect((await createAssistantWith(qwen(f), (l) => logged.push(l)).assist(input, FEES)).note).toMatch(/did not answer/);
+    }
+    expect(logged).toHaveLength(2);
+    const odd: string[] = [];
+    const r = await createAssistantWith(qwen(fakeFetch(() => new Response("<html>gateway</html>", { status: 200 })).fetch), (l) => odd.push(l)).assist(input, FEES);
+    expect(r.mode).toBe("rules");
+    expect(odd).toEqual(["[api] assistant: dashscope-intl.aliyuncs.com answered 200 with something that is not a chat answer: check QWEN_BASE_URL"]);
+  });
+});
+
+describe("the settings for Qwen", () => {
+  const ON = { ASK_ASSISTANT: "qwen", QWEN_API_KEY: "sk-qwen-test" };
+
+  it("leave Qwen off unless ASK_ASSISTANT=qwen, even when a key is in the environment for some other tool", () => {
+    for (const env of [{ QWEN_API_KEY: "k" }, { DASHSCOPE_API_KEY: "k" }, { ASK_ASSISTANT: "rules", QWEN_API_KEY: "k" }]) {
+      const s = assistantFromEnv(env);
+      expect(s.assistant.model, JSON.stringify(env)).toBeNull();
+      expect(s.assistant.provider).toBeNull();
+      expect(s.problems).toEqual([]);
+      expect(s.warnings).toEqual([]);
+    }
+  });
+
+  it("stop the API when Qwen is asked for without a key, rather than run on the rules and let the owner believe an AI helps", () => {
+    for (const env of [{ ASK_ASSISTANT: "qwen" }, { ASK_ASSISTANT: "qwen", QWEN_API_KEY: "  ", DASHSCOPE_API_KEY: "" }]) {
+      const s = assistantFromEnv(env);
+      expect(s.problems).toEqual([expect.stringMatching(/needs QWEN_API_KEY/)]);
+      expect(s.assistant.model).toBeNull();
+    }
+  });
+
+  it("turn Qwen on with a key, name the model and the host, and warn the owner what that means", () => {
+    const s = assistantFromEnv({ ...ON, ASK_ASSISTANT: "Qwen" });
+    expect(s.problems).toEqual([]);
+    expect(s.assistant.provider).toBe("qwen");
+    expect(s.assistant.model).toBe(DEFAULT_QWEN_MODEL);
+    expect(s.assistant.fake).toBe(false);
+    expect(s.warnings).toEqual([expect.stringMatching(/sent to dashscope-intl\.aliyuncs\.com.*billed to this key/)]);
+    expect(assistantFromEnv({ ...ON, ASSIST_MODEL: "qwen3.7-plus" }).assistant.model).toBe("qwen3.7-plus");
+    const dash = assistantFromEnv({ ASK_ASSISTANT: "qwen", DASHSCOPE_API_KEY: "sk-dash" });
+    expect(dash.problems).toEqual([]);
+    expect(dash.assistant.provider).toBe("qwen");
+  });
+
+  it("accept a model id as Alibaba, OpenRouter and local servers write it, and refuse anything else", () => {
+    for (const model of ["qwen-plus", "qwen3.7-plus", "qwen3.8-flash", "qwen/qwen3-max", "qwen3:8b", "Qwen2.5-7B-Instruct"]) expect(assistantFromEnv({ ...ON, ASSIST_MODEL: model }).problems, model).toEqual([]);
+    for (const model of ["has space", "-qwen", "qwen;rm", "x".repeat(81), "qwen\nplus"]) expect(assistantFromEnv({ ...ON, ASSIST_MODEL: model }).problems, model).toEqual([expect.stringMatching(/ASSIST_MODEL must be a model id/)]);
+  });
+
+  it("accept an https address, or a server on this computer, and refuse the rest", () => {
+    for (const url of ["https://dashscope.aliyuncs.com/compatible-mode/v1", "https://ws-1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/", "https://openrouter.ai/api/v1", "http://127.0.0.1:4593/compatible-mode/v1", "http://localhost:11434/v1", "http://[::1]:11434/v1"]) {
+      expect(assistantFromEnv({ ...ON, QWEN_BASE_URL: url }).problems, url).toEqual([]);
+    }
+    const refused: [string, RegExp][] = [
+      ["http://example.com/v1", /must start with https/],
+      ["ftp://example.com/v1", /must start with https/],
+      ["not a url", /web address/],
+      ["https://user:pass@example.com/v1", /user name or password/],
+      ["https://example.com/v1?key=1", /\? or #/],
+    ];
+    for (const [url, why] of refused) expect(assistantFromEnv({ ...ON, QWEN_BASE_URL: url }).problems, url).toEqual([expect.stringMatching(why)]);
+  });
+
+  it("mark a stand-in so the page says it is a test, and say that ASSIST_BASE_URL belongs to Claude", () => {
+    const standIn = assistantFromEnv({ ...ON, QWEN_BASE_URL: "http://127.0.0.1:4593/compatible-mode/v1", ASSIST_FAKE: "on" });
+    expect(standIn.assistant.fake).toBe(true);
+    expect(standIn.warnings.join(" ")).toMatch(/ASSIST_FAKE is set/);
+    expect(assistantFromEnv({ ...ON, ASSIST_BASE_URL: "http://127.0.0.1:9" }).warnings.join(" ")).toMatch(/ASSIST_BASE_URL is for Claude and is ignored/);
+  });
+});
+
+// The real fetch, pointed at a local stand-in for Qwen's API. This shows what is put on the wire and that the answer is read; it cannot show
+// that Alibaba Cloud accepts the request: that needs a real key (docs/ASSISTANT.md).
+describe("through real fetch, against a local stand-in for Qwen", () => {
+  interface Seen {
+    method?: string;
+    url?: string;
+    headers: IncomingHttpHeaders;
+    body: Record<string, any>;
+  }
+  const seen: Seen[] = [];
+  const logs: string[] = [];
+  const completion = (text: string) => ({ id: "chatcmpl-test", object: "chat.completion", model: DEFAULT_QWEN_MODEL, choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }] });
+  let reply: () => { status: number; body: unknown } = () => ({ status: 200, body: completion(answer()) });
+  let server: Server;
+  let base = "";
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        seen.push({ method: req.method, url: req.url, headers: req.headers, body: raw ? JSON.parse(raw) : {} });
+        const r = reply();
+        res.writeHead(r.status, { "content-type": "application/json" });
+        res.end(JSON.stringify(r.body));
+      });
+    });
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => {
+    await new Promise((ok) => server.close(ok));
+  });
+
+  // The trailing slash on the address is on purpose: it must not double up in the path.
+  const live = (env: Record<string, string> = {}) => assistantFromEnv({ ASK_ASSISTANT: "qwen", QWEN_API_KEY: "sk-qwen-test", QWEN_BASE_URL: `${base}/compatible-mode/v1/`, ASSIST_FAKE: "on", ...env }, { log: (l) => logs.push(l) });
+
+  it("posts one request to /compatible-mode/v1/chat/completions with the key it was given, and reads the answer", async () => {
+    seen.length = 0;
+    reply = () => ({ status: 200, body: completion(answer({ warnings: ["Say which shop."] })) });
+    const s = live();
+    expect(s.problems).toEqual([]);
+    expect(s.assistant.fake).toBe(true);
+    const r = await s.assistant.assist(input, FEES);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ method: "POST", url: "/compatible-mode/v1/chat/completions" });
+    expect(seen[0]!.headers.authorization).toBe("Bearer sk-qwen-test");
+    expect(String(seen[0]!.headers["content-type"])).toMatch(/application\/json/);
+    const b = seen[0]!.body;
+    expect(b.model).toBe(DEFAULT_QWEN_MODEL);
+    expect(b.response_format).toEqual({ type: "json_object" });
+    expect(b.messages.map((m: { role: string }) => m.role)).toEqual(["system", "user"]);
+    expect(Object.keys(JSON.parse(b.messages[1].content)).sort()).toEqual(["current_fee", "fee_range", "place", "question"]);
+    expect(b).not.toHaveProperty("enable_thinking"); // not an Alibaba host
+    expect(r).toMatchObject({ mode: "ai", question: "Is the shop on Marina Road open?", fee: { amount: 3 } });
+    expect(r.warnings).toContain("Say which shop.");
+  });
+
+  it("uses QWEN_API_KEY, or DASHSCOPE_API_KEY when that is all there is", async () => {
+    seen.length = 0;
+    reply = () => ({ status: 200, body: completion(answer()) });
+    await live({ QWEN_API_KEY: "", DASHSCOPE_API_KEY: "sk-dash" }).assistant.assist(input, FEES);
+    await live({ QWEN_API_KEY: "sk-qwen", DASHSCOPE_API_KEY: "sk-dash" }).assistant.assist(input, FEES);
+    expect(seen.map((x) => x.headers.authorization)).toEqual(["Bearer sk-dash", "Bearer sk-qwen"]);
+  });
+
+  it("falls back to the rules, and tells the owner why, when the service refuses the key", async () => {
+    logs.length = 0;
+    reply = () => ({ status: 401, body: { error: { message: "Incorrect API key provided.", type: "invalid_request_error", param: null, code: "invalid_api_key" } } });
+    const r = await live().assistant.assist(input, FEES);
+    expect(r.mode).toBe("rules");
+    expect(r.note).toMatch(/only the built-in checks ran/);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatch(/^\[api\] assistant: 127\.0\.0\.1:\d+ refused the API key \(HTTP 401\)/);
+  });
+
+  it("falls back to the rules when the service is rate limiting the key or failing", async () => {
+    for (const [status, type] of [[429, "rate_limit_error"], [500, "server_error"]] as const) {
+      logs.length = 0;
+      reply = () => ({ status, body: { error: { message: "try later", type } } });
       const r = await live().assistant.assist(input, FEES);
       expect(r.mode, String(status)).toBe("rules");
       expect(logs, String(status)).toHaveLength(1);

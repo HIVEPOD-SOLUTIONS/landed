@@ -36,7 +36,7 @@ And, on top of that:
 - **x402 for agents**: an agent buys a check with one web request, paying with the stock x402 client. The gateway fronts the fee and names the agent as beneficiary, so a refund goes straight to it.
 - **Getting an account back** (added 26 December): a new passkey account holds up to five passkeys and has a recovery code; it can name guardians who approve a new passkey, and, where a server turns it on, recover with an ID check (which trusts the ID desk). A checker's sealed answer can be backed up with its passkey. Run on testnet as the `recovery` and `guardians` scenarios, and `deskrecovery` against a fake ID provider; not tried on a real phone (`docs/RECOVERY.md`).
 - **Send and receive**: copy your wallet address, and send the test token to any Stellar address. No cash-out is built, because the token is a test token.
-- **Help with the question**: built-in rules check a question, and Claude can suggest a clearer one when the owner turns it on (off by default; its call was tested against a local stand-in, not Anthropic's API). It is never told who the checkers are (`docs/ASSISTANT.md`).
+- **Help with the question**: built-in rules check a question, and Claude or Qwen can suggest a clearer one when the owner turns an AI on (off by default; each call was tested against a local stand-in, not the company's real service). It is never told who the checkers are (`docs/ASSISTANT.md`).
 - **Who runs what** and **notifications**: a Network page that names every role and who holds it, and a bell (plus optional Web Push) for what happened to you.
 
 The result is on chain: another contract calls `is_yes(check_id)`; an app calls `GET /v1/results/:id`.
@@ -156,7 +156,7 @@ The checkers are simulated programs in every scenario except `people`. Times inc
 - An appeal is one chance, by the requester, for a bond, and needs three checkers who answered nothing before.
 - x402: the gateway fronts one fee, only simple (G) accounts pay, and no third party's facilitator was used.
 - Passkeys, the camera and the location were tested with Chrome's software stand-ins, not a physical sensor or a phone. `./landed phone` and `#/phone-check` are there so the owner can test a real phone in minutes; no result is claimed.
-- The Ask assistant's AI part has not been run against Anthropic's real API, and the Dojah ID desk has been run against a fake only. Recovery by ID check protects nothing with a sandbox or fake provider. An account made before 26 December has one key and no recovery, and the recovery code is a bearer secret (`docs/RECOVERY.md`).
+- The Ask assistant's AI part has not been run against Anthropic's or Alibaba Cloud's real service, and the Dojah ID desk has been run against a fake only. Recovery by ID check protects nothing with a sandbox or fake provider. An account made before 26 December has one key and no recovery, and the recovery code is a bearer secret (`docs/RECOVERY.md`).
 - The fee, stake and penalty sizes are assumptions. No user research has been done yet.
 - An independent audit and legal review are required before any real money.
 

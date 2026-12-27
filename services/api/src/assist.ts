@@ -6,10 +6,12 @@
 //
 // Two parts.
 //   - Rules (lintQuestion): built in, free, no network. They always run, and they are all there is when the AI part is off.
-//   - Claude (askClaude): off unless ASK_ASSISTANT=claude and ANTHROPIC_API_KEY are both set. It sends the place and the question text to
-//     Anthropic. Text with a phone number or an email address in it is never sent.
+//   - An AI model, one at a time: Claude (off unless ASK_ASSISTANT=claude and ANTHROPIC_API_KEY are both set) or Qwen (off unless
+//     ASK_ASSISTANT=qwen and QWEN_API_KEY are both set, in assistQwen.ts). Either sends the place and the question text to the company that
+//     runs it. Text with a phone number or an email address in it is never sent.
 
 import Anthropic from "@anthropic-ai/sdk";
+import { DEFAULT_QWEN_BASE_URL, DEFAULT_QWEN_MODEL, qwenProvider } from "./assistQwen.js";
 import { LIMITS, cleanText } from "./logic.js";
 
 /** The AI model used unless ASSIST_MODEL names another. Any current Claude model works: the request uses only features they all share. */
@@ -26,7 +28,7 @@ export interface AssistInput {
 }
 
 export interface AssistResult {
-  /** "ai": Claude took part. "rules": only the built-in checks ran. */
+  /** "ai": an AI model (Claude or Qwen) took part. "rules": only the built-in checks ran. */
   mode: "ai" | "rules";
   /** A clearer question, when there is one: the person decides whether to use it. */
   question: string | null;
@@ -166,11 +168,28 @@ export function readSuggestion(text: string, range: FeeRange): Suggestion | null
 
 export type CreateMessage = (params: Anthropic.MessageCreateParamsNonStreaming) => Promise<Anthropic.Message>;
 
-export interface Assistant {
-  /** The model when Claude is on, null when only the rules run. */
-  model: string | null;
-  /** True when the "Claude" is a fake Anthropic server on this machine (ASSIST_BASE_URL, for tests): the page must not call it an AI. */
+/** What one call to an AI model came back with: text to read, or the model's refusal to answer. A call that fails throws instead. */
+export type Reply = { text: string; cut: boolean } | { declined: true };
+
+/** One AI service the assistant can ask. Claude and Qwen are the two. */
+export interface Provider {
+  id: "claude" | "qwen";
+  model: string;
+  /** True when this is a stand-in on this machine (for tests): the page must not call it an AI. */
   fake: boolean;
+  /** One request: the instructions, and the person's place, question and fee as JSON text. `cut` is true when the answer ran out of room. */
+  ask(system: string, user: string): Promise<Reply>;
+  /** A line for the owner's log about a failed call. It never holds the person's text, and never the key. */
+  failure(e: unknown): string;
+}
+
+export interface Assistant {
+  /** The model when an AI is on, null when only the rules run. */
+  model: string | null;
+  /** True when the "AI" is a stand-in server on this machine (for tests): the page must not call it an AI. */
+  fake: boolean;
+  /** Which AI the model belongs to, null when only the rules run. */
+  provider: "claude" | "qwen" | null;
   assist(input: AssistInput, fees: FeeRange): Promise<AssistResult>;
 }
 
@@ -185,34 +204,54 @@ function failureLine(e: unknown): string {
   return `failed: ${e instanceof Error ? e.message.slice(0, 200) : "unknown error"}`;
 }
 
-export function createAssistant(o: { create: CreateMessage | null; model?: string; fake?: boolean; log?: (line: string) => void }): Assistant {
-  const model = o.model ?? DEFAULT_ASSIST_MODEL;
-  const log = o.log ?? (() => undefined);
+/** Claude, through Anthropic's SDK. `create` is the SDK's messages.create, or a stand-in for it in tests. */
+function claudeProvider(create: CreateMessage, model: string, fake: boolean): Provider {
   return {
-    model: o.create ? model : null,
-    fake: o.create ? o.fake === true : false,
+    id: "claude",
+    model,
+    fake,
+    async ask(system, user) {
+      const response = await create({
+        model,
+        max_tokens: 4000,
+        system,
+        messages: [{ role: "user", content: user }],
+        output_config: { effort: "low", format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
+      });
+      if (response.stop_reason === "refusal") return { declined: true };
+      const text = response.content.find((b): b is Anthropic.TextBlock => b.type === "text")?.text ?? "";
+      return { text, cut: response.stop_reason === "max_tokens" };
+    },
+    failure: failureLine,
+  };
+}
+
+/** The assistant for Claude. `create: null` is the rules only. */
+export function createAssistant(o: { create: CreateMessage | null; model?: string; fake?: boolean; log?: (line: string) => void }): Assistant {
+  return createAssistantWith(o.create ? claudeProvider(o.create, o.model ?? DEFAULT_ASSIST_MODEL, o.fake === true) : null, o.log);
+}
+
+/** The assistant for any provider, or the rules only when there is none. Everything the person sees is decided here, not by the provider. */
+export function createAssistantWith(provider: Provider | null, logLine?: (line: string) => void): Assistant {
+  const log = logLine ?? (() => undefined);
+  return {
+    model: provider ? provider.model : null,
+    fake: provider ? provider.fake : false,
+    provider: provider ? provider.id : null,
     async assist(input, fees) {
       const found = lintQuestion(input.question, input.place);
       const base: AssistResult = { mode: "rules", question: null, fee: null, warnings: found.map((f) => f.text), note: null };
-      const create = o.create;
-      if (!create) return base;
+      if (!provider) return base;
       if (found.some((f) => f.code === "contact")) return { ...base, note: "Phone numbers and email addresses are never sent to the AI, so this was checked here only. Take them out to get its help." };
-      let response: Anthropic.Message;
+      let reply: Reply;
       try {
-        response = await create({
-          model,
-          max_tokens: 4000,
-          system: SYSTEM,
-          messages: [{ role: "user", content: JSON.stringify({ place: input.place, question: input.question, current_fee: input.fee, fee_range: [fees.min, fees.max] }) }],
-          output_config: { effort: "low", format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
-        });
+        reply = await provider.ask(SYSTEM, JSON.stringify({ place: input.place, question: input.question, current_fee: input.fee, fee_range: [fees.min, fees.max] }));
       } catch (e) {
-        log(`[api] assistant: ${failureLine(e)}`);
+        log(`[api] assistant: ${provider.failure(e)}`);
         return { ...base, note: unavailable };
       }
-      if (response.stop_reason === "refusal") return { ...base, note: "The AI assistant declined to help with this one, so only the built-in checks ran." };
-      const text = response.content.find((b): b is Anthropic.TextBlock => b.type === "text")?.text ?? "";
-      const s = response.stop_reason === "max_tokens" ? null : readSuggestion(text, fees);
+      if ("declined" in reply) return { ...base, note: "The AI assistant declined to help with this one, so only the built-in checks ran." };
+      const s = reply.cut ? null : readSuggestion(reply.text, fees);
       if (!s) {
         log("[api] assistant: the model's answer was not the shape asked for");
         return { ...base, note: unavailable };
@@ -238,15 +277,16 @@ export interface AssistSettings {
 }
 
 /**
- * Read the settings. The AI part is off unless ASK_ASSISTANT=claude, even when ANTHROPIC_API_KEY is in the environment for some other tool:
- * a key that happens to be there must not start spending money. Turned on without a key, the API refuses to start, rather than quietly run
- * with only the rules and let the owner believe an AI is helping.
+ * Read the settings. The AI part is off unless ASK_ASSISTANT=claude or qwen, even when ANTHROPIC_API_KEY or DASHSCOPE_API_KEY is in the
+ * environment for some other tool: a key that happens to be there must not start spending money. Turned on without a key, the API refuses
+ * to start, rather than quietly run with only the rules and let the owner believe an AI is helping.
  */
 export function assistantFromEnv(env: Record<string, string | undefined>, o: { log?: (line: string) => void } = {}): AssistSettings {
   const warnings: string[] = [];
   const problems: string[] = [];
   const mode = (env.ASK_ASSISTANT ?? "").trim().toLowerCase();
-  if (mode !== "" && mode !== "rules" && mode !== "off" && mode !== "claude") problems.push(`ASK_ASSISTANT must be rules or claude, not "${env.ASK_ASSISTANT}"`);
+  if (mode !== "" && mode !== "rules" && mode !== "off" && mode !== "claude" && mode !== "qwen") problems.push(`ASK_ASSISTANT must be rules, claude or qwen, not "${env.ASK_ASSISTANT}"`);
+  if (mode === "qwen") return qwenSettings(env, o);
   if (mode !== "claude") return { assistant: createAssistant({ create: null, log: o.log }), warnings, problems };
   const key = (env.ANTHROPIC_API_KEY ?? "").trim();
   if (key === "") {
@@ -262,4 +302,47 @@ export function assistantFromEnv(env: Record<string, string | undefined>, o: { l
   // baseURL and apiKey are passed explicitly so a stray ANTHROPIC_BASE_URL or a signed-in Anthropic profile on this machine is never picked up.
   const client = new Anthropic({ apiKey: key, baseURL: baseURL || "https://api.anthropic.com", timeout: 30_000, maxRetries: 1 });
   return { assistant: createAssistant({ create: (p) => client.messages.create(p), model, fake: baseURL !== "", log: o.log }), warnings, problems };
+}
+
+/** A model id as Alibaba, OpenRouter and local servers write it: qwen-plus, qwen3.7-plus, qwen/qwen3-max, qwen3:8b. */
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/;
+
+/** The address of a Qwen service, or what is wrong with it. https only, except a server on this computer. */
+function readBaseUrl(raw: string): { url: string } | { problem: string } {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return { problem: `QWEN_BASE_URL must be a web address such as ${DEFAULT_QWEN_BASE_URL}` };
+  }
+  const here = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && here)) return { problem: "QWEN_BASE_URL must start with https:// (http:// is allowed only for a server on this computer): the key and the question travel to it" };
+  if (u.username !== "" || u.password !== "") return { problem: "QWEN_BASE_URL must not hold a user name or password: the key goes in QWEN_API_KEY" };
+  if (u.search !== "" || u.hash !== "") return { problem: "QWEN_BASE_URL must not have a ? or # part" };
+  return { url: `${u.origin}${u.pathname}`.replace(/\/+$/, "") };
+}
+
+/**
+ * The settings for Qwen. The key is QWEN_API_KEY, or DASHSCOPE_API_KEY, the name Alibaba's documentation uses. A key is bound to one region:
+ * the default address is Alibaba's international (Singapore) endpoint, and a key from another region's console needs that region's address.
+ */
+function qwenSettings(env: Record<string, string | undefined>, o: { log?: (line: string) => void }): AssistSettings {
+  const warnings: string[] = [];
+  const problems: string[] = [];
+  const rules = (): AssistSettings => ({ assistant: createAssistant({ create: null, log: o.log }), warnings, problems });
+  const key = (env.QWEN_API_KEY ?? "").trim() || (env.DASHSCOPE_API_KEY ?? "").trim();
+  if (key === "") {
+    problems.push("ASK_ASSISTANT=qwen needs QWEN_API_KEY (a key from Alibaba Cloud Model Studio; DASHSCOPE_API_KEY, the name its documentation uses, works too). Without it the assistant would only run its built-in rules");
+    return rules();
+  }
+  const model = (env.ASSIST_MODEL ?? "").trim() || DEFAULT_QWEN_MODEL;
+  if (!MODEL_ID.test(model)) problems.push(`ASSIST_MODEL must be a model id such as ${DEFAULT_QWEN_MODEL} (letters, digits and . - _ : /)`);
+  const base = readBaseUrl((env.QWEN_BASE_URL ?? "").trim() || DEFAULT_QWEN_BASE_URL);
+  if ("problem" in base) problems.push(base.problem);
+  if (problems.length > 0 || "problem" in base) return rules();
+  const fake = /^(1|on|true|yes)$/i.test((env.ASSIST_FAKE ?? "").trim());
+  if (fake) warnings.push("ASSIST_FAKE is set, so the page will say the assistant is a test on this computer, not an AI: on a server it should not be set");
+  if ((env.ASSIST_BASE_URL ?? "").trim() !== "") warnings.push("ASSIST_BASE_URL is for Claude and is ignored with ASK_ASSISTANT=qwen: use QWEN_BASE_URL");
+  warnings.push(`Ask assistant: Qwen is on. The place and question a person types are sent to ${new URL(base.url).host}, and every use is billed to this key`);
+  return { assistant: createAssistantWith(qwenProvider({ key, baseURL: base.url, model, fake }), o.log), warnings, problems };
 }

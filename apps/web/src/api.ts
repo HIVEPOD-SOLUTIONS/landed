@@ -39,8 +39,8 @@ export interface Info {
     appeals: { bond_multiple: number; window_seconds: string; panel: number };
     x402?: { route: string; network: string; scheme: string; asset: string; pay_to: string };
     push?: { public_key: string };
-    /** The Ask assistant. Its built-in rules are always there; `ai` is the model's name when Claude is on, and null when it is not. `fake`: the "Claude" is a test server on the owner's machine. */
-    assistant?: { ai: string | null; fake?: boolean };
+    /** The Ask assistant. Its built-in rules are always there; `ai` is the model's name when an AI is on, and null when it is not. `provider` says whose model it is (a server older than Qwen's arrival says nothing, and means Claude). `fake`: the "AI" is a test server on the owner's machine. */
+    assistant?: { ai: string | null; fake?: boolean; provider?: "claude" | "qwen" | null };
   };
   labels: string[];
 }

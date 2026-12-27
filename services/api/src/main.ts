@@ -43,7 +43,7 @@ if (recoveryDelay.problem) {
   process.exit(1);
 }
 
-// The Ask assistant always has its built-in rules. Claude takes part only when ASK_ASSISTANT=claude. Turned on without a key, the API stops:
+// The Ask assistant always has its built-in rules. Claude or Qwen takes part only when ASK_ASSISTANT=claude or qwen. Turned on without a key, the API stops:
 // running on rules alone would let the owner believe an AI was helping.
 const assist = assistantFromEnv(process.env, { log: rateLimited(console.log) });
 for (const w of assist.warnings) console.log(`[api] ${w}`);

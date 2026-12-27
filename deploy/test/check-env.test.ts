@@ -272,10 +272,10 @@ describe("deploy/check-env.sh", () => {
     });
 
     it("fails an ASK_ASSISTANT it does not know", () => {
-      for (const bad of ["gpt", "claude2", "true", "claude claude"]) {
+      for (const bad of ["gpt", "claude2", "qwen2", "true", "claude claude"]) {
         const r = check(`${GOOD}ASK_ASSISTANT=${bad}\n`);
         expect(r.status, bad).toBe(1);
-        expect(r.out).toMatch(/ASK_ASSISTANT must be rules or claude/);
+        expect(r.out).toMatch(/ASK_ASSISTANT must be rules, claude or qwen/);
       }
     });
 
@@ -294,7 +294,7 @@ describe("deploy/check-env.sh", () => {
     it("warns about a key that would be ignored, and does not judge it", () => {
       const r = check(`${GOOD}ANTHROPIC_API_KEY=${KEY}\nASSIST_MODEL=gpt-5\n`);
       expect(r.status).toBe(0);
-      expect(r.out).toMatch(/WARN\s+ANTHROPIC_API_KEY is set but ASK_ASSISTANT is not claude, so Landed ignores it/);
+      expect(r.out).toMatch(/WARN\s+ANTHROPIC_API_KEY is set but ASK_ASSISTANT is not claude or qwen, so Landed ignores it/);
       expect(r.out).not.toContain(KEY);
       expect(check(`${GOOD}ANTHROPIC_API_KEY=\n`).out).not.toMatch(/WARN|FAIL/);
     });
@@ -306,6 +306,99 @@ describe("deploy/check-env.sh", () => {
       const r = check(on);
       expect(r.status).toBe(1);
       expect(r.out).toMatch(/needs ANTHROPIC_API_KEY/);
+    });
+  });
+
+  describe("the Ask assistant with Qwen", () => {
+    const KEY = "sk-qwen-not-a-real-key-abc123";
+    const ON = `${GOOD}ASK_ASSISTANT=qwen\nQWEN_API_KEY=${KEY}\n`;
+
+    it("accepts Qwen with a key, warns that a key and what people type go out, and never prints the key", () => {
+      for (const text of [ON, ON.replace("=qwen", "=QWEN"), `${ON}ASSIST_MODEL=qwen3.7-plus\n`, `${ON}ASSIST_MODEL=qwen/qwen3-max\n`, `${ON}ASSIST_MODEL=\n`, `${GOOD}ASK_ASSISTANT=qwen\nDASHSCOPE_API_KEY=${KEY}\n`]) {
+        const r = check(text);
+        expect(r.status, text).toBe(0);
+        expect(r.out).toMatch(/WARN\s+(QWEN|DASHSCOPE)_API_KEY is in this file: keep the file readable by you only/);
+        expect(r.out).toMatch(/sent to Alibaba Cloud/);
+        expect(r.out).not.toMatch(/FAIL/);
+        expect(r.out).not.toContain(KEY);
+      }
+    });
+
+    it("reads DASHSCOPE_API_KEY only when QWEN_API_KEY is empty, as Landed does", () => {
+      expect(check(`${GOOD}ASK_ASSISTANT=qwen\nQWEN_API_KEY=\nDASHSCOPE_API_KEY=${KEY}\n`).status).toBe(0);
+      const r = check(`${GOOD}ASK_ASSISTANT=qwen\nQWEN_API_KEY=two words\nDASHSCOPE_API_KEY=${KEY}\n`);
+      expect(r.status).toBe(1); // QWEN_API_KEY wins, and it is not a key
+      expect(r.out).toMatch(/QWEN_API_KEY has a space/);
+    });
+
+    it("fails Qwen without a key, or with one that has a space or a quote in it", () => {
+      expect(check(`${GOOD}ASK_ASSISTANT=qwen\n`).out).toMatch(/needs QWEN_API_KEY/);
+      expect(check(`${GOOD}ASK_ASSISTANT=qwen\nQWEN_API_KEY=\nDASHSCOPE_API_KEY=\n`).status).toBe(1);
+      for (const bad of ["two words", `"${KEY}"`, `'${KEY}'`, "has\\backslash"]) {
+        const r = check(`${GOOD}ASK_ASSISTANT=qwen\nQWEN_API_KEY=${bad}\n`);
+        expect(r.status, bad).toBe(1);
+        expect(r.out, bad).toMatch(/QWEN_API_KEY has a space, a quote or a backslash/);
+      }
+    });
+
+    it("checks ASSIST_MODEL and QWEN_BASE_URL", () => {
+      for (const bad of ["has space", "-qwen", "qwen;rm", "qwen!", "x".repeat(81)]) {
+        const r = check(`${ON}ASSIST_MODEL=${bad}\n`);
+        expect(r.status, bad).toBe(1);
+        expect(r.out, bad).toMatch(/ASSIST_MODEL must be a model id|longer than 80/);
+      }
+      for (const url of ["https://dashscope.aliyuncs.com/compatible-mode/v1", "https://ws-1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/", "https://openrouter.ai/api/v1", "https://example.com/a@b"]) {
+        const r = check(`${ON}QWEN_BASE_URL=${url}\n`);
+        expect(r.status, url).toBe(0);
+        expect(r.out, url).not.toMatch(/FAIL/);
+      }
+      const refused: [string, RegExp][] = [
+        ["http://example.com/v1", /must start with https/],
+        ["http://127.0.0.1.evil.example/v1", /must start with https/],
+        ["ftp://example.com/v1", /must start with https/],
+        ["example.com/v1", /must start with https/],
+        ["https://user:pass@example.com/v1", /user name or password/],
+        ["https://example.com/v1?key=1", /\? or #/],
+      ];
+      for (const [url, why] of refused) {
+        const r = check(`${ON}QWEN_BASE_URL=${url}\n`);
+        expect(r.status, url).toBe(1);
+        expect(r.out, url).toMatch(why);
+      }
+    });
+
+    it("warns about a stand-in on this computer, and does not fail it", () => {
+      for (const url of ["http://127.0.0.1:4593/compatible-mode/v1", "http://localhost:4593/v1", "http://[::1]:4593/v1"]) {
+        const r = check(`${ON}QWEN_BASE_URL=${url}\nASSIST_FAKE=on\n`);
+        expect(r.status, url).toBe(0);
+        expect(r.out, url).toMatch(/WARN\s+QWEN_BASE_URL points at a server on this machine/);
+        expect(r.out, url).toMatch(/WARN\s+ASSIST_FAKE is set/);
+      }
+    });
+
+    it("warns about settings for the other assistant, which Landed ignores, and does not print a key", () => {
+      const r = check(`${ON}ANTHROPIC_API_KEY=sk-ant-other\nASSIST_BASE_URL=http://127.0.0.1:9\n`);
+      expect(r.status).toBe(0);
+      expect(r.out).toMatch(/WARN\s+ANTHROPIC_API_KEY is set but ASK_ASSISTANT is qwen, so Landed ignores it/);
+      expect(r.out).toMatch(/WARN\s+ASSIST_BASE_URL is set but ASK_ASSISTANT is qwen/);
+      expect(r.out).not.toContain("sk-ant-other");
+      const claude = check(`${GOOD}ASK_ASSISTANT=claude\nANTHROPIC_API_KEY=sk-ant-x\nQWEN_API_KEY=${KEY}\n`);
+      expect(claude.out).toMatch(/WARN\s+QWEN_API_KEY is set but ASK_ASSISTANT is claude, so Landed ignores it/);
+      expect(claude.out).not.toContain(KEY);
+      const off = check(`${GOOD}QWEN_API_KEY=${KEY}\nQWEN_BASE_URL=https://x.example/v1\n`);
+      expect(off.out).toMatch(/WARN\s+QWEN_API_KEY is set but ASK_ASSISTANT is not claude or qwen, so Landed ignores it/);
+      expect(off.out).not.toContain(KEY);
+    });
+
+    it("leaves the template's Qwen lines commented, and a template with them switched on but empty is refused", () => {
+      const filled = TEMPLATE.replace(/^DOMAIN=$/m, "DOMAIN=landed.example.com");
+      expect(TEMPLATE).toMatch(/^# ASK_ASSISTANT=qwen$/m);
+      expect(TEMPLATE).toMatch(/^# QWEN_API_KEY=$/m);
+      expect(check(filled).out).not.toMatch(/WARN|FAIL/);
+      const on = filled.replace(/^# ASK_ASSISTANT=qwen$/m, "ASK_ASSISTANT=qwen").replace(/^# QWEN_API_KEY=$/m, "QWEN_API_KEY=");
+      const r = check(on);
+      expect(r.status).toBe(1);
+      expect(r.out).toMatch(/needs QWEN_API_KEY/);
     });
   });
 

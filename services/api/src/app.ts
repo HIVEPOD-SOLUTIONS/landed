@@ -524,7 +524,7 @@ export function createApi(deps: ApiDeps) {
             // Recovery by ID check: offered only with a real provider and ID_DESK_RECOVERY=on. `simulated`: the provider's data is made up.
             desk: { offered: deskOffered, label: deskInfo.label, simulated: deskInfo.simulated },
           },
-          assistant: { ai: assistant.model, fake: assistant.fake },
+          assistant: { ai: assistant.model, fake: assistant.fake, provider: assistant.provider },
           identity: (await chain.getAttester().catch(() => null)) !== null,
           identity_desk: { label: deskInfo.label, needs_selfie: deskInfo.needsSelfie, id_name: deskInfo.idName, simulated: deskInfo.simulated, checks: deskInfo.checks },
           private_draw: true,
@@ -1802,7 +1802,7 @@ export function createApi(deps: ApiDeps) {
   // --- The Ask assistant ---------------------------------------------------------------------------------
   //
   // Advice on a question before it is asked: warnings, a clearer wording, a fee. It decides nothing and never sees the checkers. The built-in
-  // rules always answer. Claude answers too only when the owner started the API with ASK_ASSISTANT=claude (services/api/src/assist.ts).
+  // rules always answer. An AI answers too only when the owner started the API with ASK_ASSISTANT=claude or qwen (services/api/src/assist.ts).
 
   const assistLimit = { perAddress: slidingLimiter(15, 3_600_000), everyone: slidingLimiter(120, 3_600_000) };
   app.post("/v1/ask/assist", async (c) => {

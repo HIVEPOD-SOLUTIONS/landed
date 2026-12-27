@@ -160,15 +160,26 @@ if [ "$rec" = on ]; then
 fi
 
 # --- The Ask assistant. Left out, the Ask page checks a question with built-in rules only and sends nothing anywhere. ASK_ASSISTANT=claude
-# --- also sends the place and question a person types to Anthropic, bills every use to ANTHROPIC_API_KEY, and needs that key: the other
-# --- secret this file may hold. Values are never printed.
+# --- or qwen also sends the place and question a person types to Anthropic or to Alibaba Cloud, bills every use to the key in this file,
+# --- and needs that key: the other secret this file may hold. Values are never printed.
 assist="$(value ASK_ASSISTANT | lower)"
 if has ASK_ASSISTANT; then
   case "$assist" in
-    rules | off | claude | '') ;; # empty is read as rules, as Landed reads it
-    *) fail "ASK_ASSISTANT must be rules or claude" ;;
+    rules | off | claude | qwen | '') ;; # empty is read as rules, as Landed reads it
+    *) fail "ASK_ASSISTANT must be rules, claude or qwen" ;;
   esac
 fi
+
+# An http:// address names this computer (the only place Landed allows http for Qwen) when its host is 127.0.0.1, localhost or [::1].
+this_computer() {
+  rest="${1#http://}"
+  hostport="${rest%%/*}"
+  case "$hostport" in
+    127.0.0.1 | 127.0.0.1:* | localhost | localhost:* | '[::1]' | '[::1]':*) return 0 ;;
+  esac
+  return 1
+}
+
 if [ "$assist" = claude ]; then
   v="$(value ANTHROPIC_API_KEY)"
   if [ -z "$v" ]; then
@@ -191,9 +202,57 @@ if [ "$assist" = claude ]; then
     http://?* | https://?*) warn "ASSIST_BASE_URL is set, which points the assistant at a fake Anthropic for tests: on a server it should not be set" ;;
     *) fail "ASSIST_BASE_URL must start with http:// or https:// (it is only for a fake Anthropic in tests)" ;;
   esac
+  for k in QWEN_API_KEY DASHSCOPE_API_KEY QWEN_BASE_URL ASSIST_FAKE; do
+    if has "$k" && [ -n "$(value "$k")" ]; then warn "$k is set but ASK_ASSISTANT is claude, so Landed ignores it"; fi
+  done
+elif [ "$assist" = qwen ]; then
+  # QWEN_API_KEY, or DASHSCOPE_API_KEY (the name Alibaba's documentation uses) when that one is empty, as Landed reads them.
+  kname=QWEN_API_KEY
+  v="$(value QWEN_API_KEY)"
+  if [ -z "$v" ]; then
+    kname=DASHSCOPE_API_KEY
+    v="$(value DASHSCOPE_API_KEY)"
+  fi
+  if [ -z "$v" ]; then
+    fail "ASK_ASSISTANT=qwen needs QWEN_API_KEY (a key from Alibaba Cloud Model Studio; DASHSCOPE_API_KEY works too)"
+  else
+    case "$v" in
+      *[[:space:]\"\'\\]*) fail "$kname has a space, a quote or a backslash: write the key exactly as Model Studio shows it, without quotes" ;;
+    esac
+    warn "$kname is in this file: keep the file readable by you only (chmod 600 $file) and never commit it. Every use of the assistant is billed to this key, and the place and question people type are sent to Alibaba Cloud"
+  fi
+  m="$(value ASSIST_MODEL)"
+  case "$m" in
+    '') ;;
+    [!A-Za-z0-9]* | *[!A-Za-z0-9._:/-]*) fail "ASSIST_MODEL must be a model id such as qwen-plus (letters, digits and . - _ : /)" ;;
+    *) [ "$(printf '%s' "$m" | wc -c)" -le 80 ] || fail "ASSIST_MODEL is longer than 80 characters" ;;
+  esac
+  u="$(value QWEN_BASE_URL)"
+  case "$u" in
+    '') ;;
+    https://?*)
+      rest="${u#https://}"
+      case "${rest%%/*}" in *@*) fail "QWEN_BASE_URL must not hold a user name or password: the key goes in QWEN_API_KEY" ;; esac
+      case "$u" in *\?* | *#*) fail "QWEN_BASE_URL must not have a ? or # part" ;; esac
+      ;;
+    http://?*)
+      if this_computer "$u"; then
+        warn "QWEN_BASE_URL points at a server on this machine, which is for tests: on a server it should not be set"
+      else
+        fail "QWEN_BASE_URL must start with https:// (http:// is allowed only for a server on this computer): the key and the question travel to it"
+      fi
+      ;;
+    *) fail "QWEN_BASE_URL must start with https:// (http:// is allowed only for a server on this computer): the key and the question travel to it" ;;
+  esac
+  case "$(value ASSIST_FAKE | lower)" in
+    1 | on | true | yes) warn "ASSIST_FAKE is set, so the page will say the assistant is a test on this computer, not an AI: on a server it should not be set" ;;
+  esac
+  for k in ANTHROPIC_API_KEY ASSIST_BASE_URL; do
+    if has "$k" && [ -n "$(value "$k")" ]; then warn "$k is set but ASK_ASSISTANT is qwen, so Landed ignores it"; fi
+  done
 else
-  for k in ANTHROPIC_API_KEY ASSIST_MODEL ASSIST_BASE_URL; do
-    if has "$k" && [ -n "$(value "$k")" ]; then warn "$k is set but ASK_ASSISTANT is not claude, so Landed ignores it"; fi
+  for k in ANTHROPIC_API_KEY ASSIST_MODEL ASSIST_BASE_URL QWEN_API_KEY DASHSCOPE_API_KEY QWEN_BASE_URL ASSIST_FAKE; do
+    if has "$k" && [ -n "$(value "$k")" ]; then warn "$k is set but ASK_ASSISTANT is not claude or qwen, so Landed ignores it"; fi
   done
 fi
 
@@ -207,7 +266,7 @@ sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$file" | sort -u | w
   case "$k" in
     DOMAIN | PUBLIC_URL | PUSH_SUBJECT | PUSH_EXTRA_HOSTS | CHECKER_TRAVEL_S | EXAMINER_EVERY_S | CHECKER_DEPOSIT | UPGRADE_DELAY_S) ;;
     ID_DESK | DOJAH_APP_ID | DOJAH_SECRET_KEY | DOJAH_ENV | DOJAH_THRESHOLD | DOJAH_BASE_URL | RECOVERY_DELAY_S) ;;
-    ASK_ASSISTANT | ANTHROPIC_API_KEY | ASSIST_MODEL | ASSIST_BASE_URL | ID_DESK_RECOVERY) ;;
+    ASK_ASSISTANT | ANTHROPIC_API_KEY | ASSIST_MODEL | ASSIST_BASE_URL | ASSIST_FAKE | QWEN_API_KEY | DASHSCOPE_API_KEY | QWEN_BASE_URL | ID_DESK_RECOVERY) ;;
     LANDED_STATE_DIR | LANDED_WASM | API_HOST | API_PORT | API_URL | API_DB | EXAMINER_PORT | EXAMINER_URL | EXAMINER_DB) ;;
     CHECKER_PORT | CHECKER_ID | CHECKER_DB | KEEPER | KEEPER_START_LEDGER | DEMO_MODE | NODE_ENV) ;;
     *) warn "$k is not a setting Landed reads" ;;

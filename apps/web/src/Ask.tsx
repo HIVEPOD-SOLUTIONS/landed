@@ -271,6 +271,7 @@ export function Ask({ info, session, onAsked }: { info: Info | null; session: Se
         {question.trim() !== "" && (
           <AskAssistant
             ai={info?.features?.assistant?.ai ?? null}
+            provider={info?.features?.assistant?.provider ?? null}
             fake={info?.features?.assistant?.fake === true}
             place={place}
             question={question}
