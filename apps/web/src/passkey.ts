@@ -109,7 +109,7 @@ export async function createPasskey(name?: string, opts: { userHandle?: Uint8Arr
   try {
     cred = (await navigator.credentials.create({
       publicKey: {
-        rp: { name: "Landed (testnet demo)", id: location.hostname },
+        rp: { name: "Landed (testnet)", id: location.hostname },
         user: { id: opts.userHandle ?? crypto.getRandomValues(new Uint8Array(16)), name: label, displayName: label },
         challenge: crypto.getRandomValues(new Uint8Array(32)),
         pubKeyCredParams: [{ type: "public-key", alg: -7 }], // ES256 / P-256

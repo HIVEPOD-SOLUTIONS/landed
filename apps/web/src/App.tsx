@@ -207,7 +207,7 @@ export function App() {
         {route.name === "check" && <Check id={route.id} info={info} />}
 
         <footer className="footer caption">
-          Landed is a hackathon demo on Stellar testnet. The checkers in the demo zone are simulated, the token is a test token, and the examiner is trusted in this version.
+          Landed runs on Stellar testnet with a test token. Its checkers here are automated programs, not people, and the examiner is trusted in this version. <a href="#/network">Who runs what</a>.
           {info && (
             <>
               {" "}
@@ -236,8 +236,8 @@ export function App() {
               <a href="#/agent" aria-current={route.name === "agent" ? "page" : undefined}>For agents</a>
             </nav>
             <div className="lp-nav-cta">
-              <span className="env-pill banner public-pill" role="note" title="Stellar testnet. The checkers in the demo zone are simulated. No real money.">
-                Testnet demo
+              <span className="env-pill banner public-pill" role="note" title="Stellar testnet. The checkers here are automated programs. No real money.">
+                Testnet
               </span>
               {!onAuth && <a href="#/signin" className="btn btn-primary btn-compact">Sign in</a>}
             </div>
@@ -287,7 +287,7 @@ export function App() {
               <div className="account" title={session.account}>
                 <span className="avatar" aria-hidden="true">{session.kind === "passkey" ? NavIcon.signin() : "D"}</span>
                 <span className="side-text account-text">
-                  <span className="account-name">{session.kind === "passkey" ? session.name : "Demo key"}</span>
+                  <span className="account-name">{session.kind === "passkey" ? session.name : "Browser key"}</span>
                   <span className="account-role mono">{session.account.slice(0, 5)}…{session.account.slice(-4)}</span>
                 </span>
                 <button type="button" className="icon-btn account-out" onClick={() => { signOut(); location.hash = "#/"; }} aria-label="Sign out" title="Sign out">
@@ -311,8 +311,8 @@ export function App() {
           <span className="topbar-brand">{brand}</span>
           <div className="topbar-right">
             {session && <Bell account={session.account} />}
-            <span className="env-pill banner" role="note" title="Stellar testnet. The checkers in the demo zone are simulated. No real money.">
-              Testnet demo
+            <span className="env-pill banner" role="note" title="Stellar testnet. The checkers here are automated programs. No real money.">
+              Testnet
             </span>
           </div>
         </header>

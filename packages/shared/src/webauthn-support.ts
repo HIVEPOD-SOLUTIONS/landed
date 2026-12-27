@@ -170,7 +170,7 @@ interface Entry {
   cancelled?: boolean;
 }
 
-const TRY_ANOTHER = "Try another phone or browser, or continue with a demo key.";
+const TRY_ANOTHER = "Try another phone or browser, or continue with a browser key.";
 const IN_THE_BROWSER = "Use a current Chrome, Safari or Firefox, and open the link in that browser itself, not inside another app.";
 
 const CAMERA: Record<string, Entry> = {
@@ -207,8 +207,8 @@ const PASSKEY_SIGN: Record<string, Entry> = {
     cancelled: true,
   },
   InvalidStateError: { message: "The passkey is not available right now.", next: "Try again." },
-  NotSupportedError: { message: "This device cannot use that passkey.", next: "Sign in with another passkey, or continue with a demo key." },
-  ConstraintError: { message: "This device cannot use that passkey.", next: "Sign in with another passkey, or continue with a demo key." },
+  NotSupportedError: { message: "This device cannot use that passkey.", next: "Sign in with another passkey, or continue with a browser key." },
+  ConstraintError: { message: "This device cannot use that passkey.", next: "Sign in with another passkey, or continue with a browser key." },
   AbortError: { message: "The passkey request was stopped.", next: "Try again." },
   NotReadableError: { message: "The device could not use the passkey.", next: "Try again. If it keeps failing, restart the browser." },
   UnknownError: { message: "The device could not use the passkey.", next: "Try again. If it keeps failing, restart the browser." },
@@ -563,11 +563,11 @@ export function extractPasskeyPublicKey(input: { spki?: Uint8Array | null; algor
     }
   }
   if (why.length === 0) return failNoKey();
-  throw keyError("bad-public-key", "The passkey's public key could not be read.", "Try again. If it keeps failing, continue with a demo key.", why.join("; "));
+  throw keyError("bad-public-key", "The passkey's public key could not be read.", "Try again. If it keeps failing, continue with a browser key.", why.join("; "));
 }
 
 function failNoKey(): never {
-  throw keyError("no-public-key", "This browser cannot export the passkey's public key.", "Update your browser, or continue with a demo key.");
+  throw keyError("no-public-key", "This browser cannot export the passkey's public key.", "Update your browser, or continue with a browser key.");
 }
 
 // ---------------------------------------------------------------------------------------------

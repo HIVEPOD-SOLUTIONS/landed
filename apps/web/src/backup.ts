@@ -80,7 +80,7 @@ export function savedCopyText(account: string, checkId: string, record: SealedAn
     "",
     `${SAVED_COPY_PREFIX}:${body}`,
     "",
-    "This is a TESTNET demo answer.",
+    "This is a TESTNET answer.",
     "",
   ].join("\n");
 }

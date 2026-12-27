@@ -64,7 +64,7 @@ describe("the recovery file", () => {
 
   it("says what the code can and cannot do, and that it is a testnet demo", () => {
     expect(text).toMatch(/Anyone who has it can start taking over the account/);
-    expect(text).toMatch(/TESTNET demo account/);
+    expect(text).toMatch(/TESTNET account/);
     expect(text).not.toMatch(/undefined|NaN|\[object/);
   });
 });
@@ -166,7 +166,7 @@ describe("the guardian file", () => {
     expect(text).toMatch(/Ask my guardians/);
     expect(text).toMatch(/Help a friend recover|"Help a friend"/);
     expect(text).toMatch(/can do nothing else to your account/);
-    expect(text).toMatch(/TESTNET demo account/);
+    expect(text).toMatch(/TESTNET account/);
     expect(text).not.toMatch(/undefined|NaN|\[object/);
   });
 });

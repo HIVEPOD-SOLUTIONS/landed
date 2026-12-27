@@ -30,9 +30,9 @@ With the **ID check**: type your ID number, take a live selfie, press **Check my
 
 **Your account → Recovery** shows **A recovery is waiting** with a countdown and **Cancel the recovery**. If the recovery was started through this site you also get a message in the bell, and a push if notifications are on, whatever your switches say. Cancelling does not use up the code; if you think the code leaked, make a new one (that also stops any recovery already waiting).
 
-### Demo keys
+### Browser keys
 
-A demo key is a throwaway testnet secret kept in the browser. **Your account → Back up this key** shows it to copy; **Restore a saved key** puts it back, here or in another browser.
+A browser key is a throwaway testnet secret kept in the browser. **Your account → Back up this key** shows it to copy; **Restore a saved key** puts it back, here or in another browser.
 
 ## How it works
 

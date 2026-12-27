@@ -19,7 +19,7 @@ describe("the demo's made-up world", () => {
   });
   it("marks its picture as simulated, shows the code and escapes text", () => {
     const svg = simulatedPhotoSvg({ place: 'A <b>"place"</b> & more', scene: "A scene.", code: "K7M2QX", checker: "GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWX", yes: false, takenAt: "2026-12-25 10:00 UTC" });
-    expect(svg).toContain("SIMULATED PHOTO");
+    expect(svg).toContain("DRAWING, NOT A PHOTO");
     expect(svg).toContain("No person visited this place");
     expect(svg).toContain("K7M2QX");
     expect(svg).toContain("ANSWER NO");
@@ -45,13 +45,13 @@ describe("the simulated checkers' names", () => {
     for (const n of Object.values(SIMULATED_CHECKER_NAMES)) expect(famous, n).not.toContain(n);
   });
 
-  it("still say what they are: every stored name ends in (simulated)", () => {
+  it("still say what they are: every stored name ends in (automated)", () => {
     for (const id of ids) {
-      expect(simulatedName(id)).toBe(`${SIMULATED_CHECKER_NAMES[id]} (simulated)`);
-      expect(simulatedName(id)).toMatch(/ \(simulated\)$/);
+      expect(simulatedName(id)).toBe(`${SIMULATED_CHECKER_NAMES[id]} (automated)`);
+      expect(simulatedName(id)).toMatch(/ \(automated\)$/);
     }
     // An id without a name of its own keeps the plain form, still marked.
-    expect(simulatedName("Z")).toBe("Checker Z (simulated)");
+    expect(simulatedName("Z")).toBe("Checker Z (automated)");
   });
 
   it("replace the old names in state saved before them, and leave any other name alone", () => {
@@ -60,12 +60,16 @@ describe("the simulated checkers' names", () => {
       { id: "E", name: "Checker E (simulated)", port: 2 },
       { id: "B", name: "Somebody's own choice (simulated)", port: 3 },
       { id: "G", name: "Ebiere T. (simulated)", port: 4 }, // the short-lived first name and initial
+      { id: "C", name: "Ibrahim Suleiman (simulated)", port: 5 }, // the full name before the tag said "automated"
+      { id: "D", name: "Funmilayo Olawale (automated)", port: 6 }, // already current
     ];
     expect(withSimulatedNames(saved)).toEqual([
-      { id: "A", name: "Adaeze Nwosu (simulated)", port: 1 },
-      { id: "E", name: "Emeka Ugwu (simulated)", port: 2 },
+      { id: "A", name: "Adaeze Nwosu (automated)", port: 1 },
+      { id: "E", name: "Emeka Ugwu (automated)", port: 2 },
       { id: "B", name: "Somebody's own choice (simulated)", port: 3 },
-      { id: "G", name: "Ebiere Tamuno (simulated)", port: 4 },
+      { id: "G", name: "Ebiere Tamuno (automated)", port: 4 },
+      { id: "C", name: "Ibrahim Suleiman (automated)", port: 5 },
+      { id: "D", name: "Funmilayo Olawale (automated)", port: 6 },
     ]);
     // The saved list itself is not changed, and doing it twice changes nothing more.
     expect(saved[0]!.name).toBe("Checker A (simulated)");

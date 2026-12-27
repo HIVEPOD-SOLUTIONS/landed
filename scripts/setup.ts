@@ -10,7 +10,7 @@
 //   4. deploys the Landed check contract, or reuses the one in the state folder. If the contract
 //      code changed, it is upgraded in place through its timelock, unless the new code stores its
 //      records differently: then a NEW contract is deployed with the same accounts and token
-//   5. registers seven SIMULATED checkers in the demo zone, each with a (simulated) ID desk statement
+//   5. registers seven SIMULATED checkers in the demo zone, each with a statement from the simulated ID desk
 //      and a draw chain, and funds their deposits; sets the ID desk the contract trusts
 // Keys are throwaway testnet keys written to .landed-checks/state.json (gitignored).
 

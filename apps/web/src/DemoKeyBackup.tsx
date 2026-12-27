@@ -49,7 +49,7 @@ export function DemoKeyBackup() {
       {shown && (
         <Notice kind="warn">
           <div className="stack-8">
-            <span>This is the secret of your demo account. Save it somewhere to open the same account again. It is a throwaway TESTNET key: never use it for anything real, and anyone who sees it can use this account.</span>
+            <span>This is the secret of your browser-key account. Save it somewhere to open the same account again. It is a throwaway TESTNET key: never use it for anything real, and anyone who sees it can use this account.</span>
             <code className="mono" data-testid="demo-key-secret" style={{ wordBreak: "break-all", userSelect: "all", fontSize: 12 }}>{shown}</code>
             <div>
               <button className="btn btn-secondary btn-compact" onClick={() => void copy(shown)}>{copied ? "Copied" : "Copy it"}</button>
@@ -60,13 +60,13 @@ export function DemoKeyBackup() {
       {restoring && (
         <div className="stack-8">
           <label className="field" htmlFor="demo-key-text">
-            <span className="label">A saved demo key (starts with S)</span>
+            <span className="label">A saved browser key (starts with S)</span>
             <input id="demo-key-text" className="input" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} data-testid="demo-key-text" />
           </label>
           <div>
             <button className="btn btn-secondary btn-compact" disabled={text.trim().length < 20} onClick={restore} data-testid="demo-key-restore">Use this key</button>
           </div>
-          <p className="caption">This replaces the demo key in this browser. The one it replaces is lost unless you saved it.</p>
+          <p className="caption">This replaces the key kept in this browser. The one it replaces is lost unless you saved it.</p>
         </div>
       )}
       {error && <Notice kind="error">{error}</Notice>}

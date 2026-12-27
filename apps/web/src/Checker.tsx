@@ -149,7 +149,7 @@ function Join({ info, session, onDone }: { info: Info | null; session: Session; 
           {desk.needsSelfie ? (
             <span className="caption">This network lets one person hold one checker account, so nobody can fill the draw with copies of themselves. {desk.checks} Your {desk.idName} and selfie are sent for this one check and are not kept here: this server keeps only a salted hash, and the desk signs that the hash is yours.</span>
           ) : (
-            <span className="caption">This network lets one person hold one checker account, so nobody can fill the draw with copies of themselves. The ID desk in this demo is <strong>simulated: it checks nothing</strong> and accepts any number you type, once. It keeps only a salted hash, never the number, and signs that the hash is yours. A real network would put a real identity check behind the same signature.</span>
+            <span className="caption">This network lets one person hold one checker account, so nobody can fill the draw with copies of themselves. The ID desk on this network <strong>checks nothing</strong>: it accepts any number you type, once. It keeps only a salted hash, never the number, and signs that the hash is yours. A real network would put a real identity check behind the same signature.</span>
           )}
         </label>
       )}
@@ -225,7 +225,7 @@ function Profile({ me, info, session, code, onChange }: { me: Me; info: Info | n
           <Row label="ID desk" plain>
             {me.identity ? (
               <span data-testid="identity">
-                Verified until {new Date(Number(me.identityExpires) * 1000).toLocaleDateString()} <Badge tone={desk.simulated ? "gold" : "ok"}>{deskBadge(desk)}</Badge>
+                {desk.simulated ? "Recorded until" : "Verified until"} {new Date(Number(me.identityExpires) * 1000).toLocaleDateString()} <Badge tone={desk.simulated ? "gold" : "ok"}>{deskBadge(desk)}</Badge>
                 <span className="row-note mono">{me.identity.slice(0, 10)}…</span>
               </span>
             ) : (
@@ -322,7 +322,7 @@ function Renewal({ me, session, info, onChange }: { me: Me; session: Session; in
       <div className="stack-8">
         <span>
           {!me.identity ? "This account has no ID desk statement, so it cannot be picked." : left <= 0 ? "Your ID desk statement has run out, so you are not picked until you renew it." : "Your ID desk statement runs out soon."}{" "}
-          {desk.needsSelfie ? `Type your ${desk.idName} again and take a new selfie.` : "Type the same ID number again (the simulated desk accepts it only for this account)."}
+          {desk.needsSelfie ? `Type your ${desk.idName} again and take a new selfie.` : "Type the same ID number again (this ID desk accepts it only for this account)."}
         </span>
         <input className="input" aria-label={desk.idName} autoComplete="off" inputMode={desk.needsSelfie ? "numeric" : undefined} value={doc} onChange={(e) => setDoc(e.target.value)} data-testid="renew-id-number" />
         {desk.needsSelfie && <Selfie key={pic.round} onSelfie={pic.setSelfie} />}
@@ -361,9 +361,9 @@ function Practice({ me, info, onStarted }: { me: Me; info: Info; onStarted: () =
     <section className="panel panel-demo stack-12" aria-labelledby="practice-h">
       <div className="panel-head" style={{ marginBottom: 0 }}>
         <h2 id="practice-h" className="section-heading">Try a practice check</h2>
-        <Badge tone="gold">Demo</Badge>
+        <Badge tone="gold">Practice</Badge>
       </div>
-      <p className="small">You cannot be picked for a question you ask yourself. This asks a made-up one for you from the demo's own account, with the simulated checkers off duty except one, so you are sure to be picked.</p>
+      <p className="small">You cannot be picked for a question you ask yourself. This asks a made-up one for you from this network's own account, with the automated checkers off duty except one, so you are sure to be picked.</p>
       <div className="actions">
         <button className="btn btn-demo" disabled={busy} onClick={() => start(false)} data-testid="practice">{busy ? <Busy label="Asking a question in your zone…" /> : "Ask a practice question"}</button>
         {me.hasChain && <button className="btn btn-demo" disabled={busy} onClick={() => start(true)} data-testid="practice-private">Ask one as a private draw</button>}

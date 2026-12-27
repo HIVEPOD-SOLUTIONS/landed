@@ -157,7 +157,7 @@ export async function authorize(
   const wallet = getWallet();
   onStep?.("Building the transaction…");
   const built = await api.actionTx({ ...a, caller: wallet.public });
-  onStep?.("Signing with the demo key…");
+  onStep?.("Signing with the browser key…");
   const signed = wallet.sign(built.xdr, built.network_passphrase);
   onStep?.("Waiting for Stellar to confirm…");
   return { ...(await api.submit(signed)), appeal_id: built.appeal_id };
@@ -171,7 +171,7 @@ export async function sendTokens(s: Session, to: string, amount: string, onStep?
   onStep?.("Preparing…");
   const prep = await api.transfer({ from: s.account, to, amount });
   if (prep.kind === "classic") {
-    onStep?.("Signing with the demo key…");
+    onStep?.("Signing with the browser key…");
     const signed = getWallet().sign(prep.xdr, prep.network_passphrase);
     onStep?.("Waiting for Stellar to confirm…");
     return api.submit(signed);

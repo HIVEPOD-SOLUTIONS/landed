@@ -53,7 +53,7 @@ export interface DeskInfo {
 export const SIMULATED_DESK: DeskInfo = {
   simulated: true,
   provider: null,
-  label: "Simulated ID desk",
+  label: "ID desk (no real check)",
   sandbox: false,
   needsSelfie: false,
   idName: "ID number",
@@ -357,7 +357,7 @@ export async function attest(deps: DeskDeps, body: unknown, ctx: { who: string; 
     log(`[desk] ${provider.id} confirmed an ID for one account (${r.note})`);
   } else {
     document = typeof b.document === "string" ? normaliseDocument(cleanText(b.document)) : "";
-    if (document.length < 4 || document.length > 40) return { status: 400, body: { error: "bad_request", message: "Type an ID number of 4 to 40 characters. For this demo make one up: nothing is checked." } };
+    if (document.length < 4 || document.length > 40) return { status: 400, body: { error: "bad_request", message: "Type an ID number of 4 to 40 characters. Make one up: nothing is checked." } };
   }
 
   // Only now, once the person is confirmed, is anything said about who already holds this number.
@@ -384,7 +384,7 @@ export async function attest(deps: DeskDeps, body: unknown, ctx: { who: string; 
       label: info.label,
       sandbox: info.sandbox,
       note: !provider
-        ? "SIMULATED: this desk checked nothing. A real deployment would put a real identity check here."
+        ? "No real check was made: this desk accepts any number once. A real deployment would put a real identity check here."
         : provider.sandbox
           ? "This provider is a sandbox or a fake: its data is made up, so nobody was really verified."
           : "Verified by the provider: the number exists and the selfie matched the photo on file. Only a salted hash is kept.",

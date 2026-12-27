@@ -244,7 +244,7 @@ export interface AllowArgs {
 
 /**
  * The API relays signed transactions for wallets, but only ones that touch Landed: a call on the
- * Landed contract or the demo token's contract, or a trustline to the demo token. It is not an
+ * Landed contract or the test token's contract, or a trustline to the test token. It is not an
  * open relay.
  */
 export function transactionAllowed(envelopeXdr: string, a: AllowArgs): { ok: true } | { ok: false; reason: string } {
@@ -261,14 +261,14 @@ export function transactionAllowed(envelopeXdr: string, a: AllowArgs): { ok: tru
     if (op.type === "changeTrust") {
       const line = op.line;
       if (line && line.code === a.tokenCode && line.issuer === a.tokenIssuer) continue;
-      return { ok: false, reason: "only a trustline to the demo token is allowed" };
+      return { ok: false, reason: "only a trustline to the test token is allowed" };
     }
     if (op.type === "invokeHostFunction") {
       const fn = op.func as xdr.HostFunction;
       if (fn.type !== "hostFunctionTypeInvokeContract") return { ok: false, reason: "only contract invocations are allowed" };
       const target = Address.fromScAddress(fn.invokeContract.contractAddress).toString();
       if (target === a.contractId || target === a.tokenId) continue;
-      return { ok: false, reason: "contract is not Landed or the demo token" };
+      return { ok: false, reason: "contract is not Landed or the test token" };
     }
     return { ok: false, reason: `operation ${op.type} is not allowed` };
   }

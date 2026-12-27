@@ -103,7 +103,7 @@ describe("funding the agent", () => {
   it("refuses, without touching the faucet, when the server is not a demo", async () => {
     const f = fakeApi(["0"]);
     const kp = Keypair.random();
-    await expect(ensureFunds({ ...base, api: f.api, keypair: kp, need: 20_000_000n, demo: false, say: () => {} })).rejects.toThrow(/not in demo mode.*send some to G/);
+    await expect(ensureFunds({ ...base, api: f.api, keypair: kp, need: 20_000_000n, demo: false, say: () => {} })).rejects.toThrow(/does not hand out test tokens.*send some to G/);
     expect(f.calls).toEqual(["balance"]);
   });
 

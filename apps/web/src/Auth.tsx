@@ -51,7 +51,7 @@ export function Auth({ onDone }: { onDone?: () => void }) {
         <h2 id="auth-h" className="section-heading">Sign in</h2>
         <Notice kind="warn">{passkeyProblemText() ?? "This browser cannot use passkeys, so you cannot sign in here. Open Landed in a current Chrome, Safari, Edge or Firefox."}</Notice>
         <p className="small">To look around anyway, use a throwaway testnet key kept in this browser. It is not protected by a passkey.</p>
-        <button className="btn btn-ghost" onClick={() => { startDemoKey(); onDone?.(); }}>Continue with a demo key</button>
+        <button className="btn btn-ghost" onClick={() => { startDemoKey(); onDone?.(); }}>Continue with a browser key</button>
       </section>
     );
   }
@@ -110,7 +110,7 @@ export function Auth({ onDone }: { onDone?: () => void }) {
       <div className="caption" style={{ gridColumn: "1 / -1" }}>
         No passkey on this device?{" "}
         <button type="button" className="text-action" style={{ minHeight: 32, fontSize: 13 }} onClick={() => { startDemoKey(); onDone?.(); }} disabled={busy !== null}>
-          Continue with a demo key
+          Continue with a browser key
         </button>
         . It is a throwaway testnet key kept in this browser, not protected by a passkey.
       </div>

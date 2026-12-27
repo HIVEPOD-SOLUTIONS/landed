@@ -4,6 +4,8 @@
 
 > **Testnet only. The checkers in the demo zone are simulated. No real money.** Built for Stellar Hacks: Full Orbit.
 
+**Live site (Stellar testnet):** https://landed.hivepoddigitalsolutions.tech · **Run it yourself:** [How to run](#how-to-run) · **What is real and what is not:** [What is simulated](#what-is-simulated) · **Proof on chain:** [Testnet proof](#testnet-proof)
+
 ## What it does
 
 
@@ -42,17 +44,42 @@ Some checks are **hidden tests** with a known answer. They look like any other c
 | **Checker**: someone near the place with a phone | Paid work, joined with a fingerprint | The checker page |
 | **Another contract**: escrow, loan, grant | A result it can read on chain | `is_yes(check_id)` |
 
-## Run it: one command
+## How to run
 
-Needs Node 22.12 or newer and internet access. No Rust toolchain, no wallet, no faucet step: the contract is pre-built in `artifacts/landed.wasm`.
+**You need** Node 22.12 or newer and an internet connection (the Stellar testnet and its friendbot). Nothing else: no Rust toolchain, no wallet, no faucet step, no account on any service. The contract is pre-built in `artifacts/landed.wasm`. Chrome or Chromium is only needed for `./landed ui-tour`.
+
+**The one command that starts it:**
 
 ```bash
+git clone https://github.com/HIVEPOD-SOLUTIONS/landed.git
+cd landed
 ./landed
 ```
 
+When it prints **http://localhost:4000**, open that address.
+
 `./landed` finds Node 22 by itself (including under nvm), installs dependencies on the first run, and works from a fresh terminal with no setup. Plain `npm install && npm run demo` also works if Node 22 is already your default.
 
-It checks prerequisites, creates throwaway testnet accounts and funds them with test XLM (friendbot), deploys the contract (or reuses the saved one), creates the self-issued test token `tUSDC`, sets up a simulated ID desk, registers seven simulated checkers (each with an ID desk statement, a draw chain and a deposit), builds the web app when it is missing or older than its code, starts every service and prints a URL: **http://localhost:4000**. The first run takes several minutes, most of it creating and funding the testnet accounts ([docs/CLEAN-CLONE.md](docs/CLEAN-CLONE.md) has a measured run). Later runs take under a minute.
+**Environment variables.** None is needed, and no secret is kept in this repository: `./landed` makes throwaway **testnet** keys on first start and keeps them in `.landed-checks/state.json`, which git ignores. Never put a mainnet key anywhere in this project. Everything below is an optional override; [`.env.example`](.env.example) has the local ones and [`deploy/vm.env.example`](deploy/vm.env.example) the server ones.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `API_PORT`, `EXAMINER_PORT` | `4000`, `4002` | Ports the web app and API, and the examiner, listen on |
+| `LANDED_STATE_DIR` | `.landed-checks` | Where saved state, logs and the SQLite files live |
+| `LANDED_WASM` | `artifacts/landed.wasm` | The contract file to deploy |
+| `DEMO_MODE` | `true` (set by `./landed`) | Turns on the test-token button and the scenario controls; with `false` those endpoints answer 404 |
+| `CHECKER_TRAVEL_S` | `10` | Seconds an automated checker "travels" before it answers, so there is time to press a scenario control |
+| `CHECKER_DEPOSIT` | `100` | Test tokens each automated checker keeps on deposit |
+| `EXAMINER_EVERY_S` | `0` | Ask a hidden test every N seconds (`0`: only on request) |
+| `UPGRADE_DELAY_S` | `60` | The contract's upgrade timelock, fixed at the first deploy (it can only be raised later) |
+| `RECOVERY_DELAY_S` | `120` with `DEMO_MODE=true`, else `172800` (two days) | Seconds a started account recovery waits before it takes effect (60 to 2592000) |
+| `CHROME` | `/usr/bin/google-chrome` | Path to Chrome, for `./landed ui-tour` |
+| `ID_DESK` | the desk that checks nothing | `dojah` checks a NIN and a live selfie with Dojah's **sandbox**. Needs `DOJAH_APP_ID` and `DOJAH_SECRET_KEY`: your own sandbox keys, kept in your own shell or an ignored file, never committed ([docs/ID-DESK.md](docs/ID-DESK.md)) |
+| `ID_DESK_RECOVERY` | off | `on` lets an owner who opted in recover an account with an ID check. Refused unless `ID_DESK=dojah` ([docs/RECOVERY.md](docs/RECOVERY.md)) |
+| `ASK_ASSISTANT` | off | `claude` also asks Claude to tidy a question and suggest a fee. Needs `ANTHROPIC_API_KEY`, your own key; `ASSIST_MODEL` picks the model, default `claude-opus-5-5` ([docs/ASSISTANT.md](docs/ASSISTANT.md)) |
+| `DOMAIN`, `PUBLIC_URL`, `PUSH_SUBJECT`, `PUSH_EXTRA_HOSTS` | | A server with HTTPS only: its host name and push-notification settings ([deploy/README.md](deploy/README.md)) |
+
+What `./landed` does: it checks prerequisites, creates throwaway testnet accounts and funds them with test XLM (friendbot), deploys the contract (or reuses the saved one), creates the self-issued test token `tUSDC`, sets up a simulated ID desk, registers seven simulated checkers (each with an ID desk statement, a draw chain and a deposit), builds the web app when it is missing or older than its code, starts every service and prints a URL: **http://localhost:4000**. The first run takes several minutes, most of it creating and funding the testnet accounts ([docs/CLEAN-CLONE.md](docs/CLEAN-CLONE.md) has a measured run). Later runs take under a minute.
 
 If the contract code changed since the saved deployment, the start upgrades the contract in place through its timelock (the live testnet contract was upgraded this way, from version 2 to 3: [docs/UPGRADING.md](docs/UPGRADING.md)). If the new code stores its records differently, an in-place upgrade would break every existing check, so the start deploys a new contract instead and keeps the accounts and the token.
 
@@ -68,8 +95,8 @@ If the contract code changed since the saved deployment, the start upgrades the 
 
 ### The three-minute demo
 
-1. Open the page and press **Ask a question**. Create an account with a passkey (or use the small **Continue with a demo key** link if your device has no passkey), then **Get test tokens**.
-2. The first made-up place is already filled in: *Is the roof on the building?* Under **Demo: what should the simulated checkers do?** pick **One lies**. Tick the box, press **Review**, then **Lock the fee and ask**.
+1. Open the page and press **Ask a question**. Create an account with a passkey (or use the small **Continue with a browser key** link if your device has no passkey), then **Get test tokens**.
+2. The first made-up place is already filled in: *Is the roof on the building?* Under **What should the automated checkers do?** pick **One lies**. Tick the box, press **Review**, then **Lock the fee and ask**.
 3. Watch the live page. Two checkers are picked and each sends a sealed answer. They open them: one says yes, one says no. A third checker is picked and answers in the open.
 4. The answer lands: **Yes**. The liar's card says *lost 5.00 tUSDC*. The other two say *paid 3.40 tUSDC*. Every step links to its transaction.
 5. Back on **Ask**, press **Two checkers lie together** under **Run a hidden test**. They match, so they are paid. Seconds later the page says *This was a hidden test* and both lose their stake.
@@ -77,7 +104,7 @@ If the contract code changed since the saved deployment, the start upgrades the 
 6. Back on **Ask**, tick **Hide who the checkers are until they answer** and **Require the photo to be taken at the place**, and ask again. The page says nobody is picked yet. Checkers take their seats one by one as they hold winning tickets, and each reading is shown as *near the place*.
 7. Pick **Both lie the same way**. Two checkers agree on a wrong answer and are paid. Before the clock runs out press **Appeal for 6.00 tUSDC** (sign with your passkey). A panel of three fresh checkers answers, the first answer is replaced, the two liars lose 5.00 tUSDC each and your bond comes back.
 
-Other things to pick: **One stays away** (charged, taken off duty and replaced), **One hides its answer** (same cost as lying), **A liar wins the vote** as a hidden test (the honest checker is repaid). On a live check, the **Demo controls** let you change one simulated checker's mind while it "travels".
+Other things to pick: **One stays away** (charged, taken off duty and replaced), **One hides its answer** (same cost as lying), **A liar wins the vote** as a hidden test (the honest checker is repaid). On a live check, the **Scenario controls** let you change one automated checker's mind while it "travels".
 
 ### Be a checker from your phone
 
@@ -95,7 +122,7 @@ To run it on a server with HTTPS, see [deploy/README.md](deploy/README.md): one 
 
 ### Screenshots and submission pack
 
-`docs/screenshots/` holds phone and desktop screenshots made by `./landed ui-tour`, and `docs/UI-TOUR.md` lists what that run checked. `docs/SUBMISSION.md` has the write-up, the demo script and the checklist.
+`docs/screenshots/` holds phone and desktop screenshots made by `./landed ui-tour`, and `docs/UI-TOUR.md` lists what that run checked (80 of 80 checks passed on 27 December 2026 UTC, with passkeys and a camera from Chrome's software stand-ins, not a physical phone). `docs/SUBMISSION.md` has the write-up, the demo script and the checklist.
 
 ## How a check works
 
@@ -165,8 +192,8 @@ A rule change applies to new checks only: each check keeps a copy of the rules i
 
 The token here, `tUSDC`, is a test token with no cash value, so there is nothing to buy and nothing to cash out. What a person can do with it is move it between wallet addresses:
 
-- **Receive.** Open **Your account** (on Ask or Be a checker) and press **Copy my address**, then give that wallet address to whoever is sending. A passkey account's address starts with `C`; a demo key's starts with `G`.
-- **Send.** In the same place, type another wallet address and an amount, then sign: with the passkey for a passkey account (the sponsor pays the fee, so no XLM is needed), with the demo key for a demo key account. `POST /v1/transfers` prepares it; the API cannot move anything the person did not sign for. It refuses your own address, an address nothing could be taken out of again (the Landed contract, the token contract, the token's issuer), a classic address that has not added the token, and more than the account holds.
+- **Receive.** Open **Your account** (on Ask or Be a checker) and press **Copy my address**, then give that wallet address to whoever is sending. A passkey account's address starts with `C`; a browser key's starts with `G`.
+- **Send.** In the same place, type another wallet address and an amount, then sign: with the passkey for a passkey account (the sponsor pays the fee, so no XLM is needed), with the browser key for a browser-key account. `POST /v1/transfers` prepares it; the API cannot move anything the person did not sign for. It refuses your own address, an address nothing could be taken out of again (the Landed contract, the token contract, the token's issuer), a classic address that has not added the token, and more than the account holds.
 - **Fund.** The demo's **Get test tokens** button, or a transfer from another wallet.
 
 Turning a real stablecoin into cash is not built here and not tested. It would need a real token on Stellar's public network and an anchor or exchange that pays out to a bank or mobile-money account where the person lives, and that service would have to accept a contract account (`C…`) address, which is what a Landed passkey account is.
@@ -251,6 +278,8 @@ Recorded on 2026-12-25 by `npm run evidence`, on Stellar **testnet**: **22 of 22
 The checkers are simulated programs in every scenario except `people`. Times include the demo's waiting windows (two minutes to seal).
 <!-- EVIDENCE:END -->
 
+**The live site.** [landed.hivepoddigitalsolutions.tech](https://landed.hivepoddigitalsolutions.tech) runs on its own testnet contract, [`CAAPBDI5ESDDTI3JXY7KX4KY7B2LHFYAG7BWZ3QEFC6GDJSJ6M2NC44Q`](https://stellar.expert/explorer/testnet/contract/CAAPBDI5ESDDTI3JXY7KX4KY7B2LHFYAG7BWZ3QEFC6GDJSJ6M2NC44Q) (its address is also at `/v1/info`), not the one in the record above. On 26 December 2026 the Stellar testnet RPC reported that both contracts run the same code: WASM hash `7881747122c2269723a08024a70d78c0d71f3c8f4f8cc5595e2fbc7d26a96eb1`, the SHA-256 of `artifacts/landed.wasm`. The scenario record above was made on a local run, not on the live site's contract.
+
 **Run on their own on 26 December, after the record above, so not in its table** (each is a scenario in `scripts/scenarios.ts`; `npm run evidence -- --only <name>`, with the demo stopped, adds it to the record). All passed on testnet:
 
 - `recovery` (153 s), `guardians` (303 s) and `deskrecovery` (235 s, against a **fake** ID provider) are in [docs/RECOVERY.md](docs/RECOVERY.md), with their transactions. `deskrecovery` is left out of a full run on purpose: it needs the API started against an ID provider with `ID_DESK_RECOVERY=on`.
@@ -260,7 +289,7 @@ The checkers are simulated programs in every scenario except `people`. Times inc
 
 | | |
 |---|---|
-| **The seven checkers in the demo zone** | Programs (`services/checker`), not people. They read a made-up truth and attach a drawing marked "Simulated photo". They report a location near the made-up place. They have made-up Nigerian names (for example Adaeze Nwosu), and each name carries "(simulated)" on the check page, the timeline and the Network page. |
+| **The seven checkers in the demo zone** | Programs (`services/checker`), not people. They read a made-up truth and attach a drawing marked "DRAWING, NOT A PHOTO". They report a location near the made-up place. They have made-up Nigerian names (for example Adaeze Nwosu), and each name carries "(automated)" on the check page and the timeline, with an "Automated" badge on the Network page. The app words this as "automated programs, not people" and does not use the word "simulated"; this README does, so that nobody reading it has to guess. |
 | **The places** | Made up (real streets, made-up buildings). Nobody visits anywhere. |
 | **The token** | A self-issued `tUSDC` with a Stellar Asset Contract. Not Circle's USDC. |
 | **Funding and cash-out** | A demo faucet hands out 1,000 test tokens. There is no way to buy the token or turn it into cash; a person can only copy their wallet address to receive and send to another wallet address ([Money in and out](#money-in-and-out)). |

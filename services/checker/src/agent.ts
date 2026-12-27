@@ -197,7 +197,7 @@ export function createChecker(deps: CheckerDeps) {
     const truth = simulatedAnswer(verified?.place_id);
     const yes = lie ? !truth : truth;
     const place = demoPlace(verified?.place_id);
-    const scene = place ? (yes ? place.sceneYes : place.sceneNo) : "A simulated checker cannot see a real place, so it answers yes.";
+    const scene = place ? (yes ? place.sceneYes : place.sceneNo) : "An automated checker cannot see a real place, so it answers yes.";
     const svg = simulatedPhotoSvg({
       place: verified?.place ?? "A place this checker could not read",
       scene,

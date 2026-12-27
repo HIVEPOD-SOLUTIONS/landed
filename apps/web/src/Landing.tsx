@@ -28,7 +28,7 @@ const PROMISES = [
   { title: "Nobody can pick the checkers in advance", text: "In a private draw the contract picks nobody. Each checker works out from a key only it holds whether it has a winning ticket, goes, then takes a seat and seals in one step." },
   { title: "A photo has to be taken at the place", text: "A check can require a location. It is sealed with the answer, and a faraway or missing one cannot even be opened. (A phone's location can be faked: it raises the cost of lying.)" },
   { title: "A wrong answer can be appealed", text: "The requester can appeal for a bond. Three fresh checkers decide; if they overturn it the wrong side pays them and the bond comes back." },
-  { title: "One person, one account", text: "The contract refuses a second account for the same identity, and an ID desk can withdraw one for good. The desk in this demo is simulated." },
+  { title: "One person, one account", text: "The contract refuses a second account for the same identity, and an ID desk can withdraw one for good. The ID desk on this network checks nothing yet: a real identity check plugs in behind the same signature." },
 ] as const;
 
 const STACK = [
@@ -199,7 +199,7 @@ export function Landing({ info, signedIn }: { info: Info | null; signedIn: boole
               <a href={REPO} target="_blank" rel="noreferrer" className="text-action">Read the code <ExternalIcon size={14} /></a>
             </div>
             <p className="caption lp-rise lp-honest" style={{ "--d": 360 } as CSSProperties}>
-              Testnet demo with a test token. No real money moves.
+              Runs on Stellar testnet with a test token. No real money moves.
             </p>
           </div>
           <div className="lp-hero-art lp-rise" style={{ "--d": 200 } as CSSProperties}>
@@ -245,7 +245,7 @@ export function Landing({ info, signedIn }: { info: Info | null; signedIn: boole
               ))}
             </ul>
             <p className="caption lp-note">
-              These make lying costly, not impossible. Photos and locations can be faked, and the ID desk in this demo checks nothing. The limits are written down in the repository's TRUST file.
+              These make lying costly, not impossible. Photos and locations can be faked, and the ID desk on this network checks nothing. The limits are written down in the repository's TRUST file.
             </p>
           </Reveal>
         </section>
@@ -327,8 +327,8 @@ POST ${origin}/v1/agent/checks  + PAYMENT-SIGNATURE: a signed token transfer
         <section id="stack" className="lp-sec lp-wrap" aria-labelledby="stack-title">
           <Reveal>
             <p className="lp-eyebrow">Built on Stellar</p>
-            <h2 id="stack-title" className="lp-h2">What runs in this demo</h2>
-            <p className="lp-sub">The contract, every transaction and every balance are real, on testnet. What is simulated is said plainly: the seven checkers in the demo zone, the places they "visit" and the ID desk. A real person can be a checker from a phone.</p>
+            <h2 id="stack-title" className="lp-h2">What runs here</h2>
+            <p className="lp-sub">The contract, every transaction and every balance are real, on testnet. What is not real is said plainly: the seven automated checkers, the places they "visit" and the ID desk. A real person can be a checker from a phone.</p>
           </Reveal>
           <Reveal delay={60}>
             <ul className="lp-chips">

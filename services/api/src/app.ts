@@ -531,7 +531,7 @@ export function createApi(deps: ApiDeps) {
           location: true,
           appeals: { bond_multiple: r.appealBondMultiple, window_seconds: r.holdPeriod, panel: 3 },
         },
-        labels: ["Testnet", "Simulated checkers", "Simulated ID desk", "Test token"],
+        labels: ["Testnet", "Automated checkers", "ID desk (no real check)", "Test token"],
       }),
     );
   };
@@ -1236,7 +1236,7 @@ export function createApi(deps: ApiDeps) {
     if (c.req.header("authorization") !== `Bearer ${s.internalToken}`) return c.json({ error: "forbidden" }, 403);
     const b = (await c.req.json().catch(() => null)) as { document?: unknown; identity?: unknown } | null;
     const identity = typeof b?.identity === "string" && HEX64.test(b.identity) ? Buffer.from(b.identity, "hex") : typeof b?.document === "string" ? personIdentity(s.deskSalt, b.document) : null;
-    if (!deps.demoMode || !identity) return c.json({ error: "bad_request", message: "Demo only. Needs a document or an identity." }, 400);
+    if (!deps.demoMode || !identity) return c.json({ error: "bad_request", message: "Only for testing. Needs a document or an identity." }, 400);
     try {
       const sig = signRevocation(s.desk, s.contractId, identity);
       const r = await oneAtATime(() => chain.invoke(sponsor.secret, "revoke_identity", bytes(identity), bytes(sig)));
@@ -1921,7 +1921,7 @@ export function createApi(deps: ApiDeps) {
   // --- Demo-only endpoints ------------------------------------------------------
 
   const demoOnly = async (c: Context, next: () => Promise<void>) => {
-    if (!deps.demoMode) return c.json({ error: "demo_disabled", message: "Demo endpoints are disabled unless DEMO_MODE=true." }, 404);
+    if (!deps.demoMode) return c.json({ error: "demo_disabled", message: "Test endpoints are disabled unless DEMO_MODE=true." }, 404);
     await next();
   };
 
@@ -1970,7 +1970,7 @@ export function createApi(deps: ApiDeps) {
     const id = c.req.param("id");
     const b = (await c.req.json().catch(() => null)) as { checker?: string; behave?: string } | null;
     if (!HEX64.test(id) || !b || typeof b.checker !== "string" || !simulatedBy.has(b.checker) || !BEHAVIOURS.includes(b.behave as Behaviour)) {
-      return c.json({ error: "bad_request", message: "checker must be a simulated checker and behave one of honest, lie, absent, hide" }, 400);
+      return c.json({ error: "bad_request", message: "checker must be an automated checker and behave one of honest, lie, absent, hide" }, 400);
     }
     db.prepare("INSERT INTO plans (check_id, checker, behave) VALUES (?,?,?) ON CONFLICT(check_id, checker) DO UPDATE SET behave = excluded.behave").run(id, b.checker, b.behave!);
     return c.json({ ok: true, checker: b.checker, name: nameOf(b.checker), behave: b.behave });
@@ -2023,7 +2023,7 @@ export function createApi(deps: ApiDeps) {
     }
     if (isPrivate && !me.hasChain) return c.json({ error: "not_ready", message: "A private draw needs a private-draw key, and this account has none." }, 409);
     const inZone = simulated.filter((x) => x.zone === me.zone);
-    if (inZone.length === 0) return c.json({ error: "no_partner", message: "This zone has no simulated checker to pair you with. Ask a friend to register here and ask a question from another account." }, 409);
+    if (inZone.length === 0) return c.json({ error: "no_partner", message: "This zone has no automated checker to pair you with. Ask a friend to register here and ask a question from another account." }, 409);
     // Keep one simulated checker on duty; the others come back by themselves once the check has started.
     await Promise.all(inZone.map((x, i) => fetchJson(`${x.url}/control/duty`, internal({ method: "POST", body: JSON.stringify({ on: i === 0, until_next_check: i !== 0 && !isPrivate }) }), 60_000).catch(() => null)));
     membersCache = null;
@@ -2048,7 +2048,7 @@ export function createApi(deps: ApiDeps) {
     db.exec("DELETE FROM plans");
     const results = await Promise.all(simulated.map((x) => fetchJson(`${x.url}/control/duty`, internal({ method: "POST", body: JSON.stringify({ on: true }) }), 60_000).then((r) => r.ok, () => false)));
     membersCache = null;
-    return c.json({ ok: results.every(Boolean), message: "Every simulated checker is on duty and honest again." });
+    return c.json({ ok: results.every(Boolean), message: "Every automated checker is on duty and honest again." });
   });
 
   // --- Internal (simulated checkers, keeper, examiner) -----------------------------
@@ -2077,7 +2077,7 @@ export function createApi(deps: ApiDeps) {
    */
   app.post("/internal/reinstate", internalOnly, async (c) => {
     const b = (await c.req.json().catch(() => null)) as { checker?: string } | null;
-    if (!deps.demoMode || !b || typeof b.checker !== "string" || !simulatedBy.has(b.checker)) return c.json({ error: "forbidden", message: "Only a simulated checker, and only in the demo." }, 403);
+    if (!deps.demoMode || !b || typeof b.checker !== "string" || !simulatedBy.has(b.checker)) return c.json({ error: "forbidden", message: "Only an automated checker, and only when test endpoints are on." }, 403);
     const me = await chain.getChecker(b.checker);
     if (!me?.suspended) return c.json({ ok: true, reinstated: false });
     try {

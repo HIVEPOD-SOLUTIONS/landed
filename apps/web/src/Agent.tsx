@@ -103,8 +103,8 @@ export function Agent({ info, onBought }: { info: Info | null; onBought: (checkI
   return (
     <>
       <Notice kind="warn">
-        <strong>Demo.</strong> This page plays an AI agent, in your browser. The agent has a throwaway <strong>testnet</strong> key of its own, kept in this browser. It is not your passkey account (a passkey account cannot pay with x402).
-        The token is a test token, and the checkers in the demo zone are simulated.
+        <strong>How it works.</strong> This page plays an AI agent, in your browser. The agent has a throwaway <strong>testnet</strong> key of its own, kept in this browser. It is not your passkey account (a passkey account cannot pay with x402).
+        The token is a test token, and the checkers here are automated programs.
       </Notice>
 
       {info && !gateway && <Notice kind="error">This server has no x402 gateway, so there is nothing for an agent to buy from.</Notice>}
@@ -112,7 +112,7 @@ export function Agent({ info, onBought }: { info: Info | null; onBought: (checkI
       <section className="panel stack-16" aria-labelledby="agent-acct-h">
         <div className="stack-8">
           <h2 id="agent-acct-h" className="section-heading">The agent</h2>
-          <p className="small">A plain Stellar account. It needs no XLM: Landed's sponsor pays the network fee. In demo mode the page tops it up with test tokens the first time it has to pay.</p>
+          <p className="small">A plain Stellar account. It needs no XLM: Landed's sponsor pays the network fee. On this network the page tops it up with test tokens the first time it has to pay.</p>
         </div>
         <dl className="rows">
           <Row label="Address"><span className="mono" title={me} data-testid="agent-address">{shortAddr(me)}</span></Row>

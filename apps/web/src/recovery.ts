@@ -130,7 +130,7 @@ export function guardianFileText(account: string, guardians: string[], threshold
     '  3. Each guardian opens Landed, signs in, opens "Help a friend", pastes the request and approves it, after speaking to you.',
     "  4. When enough have approved, the recovery starts and waits. Then the new passkey replaces the old ones.",
     "",
-    "Your guardians can do nothing else to your account. This is a TESTNET demo account.",
+    "Your guardians can do nothing else to your account. This is a TESTNET account.",
     "",
   ].join("\n");
 }
@@ -209,7 +209,7 @@ export function recoveryFileText(code: string, account: string, waitLabel: strin
     "",
     code,
     "",
-    "This is a TESTNET demo account. The code is not a Stellar key and works nowhere else.",
+    "This is a TESTNET account. The code is not a Stellar key and works nowhere else.",
     "",
   ].join("\n");
 }

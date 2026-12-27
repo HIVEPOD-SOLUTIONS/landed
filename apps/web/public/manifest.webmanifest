@@ -1,7 +1,7 @@
 {
   "name": "Landed",
   "short_name": "Landed",
-  "description": "Ask a yes/no question about a place. Two staked checkers go and look. Stellar testnet demo.",
+  "description": "Ask a yes/no question about a place. Two staked checkers go and look. Runs on Stellar testnet.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -621,7 +621,7 @@ export function registerX402(app: Hono, deps: X402Deps, options: X402Options = {
       return {
         reply: reply(
           200,
-          { ...links, payment: { transaction: settled.transaction, explorer_url: `${EXPLORER_TX}${settled.transaction}`, network: settled.network }, note: "Simulated: Stellar testnet and a test token. Not real money." },
+          { ...links, payment: { transaction: settled.transaction, explorer_url: `${EXPLORER_TX}${settled.transaction}`, network: settled.network }, note: "Stellar testnet and a test token. Not real money." },
           { "PAYMENT-RESPONSE": encodePaymentResponse(settled) },
         ),
         keep: true,

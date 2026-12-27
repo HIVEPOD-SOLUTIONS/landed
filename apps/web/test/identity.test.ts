@@ -5,7 +5,7 @@ import { SELFIE_MIN_BRIGHTNESS, SELFIE_SETTLE_MS, SELFIE_SIDE, deskBadge, deskCa
 /** An /v1/info answer with only the part the page reads. */
 const info = (identity_desk?: unknown) => ({ features: { identity: true, ...(identity_desk ? { identity_desk } : {}) } }) as unknown as Parameters<typeof deskView>[0];
 
-const SIMULATED = { needsSelfie: false, idName: "ID number", label: "Simulated ID desk", simulated: true, checks: "" } satisfies DeskView;
+const SIMULATED = { needsSelfie: false, idName: "ID number", label: "ID desk (no real check)", simulated: true, checks: "" } satisfies DeskView;
 const SANDBOX = { needsSelfie: true, idName: "NIN", label: "Dojah sandbox (mock data)", simulated: true, checks: "Dojah's sandbox." } satisfies DeskView;
 const SELFIE = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
 
@@ -19,20 +19,20 @@ describe("which ID desk the page is talking to", () => {
   it("reads the desk the server describes", () => {
     expect(deskView(info({ label: "Dojah sandbox (mock data)", needs_selfie: true, id_name: "NIN", simulated: true, checks: "Dojah's sandbox." }))).toEqual(SANDBOX);
     expect(deskView(info({ label: "Dojah", needs_selfie: true, id_name: "NIN", simulated: false }))).toEqual({ needsSelfie: true, idName: "NIN", label: "Dojah", simulated: false, checks: "" });
-    expect(deskView(info({ label: "Simulated ID desk", needs_selfie: false, id_name: "ID number", simulated: true, checks: "nothing" }))).toMatchObject({ needsSelfie: false, simulated: true });
+    expect(deskView(info({ label: "ID desk (no real check)", needs_selfie: false, id_name: "ID number", simulated: true, checks: "nothing" }))).toMatchObject({ needsSelfie: false, simulated: true });
   });
 
-  it("shows the short word 'Simulated' for the simulated desk and the desk's own name for a provider's", () => {
-    expect(deskBadge(SIMULATED)).toBe("Simulated");
+  it("shows the short words 'No real check' for the desk that checks nothing and the desk's own name for a provider's", () => {
+    expect(deskBadge(SIMULATED)).toBe("No real check");
     expect(deskBadge(SANDBOX)).toBe("Dojah sandbox (mock data)");
-    expect(deskCardBadge({ label: "Simulated ID desk", provider: null })).toBe("Simulated");
+    expect(deskCardBadge({ label: "ID desk (no real check)", provider: null })).toBe("No real check");
     expect(deskCardBadge({ label: "Dojah", provider: "dojah" })).toBe("Dojah");
   });
 });
 
 describe("what is wrong before anything is sent", () => {
   it("asks the simulated desk for a few characters and never for a selfie, with the same words as before", () => {
-    const words = "Type an ID number of at least 4 characters. For this demo make one up: nothing is checked.";
+    const words = "Type an ID number of at least 4 characters. Make one up: nothing is checked.";
     expect(idProblem(SIMULATED, "", null)).toBe(words);
     expect(idProblem(SIMULATED, "a-b-c", null)).toBe(words); // separators do not count
     expect(idProblem(SIMULATED, "NG-1234-5678", null)).toBeNull();
@@ -96,7 +96,7 @@ describe("a selfie taken too soon or in the dark", () => {
 
 describe("what the roles panel says about the ID desk", () => {
   it("says the simulated desk checks nothing", () => {
-    expect(deskCannot({ simulated: true, label: "Simulated ID desk", provider: null })).toMatch(/checks nothing: it accepts any ID number/);
+    expect(deskCannot({ simulated: true, label: "ID desk (no real check)", provider: null })).toMatch(/checks nothing: it accepts any ID number/);
     expect(deskCannot(undefined)).toMatch(/checks nothing/);
   });
 

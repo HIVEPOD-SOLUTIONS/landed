@@ -38,7 +38,7 @@ export interface Roles {
 /** Any one read that fails is reported as unknown (null), not as an error: the panel still shows the rest. */
 const orNull = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 
-export async function rolesOf(chain: RolesChain, s: RolesState, deskPublicHex: string, desk: { simulated: boolean; label: string; provider: string | null; recovery?: boolean } = { simulated: true, label: "Simulated ID desk", provider: null }): Promise<Roles> {
+export async function rolesOf(chain: RolesChain, s: RolesState, deskPublicHex: string, desk: { simulated: boolean; label: string; provider: string | null; recovery?: boolean } = { simulated: true, label: "ID desk (no real check)", provider: null }): Promise<Roles> {
   const [owner, examiner, attester, delay, pending] = await Promise.all([
     orNull(chain.view<string | null>("get_owner")),
     orNull(chain.view<string>("get_examiner")),

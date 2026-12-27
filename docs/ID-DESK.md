@@ -18,7 +18,7 @@ The contract does not know anyone. It trusts one ed25519 key, the **ID desk**, t
 | What this server keeps | a salted hash of the number, the account and two dates | the same. Never the number, the selfie, the name or the birth date |
 | Used by | the live demo, `npm run evidence`, `npm run ui-tour`, `npm run smoke` | whoever starts it with `ID_DESK=dojah` |
 
-The page always says which desk it is talking to (a badge by the ID field, on the ID desk row of **Your checker account**, and on the **Network** page's *Who runs what*): "Simulated ID desk", "Dojah sandbox (mock data)", "Fake Dojah (local test server)" or "Dojah".
+The page always says which desk it is talking to (a badge by the ID field, on the ID desk row of **Your checker account**, and on the **Network** page's *Who runs what*): "ID desk (no real check)", "Dojah sandbox (mock data)", "Fake Dojah (local test server)" or "Dojah".
 
 ## What happens when someone becomes a checker with the Dojah desk
 
@@ -113,7 +113,7 @@ The Docker/VM deployment stays on the simulated desk unless you change `.env.vm`
 2. On GitHub open **Actions → deploy → Run workflow** (branch `main`). The deploy checks the file again, restarts the container with the new settings and waits until the site is healthy.
 3. Check it: `curl -s https://<DOMAIN>/v1/info | grep -o '"identity_desk":{[^}]*}'` should name "Dojah sandbox (mock data)", and **Be a checker** on the site should ask for a NIN and a selfie.
 
-If the site still says "Simulated ID desk" after a green deploy, the container was not recreated. On the VM, `IMAGE_PREFIX=<your Docker Hub user name> docker compose -f docker-compose.cd.yml --env-file .env.vm up -d --force-recreate landed` forces it.
+If the site still says "ID desk (no real check)" after a green deploy, the container was not recreated. On the VM, `IMAGE_PREFIX=<your Docker Hub user name> docker compose -f docker-compose.cd.yml --env-file .env.vm up -d --force-recreate landed` forces it.
 
 To go back to the simulated desk, on the VM run `sed -i '/^ID_DESK=/d;/^DOJAH_/d' .env.vm` and run the deploy again.
 

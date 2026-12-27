@@ -64,7 +64,7 @@ The **Network** page shows who holds each role below (the owner, the examiner, t
 
 | | |
 |---|---|
-| The seven checkers in the demo zone | Programs, not people. They read a made-up truth for a made-up place, attach a drawing marked "Simulated photo" and report a location near the place. |
+| The seven checkers in the demo zone | Programs, not people. They read a made-up truth for a made-up place, attach a drawing marked "DRAWING, NOT A PHOTO" and report a location near the place. |
 | The ID desk | Simulated: it checks nothing. (The optional Dojah desk sends a NIN and a selfie to Dojah's sandbox, which has made-up data.) |
 | The places | Made up. Nobody visits anywhere. |
 | The token | A self-issued test token, `tUSDC`. Not Circle's USDC. |

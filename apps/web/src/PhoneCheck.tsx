@@ -387,7 +387,7 @@ export function PhoneCheck() {
       <style>{STYLE}</style>
       <header className="stack-8">
         <h1 className="page-heading">Phone check</h1>
-        <p className="support">Try this phone's passkey, camera and location before you try the real demo. Run each test, then tap Copy results.</p>
+        <p className="support">Try this phone's passkey, camera and location before you try it for real. Run each test, then tap Copy results.</p>
       </header>
 
       <Notice kind="info">
@@ -476,7 +476,7 @@ export function PhoneCheck() {
         {locLines && <Lines lines={locLines} />}
       </section>
 
-      <p className="caption">Testnet demo. Nothing on this page is a real payment or a real check.</p>
+      <p className="caption">Testnet. Nothing on this page is a real payment or a real check.</p>
     </div>
   );
 }

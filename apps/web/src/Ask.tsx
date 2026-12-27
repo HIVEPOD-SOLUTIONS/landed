@@ -55,7 +55,7 @@ export function AccountPanel({ info, session, onBalance }: { info: Info | null; 
     <section className="panel stack-16" aria-labelledby="acct-h">
       <div className="panel-head" style={{ marginBottom: 0 }}>
         <h2 id="acct-h" className="section-heading">Your account</h2>
-        {session.kind === "passkey" ? <Badge tone="ok" icon={<KeyIcon size={14} />}>Passkey</Badge> : <Badge tone="gold">Demo key</Badge>}
+        {session.kind === "passkey" ? <Badge tone="ok" icon={<KeyIcon size={14} />}>Passkey</Badge> : <Badge tone="gold">Browser key</Badge>}
       </div>
       <p className="small">
         {session.kind === "passkey"
@@ -73,8 +73,8 @@ export function AccountPanel({ info, session, onBalance }: { info: Info | null; 
           {busy ? <Busy label={busy} /> : "Get test tokens"}
         </button>
         {session.kind === "demo-key" && (
-          <button className="btn btn-ghost" onClick={() => confirm("Replace this demo key with a new one? Any test tokens in it will be lost.") && newDemoKey()}>
-            New demo key
+          <button className="btn btn-ghost" onClick={() => confirm("Replace this browser key with a new one? Any test tokens in it will be lost.") && newDemoKey()}>
+            New browser key
           </button>
         )}
         <button className="btn btn-ghost" onClick={signOut}>Sign out</button>
@@ -280,7 +280,7 @@ export function Ask({ info, session, onAsked }: { info: Info | null; session: Se
           />
         )}
         {info?.demo_mode && hasSimulated && preset === "" && (
-          <Notice kind="warn">The checkers in this zone are simulated. They cannot visit a real place, so they answer yes to a question of your own. For a real answer, real people have to be checkers: see Be a checker.</Notice>
+          <Notice kind="warn">The checkers in this zone are automated programs, not people. They cannot visit a real place, so they answer yes to a question of your own. For a real answer, real people have to be checkers: see Be a checker.</Notice>
         )}
 
         <label className="field" htmlFor="fee">
@@ -293,7 +293,7 @@ export function Ask({ info, session, onAsked }: { info: Info | null; session: Se
 
         {info?.demo_mode && hasSimulated && (
           <fieldset className="choice inset inset-demo">
-            <legend className="label" style={{ float: "left", width: "100%" }}>Demo: what should the simulated checkers do?</legend>
+            <legend className="label" style={{ float: "left", width: "100%" }}>What should the automated checkers do?</legend>
             <div className="segments" style={{ clear: "both" }}>
               {info.scenarios.map((x) => (
                 <button key={x.id} {...segment(scenario === x.id)} onClick={() => { setScenario(x.id); setDraft(null); }}>{x.label}</button>
@@ -364,7 +364,7 @@ export function Ask({ info, session, onAsked }: { info: Info | null; session: Se
             <Row label="Each checker puts at risk">{tok(draft.stake, code)}</Row>
             <Row label="If their answers match, each gets">{tok(draft.each_if_match, code)}<span className="row-note">Landed keeps {tok(draft.cut, code)}</span></Row>
             <Row label="A wrong answer costs a checker">{tok(draft.wrong_penalty, code)}<span className="row-note">paid to the two who were right</span></Row>
-            <Row label="Time to answer">{mmss(Number(draft.seal_window_seconds))}<span className="row-note">demo timing</span></Row>
+            <Row label="Time to answer">{mmss(Number(draft.seal_window_seconds))}<span className="row-note">test timing</span></Row>
             <Row label="Checkers" plain>{draft.private ? "Private draw: nobody is picked until they answer" : "Picked at random as soon as you ask"}</Row>
             {draft.geo && <Row label="Photo must be taken within" plain>{draft.geo.radius_m} m of {draft.geo.lat.toFixed(4)}, {draft.geo.lon.toFixed(4)}</Row>}
             <Row label="If you think the answer is wrong">You can appeal<span className="row-note">for {mmss(Number(draft.hold_period_seconds))} after it is final. It costs a bond of {tok(draft.appeal_bond, code)}, returned if the panel overturns the answer</span></Row>
@@ -382,7 +382,7 @@ export function Ask({ info, session, onAsked }: { info: Info | null; session: Se
         <section className="panel panel-demo stack-16" aria-labelledby="test-h">
           <div className="panel-head" style={{ marginBottom: 0 }}>
             <h2 id="test-h" className="section-heading">Run a hidden test</h2>
-            <Badge tone="gold">Demo</Badge>
+            <Badge tone="gold">Try it</Badge>
           </div>
           <p className="small">
             The examiner asks a question whose answer it already knows. On chain it looks like any other check. When it ends, the examiner opens the sealed answer, and checkers who answered wrongly lose their stake, even if they agreed with each other.

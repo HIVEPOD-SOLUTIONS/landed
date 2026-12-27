@@ -34,6 +34,10 @@ And, on top of that:
 - **Appeals**: the requester can dispute a final answer for a bond of three times the fee. A panel of three fresh checkers decides; an overturned answer is replaced and the wrong side pays the panel.
 - **One person, one account**: the contract trusts an ID desk's signature to bind an identity to one account (the demo's desk is simulated and checks nothing), and the desk can withdraw an identity for good.
 - **x402 for agents**: an agent buys a check with one web request, paying with the stock x402 client. The gateway fronts the fee and names the agent as beneficiary, so a refund goes straight to it.
+- **Getting an account back** (added 26 December): a new passkey account holds up to five passkeys and has a recovery code; it can name guardians who approve a new passkey, and, where a server turns it on, recover with an ID check (which trusts the ID desk). A checker's sealed answer can be backed up with its passkey. Run on testnet as the `recovery` and `guardians` scenarios, and `deskrecovery` against a fake ID provider; not tried on a real phone (`docs/RECOVERY.md`).
+- **Send and receive**: copy your wallet address, and send the test token to any Stellar address. No cash-out is built, because the token is a test token.
+- **Help with the question**: built-in rules check a question, and Claude can suggest a clearer one when the owner turns it on (off by default; its call was tested against a local stand-in, not Anthropic's API). It is never told who the checkers are (`docs/ASSISTANT.md`).
+- **Who runs what** and **notifications**: a Network page that names every role and who holds it, and a bell (plus optional Web Push) for what happened to you.
 
 The result is on chain: another contract calls `is_yes(check_id)`; an app calls `GET /v1/results/:id`.
 
@@ -53,7 +57,7 @@ Run `./landed`, then open http://localhost:4000.
 |---|---|---|
 | 0:00 | Show the landing page | "A contract can read a price. It cannot see whether the roof is on. Landed sends two strangers to look." |
 | 0:15 | **Ask a question**, create an account with a passkey, **Get test tokens** | "No password, no seed phrase. My passkey controls a smart account on Stellar, and a sponsor pays the fees." |
-| 0:35 | Pick **One lies**, tick the box, **Review**, **Lock the fee and ask** | "I ask whether the roof is on and lock a 2-token fee. The checkers here are simulated, and I have told one of them to lie." |
+| 0:35 | Pick **One lies**, tick the box, **Review**, **Lock the fee and ask** | "I ask whether the roof is on and lock a 2-token fee. The checkers here are automated programs, and I have told one of them to lie." |
 | 0:50 | The live page: two checkers picked | "The contract picked two checkers at random. Each has 10 tokens of its own at stake." |
 | 1:05 | Both sealed, then opened | "They sealed their answers first, so neither could copy the other. Now they open them: one yes, one no." |
 | 1:20 | A third checker is picked and answers | "They differ, so a third checker is picked and answers in the open." |
@@ -79,9 +83,9 @@ Optional, on a phone over HTTPS (`./landed phone`): **Be a checker** (type any I
 
 | Real | Simulated |
 |---|---|
-| The Soroban contract and every rule in it; all token transfers on Stellar testnet | **The seven checkers in the demo zone**: programs, not people, labelled "simulated" everywhere |
+| The Soroban contract and every rule in it; all token transfers on Stellar testnet | **The seven checkers in the demo zone**: programs, not people. The app marks them "(automated)", with an "Automated" badge on the Network page; this pack and the README call them simulated |
 | The random draw of two checkers; stakes reserved from their deposits | **The places and their truth**: made up |
-| Sealed answers (commit and reveal), checked on chain | **The pictures** those checkers attach: drawings marked "Simulated photo" |
+| Sealed answers (commit and reveal), checked on chain | **The pictures** those checkers attach: drawings marked "DRAWING, NOT A PHOTO" |
 | Penalties, payments, refunds and the insurance pool, with exact accounting | **The token**: a self-issued `tUSDC`, not Circle's USDC |
 | Hidden tests whose seal commits to the answer in advance; the private draw; appeals; the location rule | **What the examiner knows**: the demo's made-up truth |
 | An x402 payment from a testnet account, settled by Landed's own facilitator | **The agent**: a throwaway testnet account paying with the test token |
@@ -129,11 +133,15 @@ Recorded on 2026-12-25 by `npm run evidence`, on Stellar **testnet**: **22 of 22
 The checkers are simulated programs in every scenario except `people`. Times include the demo's waiting windows (two minutes to seal).
 <!-- PROOF:END -->
 
+**The live site** (https://landed.hivepoddigitalsolutions.tech) runs its own testnet contract, [`CAAPBDI5ESDDTI3JXY7KX4KY7B2LHFYAG7BWZ3QEFC6GDJSJ6M2NC44Q`](https://stellar.expert/explorer/testnet/contract/CAAPBDI5ESDDTI3JXY7KX4KY7B2LHFYAG7BWZ3QEFC6GDJSJ6M2NC44Q), also shown at `/v1/info`. On 26 December 2026 the testnet RPC reported the same code for it and for the contract above (WASM hash `7881747122c2…6eb1`, the SHA-256 of `artifacts/landed.wasm`). The scenario record above was made on a local run, not on the live site's contract.
+
+**Run on their own on 26 December, after the record above, so not in its table** (all passed on testnet): `recovery` (153 s), `guardians` (303 s), `deskrecovery` (235 s, against a fake ID provider) and `transfer` (73 s). The README and `docs/RECOVERY.md` list their transactions.
+
 ## Against the judging criteria
 
 | Criterion | Where to look |
 |---|---|
-| **Working product** | One command starts everything. Every scenario in `docs/EVIDENCE.md` ran on testnet, and `./landed ui-tour` drives the real web app in Chrome (`docs/UI-TOUR.md` is its record). `docs/CLEAN-CLONE.md` records a run from a fresh clone. |
+| **Working product** | One command starts everything, and the same app is live at https://landed.hivepoddigitalsolutions.tech. Every scenario in `docs/EVIDENCE.md` ran on testnet, and `./landed ui-tour` drives the real web app in Chrome (`docs/UI-TOUR.md` is its record: **80 of 80 checks passed** on 27 December 2026 UTC, covering asking, being a checker, a missed check, hidden tests, appeals, the private draw, the phone self-test, recovery, sealed-answer backup, sending tokens and guardians; recovery by ID check was run separately, against a fake ID provider, see `docs/RECOVERY.md`). `docs/CLEAN-CLONE.md` records a run from a fresh clone. |
 | **Innovation** | A human-observation oracle: random staked checkers, sealed answers, a third checker on disagreement, hidden known-answer tests whose seal cannot be told from a real check, a private draw by hash-chain tickets, location proof, appeals, and x402 so agents can buy answers. The result is one view call for any contract, and it says when it can no longer change (`settled`). |
 | **Market fit** | **OWNER:** add what you learn from the interviews in `docs/INTERVIEWS.md`. Without them the market-fit claim is untested. |
 | **Code quality** | Small modules, contract tests with randomised exact-accounting invariants, hashes checked to match between Rust and TypeScript, and honest docs (`docs/TRUST.md`, `DECISIONS.md`). |
@@ -148,13 +156,15 @@ The checkers are simulated programs in every scenario except `people`. Times inc
 - An appeal is one chance, by the requester, for a bond, and needs three checkers who answered nothing before.
 - x402: the gateway fronts one fee, only simple (G) accounts pay, and no third party's facilitator was used.
 - Passkeys, the camera and the location were tested with Chrome's software stand-ins, not a physical sensor or a phone. `./landed phone` and `#/phone-check` are there so the owner can test a real phone in minutes; no result is claimed.
+- The Ask assistant's AI part has not been run against Anthropic's real API, and the Dojah ID desk has been run against a fake only. Recovery by ID check protects nothing with a sandbox or fake provider. An account made before 26 December has one key and no recovery, and the recovery code is a bearer secret (`docs/RECOVERY.md`).
 - The fee, stake and penalty sizes are assumptions. No user research has been done yet.
 - An independent audit and legal review are required before any real money.
 
 ## Links (OWNER)
 
 - Source code: https://github.com/HIVEPOD-SOLUTIONS/landed
-- Demo video: *(URL)*
+- Live site (Stellar testnet): https://landed.hivepoddigitalsolutions.tech
+- Demo video: *(URL, optional)*
 - Team: *(names and roles)*
 - Screenshots: `docs/screenshots/` (desktop and 375 px phone: landing, sign-in, ask, review, live check, third checker, answer, network, be a checker, photo, paid, missed a check, hidden test).
 
@@ -166,4 +176,4 @@ git clone https://github.com/HIVEPOD-SOLUTIONS/landed.git && cd landed
 ./landed smoke      # in another terminal: one checker lies; prints explorer links
 ```
 
-Needs Node 22.12 or newer and internet access. No Rust, wallet or faucet step.
+Needs Node 22.12 or newer and internet access. No Rust, wallet or faucet step, no environment variables and no secrets; the README's **How to run** section lists the optional ones.

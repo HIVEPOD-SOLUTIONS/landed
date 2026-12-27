@@ -115,7 +115,7 @@ export function Network({ info }: { info: Info | null }) {
       <section className="panel stack-16" aria-labelledby="rules-h">
         <div className="panel-head" style={{ marginBottom: 0 }}>
           <h2 id="rules-h" className="section-heading">The money rules</h2>
-          <Badge tone="gold">Demo timing</Badge>
+          <Badge tone="gold">Test timing</Badge>
         </div>
         <dl className="rows">
           <Row label="Fee for one check">{tok(rules.minFee, "")}to {tok(rules.maxFee, code)}</Row>
@@ -141,9 +141,9 @@ function CheckerLine({ c, code }: { c: CheckerRow; code: string }) {
   return (
     <tr data-testid={`checker-${c.simulated_id ?? c.address}`}>
       <td>
-        <div className="row-title">{c.simulated ? c.name.replace(" (simulated)", "") : "A person"}</div>
+        <div className="row-title">{c.simulated ? c.name.replace(/ \((?:simulated|automated)\)$/, "") : "A person"}</div>
         <div className="mono" style={{ color: "var(--tx-1)" }} title={c.address}>{short(c.address)}</div>
-        {c.simulated ? <Badge tone="gold">Simulated</Badge> : <Badge tone="blue">{c.address.startsWith("C") ? "Passkey account" : "Account"}</Badge>}
+        {c.simulated ? <Badge tone="gold">Automated</Badge> : <Badge tone="blue">{c.address.startsWith("C") ? "Passkey account" : "Account"}</Badge>}
       </td>
       <td>
         {c.suspended ? (

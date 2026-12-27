@@ -294,7 +294,7 @@ describe("the settings", () => {
 
   it("describes each desk for the page", () => {
     expect(describeDesk(null)).toBe(SIMULATED_DESK);
-    expect(SIMULATED_DESK).toMatchObject({ simulated: true, label: "Simulated ID desk", needsSelfie: false });
+    expect(SIMULATED_DESK).toMatchObject({ simulated: true, label: "ID desk (no real check)", needsSelfie: false });
     const d = describeDesk(deskFromEnv(ok).provider);
     expect(d).toMatchObject({ simulated: true, provider: "dojah", label: "Dojah sandbox (mock data)", needsSelfie: true, idName: "NIN", sandbox: true });
     const prod = describeDesk(deskFromEnv({ ...ok, DOJAH_ENV: "production" }).provider);
@@ -357,8 +357,8 @@ describe("the simulated desk (unchanged)", () => {
     const r = await attest(deps, { account: PERSON, document: "ab-12 34" }, who);
     expect(r.status).toBe(200);
     const identity = personIdentity("salt", "AB1234");
-    expect(r.body).toMatchObject({ identity: identity.toString("hex"), simulated: true, provider: null, label: "Simulated ID desk", sandbox: false });
-    expect(String(r.body.note)).toMatch(/^SIMULATED/);
+    expect(r.body).toMatchObject({ identity: identity.toString("hex"), simulated: true, provider: null, label: "ID desk (no real check)", sandbox: false });
+    expect(String(r.body.note)).toMatch(/^No real check was made/);
     const expiresAt = BigInt(T0) + 2_592_000n;
     expect(r.body.expires_at).toBe(expiresAt);
     // What the contract verifies: the desk's signature over exactly this account, contract, identity and expiry.
@@ -382,7 +382,7 @@ describe("the simulated desk (unchanged)", () => {
     for (const document of ["123", "x".repeat(41), undefined, 5]) {
       const r = await attest(deps, { account: PERSON, document }, who);
       expect(r.status, String(document)).toBe(400);
-      expect(r.body.message).toBe("Type an ID number of 4 to 40 characters. For this demo make one up: nothing is checked.");
+      expect(r.body.message).toBe("Type an ID number of 4 to 40 characters. Make one up: nothing is checked.");
     }
     expect(recorded).toEqual([]);
   });
@@ -480,7 +480,7 @@ describe("a provider desk", () => {
     const s = setup({ provider: dojahProvider({ appId: "a", secret: "s", env: "sandbox", fetchImpl: spy as unknown as typeof fetch }) });
     const asChecker = await attest(s.deps, { account: SIM, document: "simulated-checker-A" }, { who: "127.0.0.1", internal: true });
     expect(asChecker.status).toBe(200);
-    expect(asChecker.body).toMatchObject({ simulated: true, provider: null, label: "Simulated ID desk" });
+    expect(asChecker.body).toMatchObject({ simulated: true, provider: null, label: "ID desk (no real check)" });
     // Without the token, or for anyone else, the provider is in charge.
     expect((await attest(s.deps, { account: SIM, document: "simulated-checker-A" }, { who: "1.2.3.4", internal: false })).status).toBe(400);
     expect((await attest(s.deps, { account: PERSON, document: "simulated-checker-A" }, { who: "127.0.0.1", internal: true })).status).toBe(400);

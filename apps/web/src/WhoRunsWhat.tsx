@@ -32,7 +32,7 @@ interface Card {
 }
 
 /**
- * Every role in Landed on one page: who holds it in this demo, what it can do and what it cannot. Read-only. The copy is
+ * Every role in Landed on one page: who holds it here, what it can do and what it cannot. Read-only. The copy is
  * the same as docs/TRUST.md; the addresses come from the contract and this server (GET /v1/roles).
  */
 export function WhoRunsWhat() {
@@ -178,7 +178,7 @@ export function WhoRunsWhat() {
       <div className="stack-8">
         <h2 id="roles-h" className="section-heading">Who runs what</h2>
         <p className="small">
-          Every role in Landed: who holds it in this demo, what it can do, and what it cannot. Requesters and checkers are people. Guardians are accounts a person names for their own account. The owner, examiner and ID desk are named in the contract. The keepers, sponsor and gateway are accounts this server runs. Read from the contract and this server; nothing here changes anything.
+          Every role in Landed: who holds it here, what it can do, and what it cannot. Requesters and checkers are people. Guardians are accounts a person names for their own account. The owner, examiner and ID desk are named in the contract. The keepers, sponsor and gateway are accounts this server runs. Read from the contract and this server; nothing here changes anything.
         </p>
       </div>
       {failed && <Notice kind="warn">The addresses could not be loaded just now. The roles are described below.</Notice>}
@@ -198,7 +198,7 @@ export function WhoRunsWhat() {
           </div>
         ))}
       </div>
-      <p className="caption">{roles && roles.desk.provider !== null ? "The simulated checkers, and an ID desk whose provider is a sandbox or a fake, are marked." : "The simulated parts of this demo (the checkers and the ID desk) are marked."} The keys marked "on this server" are throwaway testnet keys held by whoever runs this server; see docs/TRUST.md for what that means.</p>
+      <p className="caption">{roles && roles.desk.provider !== null ? "The automated checkers, and an ID desk whose provider is a sandbox or a fake, are marked." : "The automated checkers, and the ID desk that checks nothing, are marked."} The keys marked "on this server" are throwaway testnet keys held by whoever runs this server; see docs/TRUST.md for what that means.</p>
     </section>
   );
 }

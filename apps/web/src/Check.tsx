@@ -155,7 +155,7 @@ export function Check({ id, info }: { id: string; info: Info | null }) {
           </ul>
           <p className="caption">
             Each checker's photo must show its own one-time code. The contract stores only the photo's hash; people compare the photos.
-            {snap.slots.some((s) => s.simulated) ? " Simulated checkers attach a drawing marked as simulated, not a photo." : ""}
+            {snap.slots.some((s) => s.simulated) ? " Automated checkers attach a drawing, not a photo." : ""}
           </p>
         </section>
       )}
@@ -367,12 +367,12 @@ function DemoControls({ snap }: { snap: Snapshot }) {
   return (
     <section className="panel panel-demo stack-16" aria-labelledby="demo-h">
       <div className="panel-head" style={{ marginBottom: 0 }}>
-        <h2 id="demo-h" className="section-heading">Demo controls</h2>
-        <Badge tone="gold">Demo</Badge>
+        <h2 id="demo-h" className="section-heading">Scenario controls</h2>
+        <Badge tone="gold">Try it</Badge>
       </div>
-      <p className="small">These tell a simulated checker how to behave on this check. They never touch the contract, a stake or a fee. A simulated checker takes about 10 seconds to "travel", so there is time to press one.</p>
+      <p className="small">These tell an automated checker how to behave on this check. They never touch the contract, a stake or a fee. An automated checker takes about 10 seconds to "travel", so there is time to press one.</p>
       {open.length === 0 ? (
-        <p className="caption">No simulated checker has a step left on this check right now.</p>
+        <p className="caption">No automated checker has a step left on this check right now.</p>
       ) : (
         <ul className="stack-12">
           {open.map((s) => (

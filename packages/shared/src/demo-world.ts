@@ -11,15 +11,15 @@ export interface DemoZone {
 }
 
 export const DEMO_ZONES: DemoZone[] = [
-  { id: 1, name: "Lagos · Lekki", note: "A demo zone." },
+  { id: 1, name: "Lagos · Lekki", note: "Open to anyone." },
   { id: 2, name: "Lagos · Yaba", note: "People only. A check needs at least two people registered here." },
 ];
 
 /**
  * The names of the demo's seven simulated checkers: common Nigerian first names and surnames (Igbo, Yoruba, Hausa, Ijaw), put together for the
  * demo. They are made up, chosen to avoid the names of well-known people, and are not meant to point at anyone: a name that happens to match a
- * real person is a coincidence. A name still ends in " (simulated)": that is what the check page, the timeline and the Network page show beside
- * it, and it must stay, because these are programs and not people.
+ * real person is a coincidence. A name ends in " (automated)": that is what the check page and the timeline show beside it (the Network page
+ * strips it and shows an Automated badge), and it must stay, because these are programs and not people.
  */
 export const SIMULATED_CHECKER_NAMES: Record<string, string> = {
   A: "Adaeze Nwosu",
@@ -34,17 +34,20 @@ export const SIMULATED_CHECKER_NAMES: Record<string, string> = {
 /** The names these checkers had before, which state may still hold: the plain "Checker A", and for a short time a first name with an initial. */
 const EARLIER_NAMES: Record<string, string> = { A: "Adaeze N.", B: "Tunde A.", C: "Ibrahim S.", D: "Funmilayo O.", E: "Emeka U.", F: "Hauwa M.", G: "Ebiere T." };
 
-/** The stored name of simulated checker `id`, with the suffix that says what it is. */
-export const simulatedName = (id: string): string => `${SIMULATED_CHECKER_NAMES[id] ?? `Checker ${id}`} (simulated)`;
+/** The stored name of automated checker `id`, with the suffix that says what it is. */
+export const simulatedName = (id: string): string => `${SIMULATED_CHECKER_NAMES[id] ?? `Checker ${id}`} (automated)`;
 
 /**
- * State saved before these names existed holds "Checker A (simulated)" (or the short-lived "Adaeze N. (simulated)"). Give those the current
- * names when it is loaded, so a server that already runs does not need its saved state rewritten. A name that is anything else (one a person
- * chose) is left as it is.
+ * State saved before these names existed holds "Checker A (simulated)", or the short-lived "Adaeze N. (simulated)", or the full name with
+ * "(simulated)". Give those the current names when it is loaded, so a server that already runs does not need its saved state rewritten.
+ * A name that is anything else (one a person chose) is left as it is.
  */
 export function withSimulatedNames<T extends { id: string; name: string }>(checkers: T[]): T[] {
-  const earlier = (c: { id: string; name: string }): boolean => c.name === `Checker ${c.id} (simulated)` || (EARLIER_NAMES[c.id] !== undefined && c.name === `${EARLIER_NAMES[c.id]} (simulated)`);
-  return checkers.map((c) => (earlier(c) ? { ...c, name: simulatedName(c.id) } : c));
+  const ours = (c: { id: string; name: string }): boolean => {
+    const base = c.name.replace(/ \((?:simulated|automated)\)$/, "");
+    return base !== c.name && (base === `Checker ${c.id}` || base === EARLIER_NAMES[c.id] || base === SIMULATED_CHECKER_NAMES[c.id]);
+  };
+  return checkers.map((c) => (ours(c) ? { ...c, name: simulatedName(c.id) } : c));
 }
 
 export interface DemoPlace {
@@ -127,8 +130,8 @@ function wrap(text: string, width: number): string[] {
 }
 
 /**
- * The picture a simulated checker attaches. It is a drawing with words, clearly marked as
- * simulated, that carries the one-time code the way a real photo must.
+ * The picture an automated checker attaches. It is a drawing with words, plainly marked as a drawing and not a
+ * photo, that carries the one-time code the way a real photo must.
  */
 export function simulatedPhotoSvg(o: { place: string; scene: string; code: string; checker: string; yes: boolean; takenAt: string }): string {
   const scene = wrap(o.scene, 44)
@@ -140,8 +143,8 @@ export function simulatedPhotoSvg(o: { place: string; scene: string; code: strin
   return `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480" font-family="DM Sans, Arial, sans-serif">
 <rect width="640" height="480" fill="#1b1c19"/>
 <rect x="12" y="12" width="616" height="456" rx="18" fill="none" stroke="#c9a84c" stroke-opacity="0.5" stroke-dasharray="8 8"/>
-<text x="40" y="62" font-size="15" letter-spacing="3" fill="#c9a84c" font-family="Space Mono, monospace">SIMULATED PHOTO</text>
-<text x="40" y="88" font-size="14" fill="#6b6b62">No person visited this place. A simulated checker made this picture.</text>
+<text x="40" y="62" font-size="15" letter-spacing="3" fill="#c9a84c" font-family="Space Mono, monospace">DRAWING, NOT A PHOTO</text>
+<text x="40" y="88" font-size="14" fill="#6b6b62">No person visited this place. An automated checker drew this picture.</text>
 ${place}
 ${scene}
 <rect x="40" y="350" width="560" height="86" rx="12" fill="#0f100d" stroke="#f2f0e8" stroke-opacity="0.1"/>

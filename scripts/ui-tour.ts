@@ -267,10 +267,10 @@ async function checkerFlow(): Promise<void> {
     const account = await signUp(page);
     await waitText(page, /Become a checker/, 60, "the join panel");
     await shot(page, "20-checker-join-phone");
-    check("the join panel asks for an ID number from the simulated ID desk", (await page.$("#id-number")) !== null && /Simulated ID desk/i.test(await text(page)));
+    check("the join panel asks for an ID number from the ID desk that checks nothing", (await page.$("#id-number")) !== null && /no real check/i.test(await text(page)));
     await becomeChecker(page);
     check("registered as a checker with the passkey and the ID desk's statement (fee sponsored)", true, account.slice(0, 10) + "…");
-    check("the account shows it is ID-verified and has a private-draw key", /Verified until/.test(await text(page)) && /Ready: this device holds your key/.test(await text(page)));
+    check("the account shows it is ID-verified and has a private-draw key", /(Verified|Recorded) until/.test(await text(page)) && /Ready: this device holds your key/.test(await text(page)));
     await click(page, /^deposit$/);
     await page.waitForFunction(() => /^20\.00/.test((document.querySelector("[data-testid=deposit]") as HTMLElement | null)?.innerText ?? ""), { timeout: 180_000 });
     check("deposited 20 test tokens into the contract with the passkey", true);
@@ -303,7 +303,7 @@ async function checkerFlow(): Promise<void> {
     await waitText(page, /The answer is (yes|no)\./, 60, "the check page");
     await page.waitForFunction(() => document.querySelectorAll("[data-testid=slot] img").length >= 2, { timeout: 60_000 }).catch(() => undefined);
     const mine = await page.$$eval("[data-testid=slot]", (els) => els.map((e) => ({ t: (e as HTMLElement).innerText, src: (e.querySelector("img") as HTMLImageElement | null)?.src ?? "" })));
-    const person = mine.find((m) => !/simulated/i.test(m.t));
+    const person = mine.find((m) => !/automated/i.test(m.t));
     const type = person?.src ? await page.evaluate((src) => fetch(src).then((r) => r.headers.get("content-type")), person.src) : null;
     check("the person's photo is stored as a JPEG and shown on the check", type === "image/jpeg", String(type));
     await shot(page, "24-check-with-person-phone");
@@ -864,7 +864,7 @@ async function idRecoveryFlow(): Promise<void> {
     check("the new phone is signed in to the SAME account", (await sessionAccount(lost.page)) === account);
     await lost.page.goto(`${url}/#/checker`);
     await waitText(lost.page, /Your checker account/, 90, "the checker account");
-    check("and it is still a checker with its identity on file", /Verified until/.test(await text(lost.page)));
+    check("and it is still a checker with its identity on file", /(Verified|Recorded) until/.test(await text(lost.page)));
   } finally {
     await owner.browser.close();
     await lost.browser.close();

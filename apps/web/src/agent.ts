@@ -151,9 +151,9 @@ export async function ensureFunds(o: { api: AgentApi; keypair: Keypair; need: bi
     return;
   }
   if (!o.demo) {
-    throw new Error(`The agent holds ${formatUnits(have)} ${o.code} and needs ${formatUnits(o.need)}. This server is not in demo mode, so it cannot hand out test tokens: send some to ${me} and try again.`);
+    throw new Error(`The agent holds ${formatUnits(have)} ${o.code} and needs ${formatUnits(o.need)}. This server does not hand out test tokens, so send some to ${me} and try again.`);
   }
-  o.say({ kind: "info", text: `The agent holds ${formatUnits(have)} ${o.code}. Getting testnet XLM and test tokens from the demo faucet (a new account can take a minute).` });
+  o.say({ kind: "info", text: `The agent holds ${formatUnits(have)} ${o.code}. Getting testnet XLM and test tokens from the test-token faucet (a new account can take a minute).` });
   const prep = await o.api.walletPrepare(me);
   if (prep.needs_trustline && prep.xdr) {
     const tx = TransactionBuilder.fromXDR(prep.xdr, prep.network_passphrase ?? o.passphrase) as Transaction;

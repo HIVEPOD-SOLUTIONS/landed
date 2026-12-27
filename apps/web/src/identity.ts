@@ -10,7 +10,7 @@ export interface DeskView {
   needsSelfie: boolean;
   /** What the person types: "NIN" at Dojah, "ID number" at the simulated desk. */
   idName: string;
-  /** "Simulated ID desk", "Dojah sandbox (mock data)", "Dojah". */
+  /** "ID desk (no real check)", "Dojah sandbox (mock data)", "Dojah". */
   label: string;
   /** Nothing real is verified: the simulated desk, a provider's sandbox, or a fake. */
   simulated: boolean;
@@ -18,7 +18,7 @@ export interface DeskView {
   checks: string;
 }
 
-const SIMULATED: DeskView = { needsSelfie: false, idName: "ID number", label: "Simulated ID desk", simulated: true, checks: "" };
+const SIMULATED: DeskView = { needsSelfie: false, idName: "ID number", label: "ID desk (no real check)", simulated: true, checks: "" };
 
 /** An older server, or one that says nothing, is the simulated desk: that is what every server was before. */
 export function deskView(info: Pick<Info, "features"> | null | undefined): DeskView {
@@ -27,9 +27,9 @@ export function deskView(info: Pick<Info, "features"> | null | undefined): DeskV
   return { needsSelfie: d.needs_selfie, idName: d.id_name, label: d.label, simulated: d.simulated, checks: d.checks ?? "" };
 }
 
-/** The short word beside an ID statement: "Simulated" at the simulated desk, otherwise the desk's own name. */
+/** The short words beside an ID statement: "No real check" at the desk that checks nothing, otherwise the desk's own name. */
 export function deskBadge(d: DeskView): string {
-  return d.needsSelfie ? d.label : "Simulated";
+  return d.needsSelfie ? d.label : "No real check";
 }
 
 const compact = (s: string): string => s.replace(/[\s.\-_/]/g, "");
@@ -37,7 +37,7 @@ const compact = (s: string): string => s.replace(/[\s.\-_/]/g, "");
 /** What is wrong with the ID number or the selfie before they are sent, in plain words; null when both will do. */
 export function idProblem(d: DeskView, doc: string, selfie: string | null): string | null {
   const id = compact(doc);
-  if (!d.needsSelfie) return id.length < 4 ? "Type an ID number of at least 4 characters. For this demo make one up: nothing is checked." : null;
+  if (!d.needsSelfie) return id.length < 4 ? "Type an ID number of at least 4 characters. Make one up: nothing is checked." : null;
   if (d.idName === "NIN") {
     if (!/^\d{11}$/.test(id)) return "A NIN is 11 digits. Check the number.";
   } else if (id.length < 4) {
@@ -50,14 +50,14 @@ export function idProblem(d: DeskView, doc: string, selfie: string | null): stri
 export function deskCannot(desk: { simulated: boolean; label: string; provider: string | null; recovery?: boolean } | null | undefined): string {
   // Where recovery by ID check is on, the desk's key can start a recovery of an account whose owner opted in. It still cannot move money by itself.
   const recovers = desk?.recovery ? " It can start a recovery of an account whose owner turned on recovery by ID check: that waits, and a passkey of the account can cancel it." : "";
-  if (!desk || desk.provider === null) return "Move money. In this demo it checks nothing: it accepts any ID number you type, once, and keeps only a salted hash.";
+  if (!desk || desk.provider === null) return "Move money. It checks nothing: it accepts any ID number you type, once, and keeps only a salted hash.";
   if (desk.simulated) return `Move money by itself. Its provider is "${desk.label}", so nothing real is verified: its data is made up. It sends one number and one selfie for each check and keeps only a salted hash of the number.${recovers}`;
   return `Move money by itself. It sends one number and one selfie to ${desk.label} for each check, and keeps only a salted hash of the number, never the picture.${recovers}`;
 }
 
-/** The short word on the ID desk card: "Simulated" at the simulated desk, otherwise the provider's own name for the desk. */
+/** The short words on the ID desk card: "No real check" at the desk that checks nothing, otherwise the provider's own name for the desk. */
 export function deskCardBadge(desk: { label: string; provider: string | null }): string {
-  return desk.provider === null ? "Simulated" : desk.label;
+  return desk.provider === null ? "No real check" : desk.label;
 }
 
 /**

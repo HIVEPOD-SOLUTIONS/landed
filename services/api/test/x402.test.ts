@@ -704,7 +704,7 @@ describe("buying a check", () => {
       payment: { transaction: PAY_TX, explorer_url: `https://stellar.expert/explorer/testnet/tx/${PAY_TX}`, network: "stellar:testnet" },
     });
     expect(body.labels).toEqual(["Testnet", "Test token"]);
-    expect(body.note).toMatch(/Simulated/);
+    expect(body.note).toMatch(/Not real money/);
     const settled = decodePaymentResponseHeader(res.headers.get("PAYMENT-RESPONSE")!);
     expect(settled).toEqual({ success: true, transaction: PAY_TX, network: "stellar:testnet", payer: p.payer });
     expect(res.headers.get("access-control-expose-headers")).toMatch(/PAYMENT-RESPONSE/);

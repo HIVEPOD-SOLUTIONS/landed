@@ -155,7 +155,7 @@ describe("a simulated checker", () => {
     // And the picture it stored is the one the evidence hash commits to.
     expect(t.w.uploads).toHaveLength(1);
     expect(createHash("sha256").update(t.w.uploads[0]!, "utf8").digest().equals(r.evidence)).toBe(true);
-    expect(t.w.uploads[0]).toContain("SIMULATED PHOTO");
+    expect(t.w.uploads[0]).toContain("DRAWING, NOT A PHOTO");
     expect(t.w.uploads[0]).toContain("An empty loading bay");
     await t.agent.tick();
     expect(t.w.revealed).toHaveLength(1); // nothing twice
@@ -209,7 +209,7 @@ describe("a simulated checker", () => {
     await t.agent.tick();
     // It cannot verify the place, so it gives the default answer and says so in its picture.
     expect(t.w.revealed[0]!.yes).toBe(true);
-    expect(t.w.uploads[0]).toContain("cannot see a real place");
+    expect(t.w.uploads[0]).toContain("An automated checker cannot see a real");
     expect(t.w.uploads[0]).not.toContain("roof");
   });
 
@@ -246,7 +246,7 @@ describe("demo plans", () => {
     await t.agent.tick();
     expect(t.w.revealed[0]!.yes).toBe(true);
     expect(t.w.uploads[0]).toContain("Pallets of cement bags");
-    expect(t.w.uploads[0]).toContain("SIMULATED PHOTO");
+    expect(t.w.uploads[0]).toContain("DRAWING, NOT A PHOTO");
   });
 
   it("absent: never seals, however long it waits", async () => {
