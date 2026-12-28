@@ -6,7 +6,7 @@
 // Running two keepers is safe: a call that has already been done by the other
 // one fails with a contract error that we treat as success.
 
-import { ChainError, ContractError, isAlreadyDone, isLive, type CheckView } from "@landed/shared";
+import { ChainError, ContractError, errorText, isAlreadyDone, isLive, type CheckView } from "@landed/shared";
 
 export type KeeperAction = "advance" | "release_stakes";
 
@@ -79,7 +79,7 @@ export function createKeeper(deps: KeeperDeps) {
         }
         const failures = (backoff.get(id)?.failures ?? 0) + 1;
         backoff.set(id, { until: clock() + Math.min(60_000, 2_000 * 2 ** failures), failures });
-        log(`${id.slice(0, 8)}: ${e instanceof ChainError ? e.message.slice(0, 160) : e instanceof Error ? e.message.slice(0, 160) : e}`);
+        log(`${id.slice(0, 8)}: ${errorText(e).slice(0, 160)}`);
       }
     }
   }

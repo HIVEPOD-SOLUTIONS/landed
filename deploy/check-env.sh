@@ -34,6 +34,12 @@ fi
 odd="$(grep -nEv '^[[:space:]]*(#.*)?$|^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=' "$file" | cut -d: -f1 | tr '\n' ' ' | sed 's/ $//')"
 [ -z "$odd" ] || fail "line(s) $odd are not KEY=VALUE"
 
+# A setting on two lines: Docker uses the LAST one, so an earlier line (an old key, say) is text that looks as if it counts.
+# Only the name and the line numbers are shown, never a value.
+for k in $(sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$file" | sort | uniq -d); do
+  warn "$k is set on lines $(grep -nE "^[[:space:]]*$k=" "$file" | cut -d: -f1 | tr '\n' ' ' | sed 's/ $//'): the container uses the last one"
+done
+
 # --- DOMAIN: Caddy serves this host name and gets its certificate for it.
 domain="$(value DOMAIN)"
 if [ -z "$domain" ]; then
@@ -214,7 +220,7 @@ elif [ "$assist" = qwen ]; then
     v="$(value DASHSCOPE_API_KEY)"
   fi
   if [ -z "$v" ]; then
-    fail "ASK_ASSISTANT=qwen needs QWEN_API_KEY (a key from Alibaba Cloud Model Studio; DASHSCOPE_API_KEY works too)"
+    fail "ASK_ASSISTANT=qwen needs QWEN_API_KEY (a key from QwenCloud or Alibaba Cloud Model Studio; DASHSCOPE_API_KEY works too)"
   else
     case "$v" in
       *[[:space:]\"\'\\]*) fail "$kname has a space, a quote or a backslash: write the key exactly as Model Studio shows it, without quotes" ;;
@@ -243,6 +249,18 @@ elif [ "$assist" = qwen ]; then
       fi
       ;;
     *) fail "QWEN_BASE_URL must start with https:// (http:// is allowed only for a server on this computer): the key and the question travel to it" ;;
+  esac
+  # A QwenCloud key (sk-ws-..., the prefix is not secret) is refused anywhere but QwenCloud's own address for the region it was made in.
+  case "$v" in
+    sk-ws-*)
+      uh="${u#https://}"
+      uh="${uh%%/*}"
+      uh="${uh%%:*}"
+      case "$uh" in
+        qwencloudapi.com | *.qwencloudapi.com) ;;
+        *) warn "$kname looks like a QwenCloud key (sk-ws-...), which works only at QwenCloud's address for the region it was made in: set QWEN_BASE_URL=https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1 for Singapore" ;;
+      esac
+      ;;
   esac
   case "$(value ASSIST_FAKE | lower)" in
     1 | on | true | yes) warn "ASSIST_FAKE is set, so the page will say the assistant is a test on this computer, not an AI: on a server it should not be set" ;;

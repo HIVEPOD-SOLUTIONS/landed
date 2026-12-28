@@ -22,6 +22,7 @@ import {
   MIN_SECONDS_LEFT_TO_ANSWER,
   NO_READING,
   demoPlace,
+  errorText,
   holdsTicket,
   oneTimeCode,
   questionHash,
@@ -285,7 +286,7 @@ export function createChecker(deps: CheckerDeps) {
         r = await deps.reveal(id, row.yes === 1, Buffer.from(row.salt, "hex"), Buffer.from(row.evidence_hash!, "hex"), rowReading(row));
       } catch (e) {
         // The contract refuses an answer whose location is missing, too vague or too far. Nothing to retry.
-        if (/#26\b/.test(String(e instanceof Error ? e.message : e))) {
+        if (/#26\b/.test(errorText(e))) {
           setState(id, "skipped");
           log(`${id.slice(0, 8)}: the contract refused to open its answer: the location it sealed is not near the place`);
           return "refused: bad location";
@@ -370,7 +371,7 @@ export function createChecker(deps: CheckerDeps) {
       return "claimed and decided";
     } catch (e) {
       // Somebody else took the seat first, or the phase changed: nothing was spent, nothing to retry.
-      if (/#(35|36|9|10)\b/.test(String(e instanceof Error ? e.message : e))) {
+      if (/#(35|36|9|10)\b/.test(errorText(e))) {
         setState(id, "skipped");
         log(`${id.slice(0, 8)}: the seat was gone before it could claim it`);
         return "seat gone";
@@ -386,7 +387,7 @@ export function createChecker(deps: CheckerDeps) {
       await deps.uploadEvidence(id, row.svg);
       setState(id, "uploaded");
     } catch (e) {
-      log(`${id.slice(0, 8)}: could not store the picture yet: ${e instanceof Error ? e.message.slice(0, 120) : e}`);
+      log(`${id.slice(0, 8)}: could not store the picture yet: ${errorText(e).slice(0, 120)}`);
     }
   }
 
@@ -405,7 +406,7 @@ export function createChecker(deps: CheckerDeps) {
       }
       if (!returnAfter && wantOn && clock() - lastUpkeep >= (deps.upkeepMs ?? 10_000)) {
         lastUpkeep = clock();
-        await upkeep().catch((e) => note(`cannot look after itself right now: ${e instanceof Error ? e.message.slice(0, 160) : e}`));
+        await upkeep().catch((e) => note(`cannot look after itself right now: ${errorText(e).slice(0, 160)}`));
       }
       let ids: string[];
       try {
@@ -414,7 +415,7 @@ export function createChecker(deps: CheckerDeps) {
         // The API is slow or down. A deadline does not wait for it, so carry on with what this checker is
         // already doing (it keeps its own record): sealing, opening, or answering in the open.
         ids = (db.prepare("SELECT check_id FROM jobs WHERE state IN ('seen', 'sealing', 'deciding', 'sealed') ORDER BY first_seen DESC LIMIT 6").all() as { check_id: string }[]).map((r) => r.check_id);
-        note(`cannot list jobs (${e instanceof Error ? e.message : e}); carrying on with ${ids.length} it already has`);
+        note(`cannot list jobs (${errorText(e)}); carrying on with ${ids.length} it already has`);
         if (ids.length === 0) return;
       }
       if (ids.length === 0) return;
@@ -423,7 +424,7 @@ export function createChecker(deps: CheckerDeps) {
         try {
           await handle(id, chainNow);
         } catch (e) {
-          log(`${id.slice(0, 8)}: ${e instanceof Error ? e.message.slice(0, 180) : e}`);
+          log(`${id.slice(0, 8)}: ${errorText(e).slice(0, 180)}`);
         }
       }
     } finally {
@@ -467,7 +468,7 @@ export function createChecker(deps: CheckerDeps) {
       log(on ? "on duty" : `off duty${returnAfter ? " until the next check starts" : ""}`);
       return c.json({ ok: true, on, until_next_check: returnAfter !== null });
     } catch (e) {
-      return c.json({ error: "failed", message: e instanceof Error ? e.message.slice(0, 200) : String(e) }, 502);
+      return c.json({ error: "failed", message: errorText(e).slice(0, 200) }, 502);
     }
   });
 

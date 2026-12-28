@@ -14,7 +14,7 @@
 
 import { randomBytes } from "node:crypto";
 import { Hono } from "hono";
-import { DEMO_PLACES, DatabaseSync, demoPlace, testSealHash, type CheckView, type DemoPlace } from "@landed/shared";
+import { DEMO_PLACES, DatabaseSync, demoPlace, errorText, testSealHash, type CheckView, type DemoPlace } from "@landed/shared";
 
 export interface ExaminerDeps {
   dbPath: string;
@@ -101,7 +101,7 @@ export function createExaminer(deps: ExaminerDeps) {
         }
         db.prepare("UPDATE tests SET state = 'opened' WHERE check_id = ?").run(t.check_id);
       } catch (e) {
-        log(`${t.check_id.slice(0, 8)}: ${e instanceof Error ? e.message.slice(0, 160) : e}`);
+        log(`${t.check_id.slice(0, 8)}: ${errorText(e).slice(0, 160)}`);
       }
     }
   }
@@ -114,7 +114,7 @@ export function createExaminer(deps: ExaminerDeps) {
     try {
       return c.json(await run(b), 201);
     } catch (e) {
-      return c.json({ error: "failed", message: e instanceof Error ? e.message.slice(0, 240) : String(e) }, 502);
+      return c.json({ error: "failed", message: errorText(e).slice(0, 240) }, 502);
     }
   });
 

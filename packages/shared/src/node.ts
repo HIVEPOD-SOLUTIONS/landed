@@ -21,7 +21,7 @@ import {
   type Transaction,
 } from "@stellar/stellar-sdk";
 import { addr, bytes, u64 } from "./encoding.js";
-import { getAccountSteady, submitAndConfirm } from "./submit.js";
+import { errorText, getAccountSteady, submitAndConfirm } from "./submit.js";
 import { FRIENDBOT, NETWORK_PASSPHRASE, TESTNET_RPC } from "./constants.js";
 import { LandedChain, rulesScVal } from "./chain.js";
 import { withSimulatedNames } from "./demo-world.js";
@@ -179,8 +179,8 @@ export function newKeyPair(): KeyPair {
  * Log it loudly and keep serving. (Used by every service's main.)
  */
 export function installCrashGuard(name: string): void {
-  process.on("uncaughtException", (e) => console.error(`[${name}] uncaught error (kept running): ${e instanceof Error ? e.stack ?? e.message : e}`));
-  process.on("unhandledRejection", (e) => console.error(`[${name}] unhandled rejection (kept running): ${e instanceof Error ? e.stack ?? e.message : e}`));
+  process.on("uncaughtException", (e) => console.error(`[${name}] uncaught error (kept running): ${e instanceof Error ? e.stack ?? e.message : errorText(e)}`));
+  process.on("unhandledRejection", (e) => console.error(`[${name}] unhandled rejection (kept running): ${e instanceof Error ? e.stack ?? e.message : errorText(e)}`));
 }
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));

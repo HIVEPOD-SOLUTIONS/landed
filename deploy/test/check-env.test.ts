@@ -67,6 +67,24 @@ describe("deploy/check-env.sh", () => {
     expect(check("DOMAIN=landed.example.com\nDOMAIN=https://wrong\n").status).toBe(1);
   });
 
+  it("warns, without failing, when a setting is on two lines, and shows the lines but never a value", () => {
+    // Docker keeps the last one. An old key left above a new key is the usual way to get here.
+    const r = check(`${GOOD}ASK_ASSISTANT=qwen\nQWEN_API_KEY=sk-first-hunter1\n# QWEN_API_KEY=commented-hunter3\nQWEN_API_KEY=sk-second-hunter2\n`);
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/WARN\s+QWEN_API_KEY is set on lines 5 7: the container uses the last one/);
+    expect(r.out).not.toContain("hunter");
+    // Three lines, and a second setting that is only set once.
+    const three = check("DOMAIN=landed.example.com\nCHECKER_TRAVEL_S=7\nEXAMINER_EVERY_S=0\nCHECKER_TRAVEL_S=8\nCHECKER_TRAVEL_S=9\n");
+    expect(three.status).toBe(0);
+    expect(three.out).toMatch(/WARN\s+CHECKER_TRAVEL_S is set on lines 2 4 5: the container uses the last one/);
+    expect(three.out).not.toMatch(/(DOMAIN|EXAMINER_EVERY_S) is set on lines/);
+  });
+
+  it("does not warn about a setting that is only set once, or only repeated in a comment", () => {
+    expect(check(GOOD).out).not.toMatch(/is set on lines/);
+    expect(check(`${GOOD}# CHECKER_TRAVEL_S=20\n`).out).not.toMatch(/is set on lines/);
+  });
+
   it("catches Windows line endings", () => {
     const r = check("DOMAIN=landed.example.com\r\nCHECKER_TRAVEL_S=10\r\n");
     expect(r.status).toBe(1);
@@ -322,6 +340,28 @@ describe("deploy/check-env.sh", () => {
         expect(r.out).not.toMatch(/FAIL/);
         expect(r.out).not.toContain(KEY);
       }
+    });
+
+    it("warns, without failing, when a QwenCloud key (sk-ws-) has no QwenCloud address, and never prints the key", () => {
+      const cloud = "sk-ws-H.NOT-A-REAL-KEY-abc123";
+      const SINGAPORE = "https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1";
+      const needsUrl = /WARN\s+QWEN_API_KEY looks like a QwenCloud key \(sk-ws-\.\.\.\), which works only at QwenCloud's address for the region it was made in: set QWEN_BASE_URL=https:\/\/ap-southeast-1\.maas\.qwencloudapi\.com\/compatible-mode\/v1 for Singapore/;
+      for (const extra of ["", "QWEN_BASE_URL=\n", "QWEN_BASE_URL=https://dashscope-intl.aliyuncs.com/compatible-mode/v1\n", "QWEN_BASE_URL=https://evil.example/qwencloudapi.com/v1\n", "QWEN_BASE_URL=https://evilqwencloudapi.com/v1\n"]) {
+        const r = check(`${GOOD}ASK_ASSISTANT=qwen\nQWEN_API_KEY=${cloud}\n${extra}`);
+        expect(r.status, extra).toBe(0);
+        expect(r.out, extra).toMatch(needsUrl);
+        expect(r.out).not.toContain(cloud);
+        expect(r.out).not.toContain("NOT-A-REAL-KEY");
+      }
+      // The same key under Alibaba's own variable name.
+      expect(check(`${GOOD}ASK_ASSISTANT=qwen\nDASHSCOPE_API_KEY=${cloud}\n`).out).toMatch(/WARN\s+DASHSCOPE_API_KEY looks like a QwenCloud key/);
+      // At a QwenCloud address (any region, with or without a port or a trailing slash), or with another kind of key, nothing to say.
+      for (const url of [SINGAPORE, `${SINGAPORE}/`, "https://eu-central-1.maas.qwencloudapi.com/compatible-mode/v1", "https://ap-southeast-1.maas.qwencloudapi.com:443/compatible-mode/v1"]) {
+        const r = check(`${GOOD}ASK_ASSISTANT=qwen\nQWEN_API_KEY=${cloud}\nQWEN_BASE_URL=${url}\n`);
+        expect(r.status, url).toBe(0);
+        expect(r.out, url).not.toMatch(/QwenCloud key/);
+      }
+      expect(check(ON).out).not.toMatch(/QwenCloud key/);
     });
 
     it("reads DASHSCOPE_API_KEY only when QWEN_API_KEY is empty, as Landed does", () => {

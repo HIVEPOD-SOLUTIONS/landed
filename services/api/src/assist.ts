@@ -11,7 +11,7 @@
 //     runs it. Text with a phone number or an email address in it is never sent.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { DEFAULT_QWEN_BASE_URL, DEFAULT_QWEN_MODEL, qwenProvider } from "./assistQwen.js";
+import { DEFAULT_QWEN_BASE_URL, DEFAULT_QWEN_MODEL, QWENCLOUD_SINGAPORE_BASE_URL, isQwenCloudHost, qwenProvider } from "./assistQwen.js";
 import { LIMITS, cleanText } from "./logic.js";
 
 /** The AI model used unless ASSIST_MODEL names another. Any current Claude model works: the request uses only features they all share. */
@@ -332,7 +332,7 @@ function qwenSettings(env: Record<string, string | undefined>, o: { log?: (line:
   const rules = (): AssistSettings => ({ assistant: createAssistant({ create: null, log: o.log }), warnings, problems });
   const key = (env.QWEN_API_KEY ?? "").trim() || (env.DASHSCOPE_API_KEY ?? "").trim();
   if (key === "") {
-    problems.push("ASK_ASSISTANT=qwen needs QWEN_API_KEY (a key from Alibaba Cloud Model Studio; DASHSCOPE_API_KEY, the name its documentation uses, works too). Without it the assistant would only run its built-in rules");
+    problems.push("ASK_ASSISTANT=qwen needs QWEN_API_KEY (a key from QwenCloud or Alibaba Cloud Model Studio; DASHSCOPE_API_KEY, the name its documentation uses, works too). Without it the assistant would only run its built-in rules");
     return rules();
   }
   const model = (env.ASSIST_MODEL ?? "").trim() || DEFAULT_QWEN_MODEL;
@@ -343,6 +343,11 @@ function qwenSettings(env: Record<string, string | undefined>, o: { log?: (line:
   const fake = /^(1|on|true|yes)$/i.test((env.ASSIST_FAKE ?? "").trim());
   if (fake) warnings.push("ASSIST_FAKE is set, so the page will say the assistant is a test on this computer, not an AI: on a server it should not be set");
   if ((env.ASSIST_BASE_URL ?? "").trim() !== "") warnings.push("ASSIST_BASE_URL is for Claude and is ignored with ASK_ASSISTANT=qwen: use QWEN_BASE_URL");
+  const baseHost = new URL(base.url).hostname;
+  // A QwenCloud key (sk-ws-…; the prefix is not secret) is refused anywhere but QwenCloud's own address for its region: say so now, not at the first use.
+  if (/^sk-ws-/.test(key) && !isQwenCloudHost(baseHost)) {
+    warnings.push(`The Qwen key looks like a QwenCloud key (sk-ws-…), which works only at QwenCloud's address for the region it was made in, and ${baseHost} will most likely refuse it: set QWEN_BASE_URL=${QWENCLOUD_SINGAPORE_BASE_URL} for Singapore`);
+  }
   warnings.push(`Ask assistant: Qwen is on. The place and question a person types are sent to ${new URL(base.url).host}, and every use is billed to this key`);
   return { assistant: createAssistantWith(qwenProvider({ key, baseURL: base.url, model, fake }), o.log), warnings, problems };
 }

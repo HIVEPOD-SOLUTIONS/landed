@@ -31,6 +31,8 @@ function world(start: CheckView = check({})) {
     reinstated: 0,
     ownerDown: false,
     failDuty: 0,
+    /** The RPC client rejects with a plain object ({ code, message }), not an Error: set to make setAvailable do that. */
+    failDutyPlain: false,
     toppedUp: [] as bigint[],
     created: 3,
     /** While set, the API is slow to say how many checks have been created. */
@@ -93,6 +95,8 @@ function world(start: CheckView = check({})) {
       },
       setAvailable: async (on) => {
         if (on && w.suspended) throw new Error("Error(Contract, #25)");
+        // eslint-disable-next-line no-throw-literal
+        if (w.failDutyPlain) throw { code: -32602, message: "RPC refused the call: invalid params" };
         if (w.failDuty > 0) {
           w.failDuty -= 1;
           throw new Error("set_available: transaction abc FAILED");
@@ -422,6 +426,28 @@ describe("looking after itself between jobs", () => {
     expect(t.w.sealed).toHaveLength(1); // the job it was picked for is still done
     expect(t.w.duty).toEqual([]);
     expect(t.w.logs.filter((m) => /cannot look after itself/.test(m))).toHaveLength(1);
+  });
+});
+
+describe("what it logs when it cannot look after itself", () => {
+  it("says what the RPC said when it rejected with a plain object, not '[object Object]'", async () => {
+    // The Stellar RPC client rejects with { code, message } objects. A VM's log once showed only "[object Object]" for every checker.
+    const t = world();
+    t.w.available = false;
+    t.w.failDutyPlain = true;
+    await t.agent.tick();
+    const said = t.w.logs.filter((m) => /cannot look after itself/.test(m));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("RPC refused the call: invalid params");
+    expect(t.w.logs.join("\n")).not.toContain("[object Object]");
+  });
+
+  it("still says what an ordinary Error said", async () => {
+    const t = world();
+    t.w.available = false;
+    t.w.failDuty = 1;
+    await t.agent.tick();
+    expect(t.w.logs.filter((m) => /cannot look after itself/.test(m))[0]).toContain("set_available: transaction abc FAILED");
   });
 });
 

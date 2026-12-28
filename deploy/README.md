@@ -45,7 +45,7 @@ project's name and `landed-data`: `landed-vm_landed-data` on the VM, `landed_lan
 ```bash
 docker compose -f docker-compose.cd.yml --env-file .env.vm stop landed
 docker run --rm -v landed-vm_landed-data:/data --user root --entrypoint chown <user>/landed:latest -R node:node /data
-docker compose -f docker-compose.cd.yml --env-file .env.vm up -d
+IMAGE_PREFIX=<user> docker compose -f docker-compose.cd.yml --env-file .env.vm up -d
 ```
 
 ## 1. The VM, once
@@ -119,8 +119,9 @@ docker compose -f docker-compose.vm.yml --env-file .env.vm up -d --build
 ```
 
 `check-env.sh` is the same check the workflow runs. It names what Caddy or the container would choke on (a `DOMAIN` with a scheme or
-a port, Windows line endings, a number that is not one, a setting the image makes for itself) and refuses a file that has anything
-that looks like a Stellar secret key in it. It never prints a value from the file.
+a port, Windows line endings, a number that is not one, a setting the image makes for itself), warns when a setting is on two lines
+(Docker uses the last one, so an old key left above a new one is dead text that looks as if it counts) and refuses a file that has
+anything that looks like a Stellar secret key in it. It never prints a value from the file.
 
 ## If the deploy waits and then fails
 
@@ -163,6 +164,20 @@ docker compose -f docker-compose.cd.yml --env-file .env.vm ps     # "healthy" on
 Roll back: re-run `deploy` with an older commit, or on the VM
 `TAG=<old sha> IMAGE_PREFIX=<user> docker compose -f docker-compose.cd.yml --env-file .env.vm up -d`.
 
+## Change a setting without a deploy
+
+After editing `.env.vm` on the VM, check it, then recreate only the `landed` container. Its volume, and so its contract, is kept, and it is back in about a minute:
+
+```bash
+sh check-env.sh .env.vm
+```
+
+```bash
+IMG=$(docker inspect -f '{{.Config.Image}}' landed-vm-landed-1) && IMAGE_PREFIX="${IMG%%/landed:*}" TAG="${IMG##*:}" docker compose -f docker-compose.cd.yml --env-file .env.vm up -d --force-recreate landed
+```
+
+The compose file builds the image name from `IMAGE_PREFIX` (your Docker Hub user name) and `TAG` (the commit), which the deploy workflow sets. Run by hand without them, `up -d` warns that `IMAGE_PREFIX` is not set, stops with `invalid reference format` while it tries to pull `/landed:latest`, and changes nothing. The line above takes both from the container that is running, so it recreates the same image. To see that the new setting is read, for example the assistant's start line: `docker logs --tail 60 landed-vm-landed-1 | grep -i assistant`.
+
 ## Back up and restore the state
 
 The volume holds the demo's throwaway testnet keys, so treat a backup like any secret even though nothing in it is worth money.
@@ -176,7 +191,7 @@ docker run --rm -v landed-vm_landed-data:/data:ro -v "$PWD":/backup busybox tar 
 docker compose -f docker-compose.cd.yml --env-file .env.vm stop landed
 docker run --rm -v landed-vm_landed-data:/data busybox sh -c 'rm -rf /data/*'
 docker run --rm -v landed-vm_landed-data:/data -v "$PWD":/backup busybox sh -c 'tar xzf /backup/landed-data-2026-12-25.tgz -C /data && chown -R 1000:1000 /data'
-docker compose -f docker-compose.cd.yml --env-file .env.vm up -d
+IMAGE_PREFIX=<user> docker compose -f docker-compose.cd.yml --env-file .env.vm up -d
 ```
 
 ## Things to know

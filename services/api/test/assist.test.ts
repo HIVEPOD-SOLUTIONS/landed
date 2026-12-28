@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import type Anthropic from "@anthropic-ai/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ASSIST_LIMITS, DEFAULT_ASSIST_MODEL, assistantFromEnv, createAssistant, createAssistantWith, lintQuestion, parseAssistInput, readSuggestion, type CreateMessage } from "../src/assist.js";
-import { DEFAULT_QWEN_BASE_URL, DEFAULT_QWEN_MODEL, isAlibabaHost, qwenProvider, unwrapAnswer } from "../src/assistQwen.js";
+import { DEFAULT_QWEN_BASE_URL, DEFAULT_QWEN_MODEL, QWENCLOUD_SINGAPORE_BASE_URL, isAlibabaHost, isQwenCloudHost, qwenProvider, unwrapAnswer } from "../src/assistQwen.js";
 
 const FEES = { min: 1, max: 100 };
 const PLACE = "12 Marina Road, Lagos";
@@ -386,6 +386,24 @@ describe("what a Qwen answer is cleaned to", () => {
     for (const h of ["dashscope-intl.aliyuncs.com", "dashscope.aliyuncs.com", "cn-hongkong.dashscope.aliyuncs.com", "ws-123.ap-southeast-1.maas.aliyuncs.com"]) expect(isAlibabaHost(h), h).toBe(true);
     for (const h of ["openrouter.ai", "127.0.0.1", "evilaliyuncs.com", "aliyuncs.com.evil.example"]) expect(isAlibabaHost(h), h).toBe(false);
   });
+
+  it("knows QwenCloud's hosts too, and not a look-alike", () => {
+    for (const h of ["ap-southeast-1.maas.qwencloudapi.com", "eu-central-1.maas.qwencloudapi.com", "token-plan.maas.qwencloudapi.com"]) {
+      expect(isAlibabaHost(h), h).toBe(true);
+      expect(isQwenCloudHost(h), h).toBe(true);
+    }
+    for (const h of ["dashscope-intl.aliyuncs.com", "evilqwencloudapi.com", "qwencloudapi.com.evil.example", "openrouter.ai"]) expect(isQwenCloudHost(h), h).toBe(false);
+    expect(isAlibabaHost("evilqwencloudapi.com")).toBe(false);
+    expect(QWENCLOUD_SINGAPORE_BASE_URL).toBe("https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1");
+  });
+
+  it("tells QwenCloud's host not to think as well, and posts to its documented path", async () => {
+    const f = fakeFetch(() => chat(answer()));
+    await createAssistantWith(qwen(f.fetch, { key: "sk-ws-test", baseURL: QWENCLOUD_SINGAPORE_BASE_URL })).assist(input, FEES);
+    expect(f.sent[0]!.url).toBe("https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/chat/completions");
+    expect(bodyOf(f.sent[0]!).enable_thinking).toBe(false);
+    expect((f.sent[0]!.init.headers as Record<string, string>).authorization).toBe("Bearer sk-ws-test");
+  });
 });
 
 describe("the assistant with Qwen", () => {
@@ -453,14 +471,58 @@ describe("the assistant with Qwen", () => {
     expect(r.mode).toBe("rules");
     expect(r.note).toMatch(/only the built-in checks ran/);
     expect(sent).toHaveLength(1); // a refused key is not tried again
-    expect(logged).toEqual(["[api] assistant: dashscope-intl.aliyuncs.com refused the API key (HTTP 401): check QWEN_API_KEY, and that the key was made in the same region as QWEN_BASE_URL"]);
+    expect(logged).toEqual(["[api] assistant: dashscope-intl.aliyuncs.com refused the API key (HTTP 401, invalid_api_key): check QWEN_API_KEY, and that the key was made in the same region as QWEN_BASE_URL"]);
     expect(logged.join(" ")).not.toContain("sk-qwen-test");
     expect(logged.join(" ")).not.toContain(secret);
   });
 
+  it("says what to change when a QwenCloud key (sk-ws-…) is refused at the default address, without printing the key", async () => {
+    const logged: string[] = [];
+    const key = "sk-ws-H.SECRETPART-do-not-print";
+    const { fetch: f, sent } = fakeFetch(() => failed(403, { code: "AccessDenied", message: `Access denied for ${key}` }));
+    const r = await createAssistantWith(qwen(f, { key }), (l) => logged.push(l)).assist(input, FEES);
+    expect(r.mode).toBe("rules");
+    expect(sent).toHaveLength(1);
+    expect(logged).toEqual([`[api] assistant: dashscope-intl.aliyuncs.com refused the API key (HTTP 403, AccessDenied): a QwenCloud key (sk-ws-…) works only at QwenCloud's address for the region it was made in. Set QWEN_BASE_URL=${QWENCLOUD_SINGAPORE_BASE_URL} for Singapore`]);
+    expect(logged.join(" ")).not.toContain("SECRETPART");
+  });
+
+  it("puts the server's own reason before a guess about the address: a QwenCloud key refused for billing is told to finish its billing details", async () => {
+    const logged: string[] = [];
+    const { fetch: f } = fakeFetch(() => failed(403, { code: "AccessDenied.Unpurchased", message: "Access to model denied. Make sure you are eligible for using the model." }));
+    await createAssistantWith(qwen(f, { key: "sk-ws-test" }), (l) => logged.push(l)).assist(input, FEES); // at the default address
+    expect(logged).toEqual(["[api] assistant: dashscope-intl.aliyuncs.com refused the API key (HTTP 403, AccessDenied.Unpurchased): the account has not completed its billing details in the console, or is not eligible for this model"]);
+  });
+
+  it("does not send a QwenCloud key to the wrong place twice: at QwenCloud's own address a refusal is worded by its code", async () => {
+    const cases: [Record<string, unknown>, RegExp][] = [
+      [{ code: "AccessDenied.Unpurchased" }, /\(HTTP 403, AccessDenied\.Unpurchased\): the account has not completed its billing details/],
+      [{ code: "AllocationQuota.FreeTierOnly" }, /\(HTTP 403, AllocationQuota\.FreeTierOnly\): the free quota is used up/],
+      [{ code: "invalid_api_key" }, /\(HTTP 403, invalid_api_key\): check QWEN_API_KEY, and that the key was made in the same region/],
+    ];
+    for (const [error, words] of cases) {
+      const logged: string[] = [];
+      const { fetch: f } = fakeFetch(() => failed(403, error));
+      await createAssistantWith(qwen(f, { key: "sk-ws-test", baseURL: QWENCLOUD_SINGAPORE_BASE_URL }), (l) => logged.push(l)).assist(input, FEES);
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toContain("ap-southeast-1.maas.qwencloudapi.com refused the API key");
+      expect(logged[0]).toMatch(words);
+    }
+  });
+
+  it("shows a server's error code only when it is one short word, so a log line cannot be forged", async () => {
+    for (const code of ["bad\ncode [api] forged line", "x".repeat(65), "has space", "<script>"]) {
+      const logged: string[] = [];
+      const { fetch: f } = fakeFetch(() => failed(401, { code }));
+      await createAssistantWith(qwen(f), (l) => logged.push(l)).assist(input, FEES);
+      expect(logged, code).toEqual(["[api] assistant: dashscope-intl.aliyuncs.com refused the API key (HTTP 401): check QWEN_API_KEY, and that the key was made in the same region as QWEN_BASE_URL"]);
+    }
+  });
+
   it("words each kind of failure for the owner, and tries again only when the server was busy", async () => {
     const cases: [number, Record<string, unknown>, RegExp, number][] = [
-      [403, { type: "invalid_request_error" }, /refused the API key \(HTTP 403\)/, 1],
+      [403, { type: "invalid_request_error" }, /refused the API key \(HTTP 403, invalid_request_error\)/, 1],
+      [403, {}, /refused the API key \(HTTP 403\): check QWEN_API_KEY/, 1],
       [404, { type: "invalid_request_error", code: "model_not_found" }, /answered 404: check QWEN_BASE_URL and ASSIST_MODEL/, 1],
       [429, { type: "invalid_request_error" }, /rate limiting this key, or its quota is used up/, 1],
       [400, { type: "invalid_request_error", code: "invalid_parameter_error" }, /answered 400 \(invalid_parameter_error\)/, 1],
@@ -556,6 +618,21 @@ describe("the settings for Qwen", () => {
     const dash = assistantFromEnv({ ASK_ASSISTANT: "qwen", DASHSCOPE_API_KEY: "sk-dash" });
     expect(dash.problems).toEqual([]);
     expect(dash.assistant.provider).toBe("qwen");
+  });
+
+  it("warn at start-up when a QwenCloud key (sk-ws-…) is paired with an address that is not QwenCloud's, and never print the key", () => {
+    const key = "sk-ws-H.SECRETPART";
+    const wrong = assistantFromEnv({ ASK_ASSISTANT: "qwen", QWEN_API_KEY: key });
+    expect(wrong.problems).toEqual([]);
+    expect(wrong.warnings).toHaveLength(2);
+    expect(wrong.warnings[0]).toBe(`The Qwen key looks like a QwenCloud key (sk-ws-…), which works only at QwenCloud's address for the region it was made in, and dashscope-intl.aliyuncs.com will most likely refuse it: set QWEN_BASE_URL=${QWENCLOUD_SINGAPORE_BASE_URL} for Singapore`);
+    expect(wrong.warnings.join(" ")).not.toContain("SECRETPART");
+    // DASHSCOPE_API_KEY is the same key under Alibaba's own name.
+    expect(assistantFromEnv({ ASK_ASSISTANT: "qwen", DASHSCOPE_API_KEY: key }).warnings[0]).toMatch(/looks like a QwenCloud key/);
+    // At QwenCloud's address, or with a key of another kind, there is nothing to warn about.
+    const right = assistantFromEnv({ ASK_ASSISTANT: "qwen", QWEN_API_KEY: key, QWEN_BASE_URL: QWENCLOUD_SINGAPORE_BASE_URL });
+    expect(right.warnings).toEqual([expect.stringMatching(/sent to ap-southeast-1\.maas\.qwencloudapi\.com.*billed to this key/)]);
+    expect(assistantFromEnv({ ASK_ASSISTANT: "qwen", QWEN_API_KEY: "sk-0123456789abcdef" }).warnings).toHaveLength(1);
   });
 
   it("accept a model id as Alibaba, OpenRouter and local servers write it, and refuse anything else", () => {
@@ -658,7 +735,7 @@ describe("through real fetch, against a local stand-in for Qwen", () => {
     expect(r.mode).toBe("rules");
     expect(r.note).toMatch(/only the built-in checks ran/);
     expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatch(/^\[api\] assistant: 127\.0\.0\.1:\d+ refused the API key \(HTTP 401\)/);
+    expect(logs[0]).toMatch(/^\[api\] assistant: 127\.0\.0\.1:\d+ refused the API key \(HTTP 401, invalid_api_key\)/);
   });
 
   it("falls back to the rules when the service is rate limiting the key or failing", async () => {

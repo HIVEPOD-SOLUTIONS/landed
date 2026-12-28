@@ -899,7 +899,7 @@ export function createApi(deps: ApiDeps) {
     const id = c.req.param("id");
     if (!HEX64.test(id)) return c.json({ error: "bad_request" }, 400);
     const snap = await snapshot(id).catch((e) => {
-      throw new ApiError(502, e instanceof Error ? e.message : String(e));
+      throw new ApiError(502, errorText(e));
     });
     return snap ? c.json(snap) : c.json({ error: "not_found" }, 404);
   });
@@ -926,7 +926,7 @@ export function createApi(deps: ApiDeps) {
             await stream.writeSSE({ event: "ping", data: "{}" });
           }
         } catch (e) {
-          await stream.writeSSE({ event: "error", data: JSON.stringify({ message: e instanceof Error ? e.message : String(e) }) });
+          await stream.writeSSE({ event: "error", data: JSON.stringify({ message: errorText(e) }) });
         }
         await stream.sleep(1000);
       }
@@ -2138,7 +2138,7 @@ export function createApi(deps: ApiDeps) {
 
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json({ error: "upstream", message: err.message }, err.status as 409 | 502);
-    return c.json({ error: "internal", message: err instanceof Error ? err.message : String(err) }, 500);
+    return c.json({ error: "internal", message: errorText(err) }, 500);
   });
 
   return { app, indexTick, recoveryTick, db, snapshot };

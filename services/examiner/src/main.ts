@@ -2,7 +2,7 @@ import { serve } from "@hono/node-server";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import { Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
-import { DEMO_FEE, LandedChain, STATE_DIR, installCrashGuard, loadState } from "@landed/shared";
+import { DEMO_FEE, LandedChain, STATE_DIR, errorText, installCrashGuard, loadState } from "@landed/shared";
 import { createExaminer } from "./examiner.js";
 
 installCrashGuard("examiner");
@@ -46,7 +46,7 @@ console.log(`[examiner] listening on http://127.0.0.1:${port} as ${s.examiner.pu
 
 // Optional: ask a hidden test every N seconds without being told (off by default; the demo has a button).
 const every = Number(process.env.EXAMINER_EVERY_S ?? 0);
-if (every > 0) setInterval(() => void examiner.run().catch((e) => console.log(`[examiner] ${e instanceof Error ? e.message : e}`)), every * 1000);
+if (every > 0) setInterval(() => void examiner.run().catch((e) => console.log(`[examiner] ${errorText(e)}`)), every * 1000);
 
 let running = false;
 setInterval(async () => {
