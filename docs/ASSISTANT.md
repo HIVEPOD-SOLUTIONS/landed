@@ -1,6 +1,6 @@
 # The Ask assistant
 
-**Status.** Built and tested, with one thing not done: **it has not been run against Anthropic's real API or Alibaba Cloud's real service**, because that needs the owner's key and none was used to build it. What was run is below, and so are the steps to try it. The AI part can be **Claude** (Anthropic) or **Qwen** (Alibaba Cloud), one at a time.
+**Status.** Built and tested, with one thing not done: **Claude has never been run against Anthropic's real API**, because that needs a key and none was used to build it. **Qwen has**: on 29 December 2026 the live site's helper (`qwen-plus`, on the owner's key) answered a real request. What was run is below, and so are the steps to try it. The AI part can be **Claude** (Anthropic) or **Qwen** (Alibaba Cloud), one at a time.
 
 The assistant helps a person write a question a checker can answer. On the **Ask** page, under the question, a button reads **Check my question** (or **Check and improve with AI** when an AI is on). It does three things:
 
@@ -135,10 +135,11 @@ It should end with `OK`, after a `WARN` that a key is in the file (expected). Th
 - **Through real `fetch` against a local stand-in for Qwen** (same file, and `npm run fake-qwen` for the page): the request on the wire (path `/compatible-mode/v1/chat/completions`, `Authorization: Bearer <the key given>`, the body), the answer being read, and `401`, `429` and `500` answers falling back to the rules.
 - The settings checker's tests for the Qwen lines (`deploy/test/check-env.test.ts`).
 - One request with **no key** to Alibaba's international endpoint answered `401` with an error in the OpenAI format, so the address is live and speaks this protocol. Nothing else was sent to Alibaba.
+- **On 29 December 2026 a real answer came back.** The owner had turned Qwen on at the live site (`qwen-plus`, the owner's key). One request to its `POST /v1/ask/assist`, with a rough question about a shop on Marina Road, returned `mode: "ai"`, a rewritten question, a fee of 3 with a sentence on why, and four warnings. That shows the service accepts the request this code builds, and that the answer is read. It is one request, not a measure of how good the suggestions are.
 
 **Not run:**
 
 - **A call to Anthropic's real API.** Whether it accepts this exact request (the JSON-schema output setting with this SDK version), and whether the suggestions are any good, are unknown until someone tries it with a key.
-- **A call to Alibaba Cloud's real service.** The request follows Alibaba's published documentation (OpenAI-compatible chat, JSON mode, `enable_thinking`), but whether a given key, region and model accept it, and whether Qwen's suggestions are any good, are unknown until someone tries it with a key. The default model `qwen-plus` is documented for the international region, not tried. The owner's first live try, on 28 December 2026, was a QwenCloud key at the default `dashscope-intl` address and got an HTTP `403` (the response body was not seen); QwenCloud's address above comes from QwenCloud's own documentation and has not been tried with a key by the person who wrote this.
+- **Anything beyond that one real Qwen answer.** How good Qwen's suggestions are was not measured, and which address the live site's VM uses was not checked. The owner's first live try, on 28 December 2026, was a QwenCloud key at the default `dashscope-intl` address and got an HTTP `403` (the response body was not seen): a key works only at its own region's address. QwenCloud's address above comes from QwenCloud's own documentation and has not been tried with a key by the person who wrote this.
 - **Languages other than English** for the rules. Claude answers in the person's language, but nothing was tried.
 - How the suggested fees compare with what checkers would accept. The fee guidance in the instructions restates the demo's rules (five times the fee at risk, a 10% cut) and is advice, not a rule: nothing about the money rules changed.

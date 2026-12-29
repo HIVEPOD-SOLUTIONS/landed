@@ -6,8 +6,8 @@
 // It uses fetch and no SDK: the whole exchange is one POST. Nothing here chooses, ranks or recommends checkers (it is never told who they
 // are), and a person's text is never logged. The key travels only in the Authorization header.
 //
-// Not yet run against Alibaba's real service: the tests use a stand-in on this computer, so they show what is put on the wire and that the
-// answer is read, not that Alibaba accepts the request.
+// The tests use a stand-in on this computer, so they show what is put on the wire and that the answer is read. What shows that the real
+// service accepts the request is the live site's helper, which answered one with qwen-plus on 29 December 2026.
 
 import type { Provider, Reply } from "./assist.js";
 
